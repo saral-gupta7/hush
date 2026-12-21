@@ -1,0 +1,25 @@
+[package]
+name = "hush"
+version = "1.1.0"
+edition = "2024"
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", features = ["native-file-dialog"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+chrono = "0.4"
+tempfile = "3"
+unicode-segmentation = "1"
+regex = "1"
+trash = "5"
+notify = "8"
+plist = "1"
+
+[build-dependencies]
+rune-codecs = { git = "https://github.com/anomalyco/rune", rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"

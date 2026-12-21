@@ -7,31 +7,16 @@ APP_BUNDLE="$DIST_DIR/Hush.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
-ICONSET_DIR="$DIST_DIR/Hush.iconset"
-
-echo "==> Building Hush (release, arm64)..."
 cd "$ROOT_DIR"
-swift build -c release
+cargo build --release --locked --bin hush
+BIN_PATH="${CARGO_TARGET_DIR:-target}/release/hush"
+test -x "$BIN_PATH"
 
-BIN_PATH="$(swift build -c release --show-bin-path)/Hush"
-if [[ ! -f "$BIN_PATH" ]]; then
-  echo "Error: compiled binary not found at $BIN_PATH"
-  exit 1
-fi
-
-echo "==> Packaging Hush.app bundle..."
-rm -rf "$APP_BUNDLE" "$ICONSET_DIR"
+rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
-
-cp "$BIN_PATH" "$MACOS_DIR/Hush"
-chmod +x "$MACOS_DIR/Hush"
-
-echo "==> Rendering Retina app icon..."
-swift "$ROOT_DIR/Scripts/generate_icon.swift" "$ICONSET_DIR"
-if command -v iconutil >/dev/null 2>&1; then
-  iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/Hush.icns"
-fi
-rm -rf "$ICONSET_DIR"
+install -m 755 "$BIN_PATH" "$MACOS_DIR/Hush"
+cp Scripts/Hush.icns "$RESOURCES_DIR/Hush.icns"
+cp Scripts/Rune-LICENSE.txt "$RESOURCES_DIR/Rune-LICENSE.txt"
 
 cat > "$CONTENTS/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -55,9 +40,9 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>
@@ -85,7 +70,8 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
 EOF
 
 echo "==> Signing Hush.app (ad-hoc local signature)..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+codesign --force --sign - "$APP_BUNDLE"
+codesign --verify --strict "$APP_BUNDLE"
 
 echo "==> Done! App bundle ready at: $APP_BUNDLE"
 ls -lh "$MACOS_DIR/Hush"

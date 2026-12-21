@@ -1,0 +1,404 @@
+use super::Note;
+use chrono::{DateTime, Local};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+    time::{Duration, Instant, SystemTime},
+};
+use tempfile::NamedTempFile;
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(default)]
+pub struct Settings {
+    pub root: PathBuf,
+    pub theme: String,
+    pub pins: HashMap<PathBuf, BTreeSet<String>>,
+    pub vim: bool,
+    pub preview: bool,
+    pub size: f32,
+    pub width: f32,
+    pub counts: bool,
+    pub sync: bool,
+    pub nvim: PathBuf,
+}
+fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            root: home().join("Documents/Hush"),
+            theme: "fuji-dusk".into(),
+            pins: HashMap::new(),
+            vim: true,
+            preview: true,
+            size: 17.,
+            width: 680.,
+            counts: true,
+            sync: true,
+            nvim: home().join(".config/nvim"),
+        }
+    }
+}
+fn prefs() -> PathBuf {
+    home().join("Library/Application Support/Hush/preferences.json")
+}
+impl Settings {
+    pub fn load() -> Self {
+        if let Some(dir) = std::env::var_os("HUSH_VAULT") {
+            return Self {
+                root: dir.into(),
+                ..Self::default()
+            };
+        }
+        if let Ok(data) = fs::read(prefs())
+            && let Ok(settings) = serde_json::from_slice(&data)
+        {
+            return settings;
+        }
+        let mut settings = Self::default();
+        // Import existing Hush preferences once. Never write the original plist.
+        if let Ok(p) =
+            plist::Value::from_file(home().join("Library/Preferences/xyz.srlgpta.hush.plist"))
+            && let Some(b) = p
+                .as_dictionary()
+                .and_then(|p| p.get("xyz.srlgpta.hush.settings.v1"))
+                .and_then(|v| v.as_data())
+            && let Ok(old) = serde_json::from_slice::<serde_json::Value>(b)
+        {
+            if let Some(path) = old["vaultPath"].as_str() {
+                settings.root = path.into()
+            }
+            if let Some(path) = old["neovimConfigPath"].as_str() {
+                settings.nvim = path.into()
+            }
+            if old["followSystemAppearance"] == false
+                && let Some(id) = old["themeID"].as_str()
+            {
+                settings.theme = id.into()
+            }
+            settings.vim = old["vimEnabled"].as_bool().unwrap_or(true);
+            settings.sync = old["syncNeovimConfig"].as_bool().unwrap_or(true);
+            settings.counts = old["showWordCount"].as_bool().unwrap_or(true);
+            if let Some(ids) = old["pinnedNoteIDs"].as_array() {
+                settings.pins.insert(
+                    settings.root.clone(),
+                    ids.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect(),
+                );
+            }
+        }
+        settings
+    }
+    pub fn persist(&self) -> io::Result<()> {
+        if std::env::var_os("HUSH_VAULT").is_some() {
+            return Ok(());
+        }
+        let p = prefs();
+        fs::create_dir_all(p.parent().unwrap())?;
+        atomic(&p, &serde_json::to_vec_pretty(self)?)
+    }
+    pub fn pin(&mut self, id: &str) {
+        let pins = self.pins.entry(self.root.clone()).or_default();
+        if !pins.remove(id) {
+            pins.insert(id.into());
+        }
+    }
+}
+fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+    replace(path, data, None)
+}
+fn replace(path: &Path, data: &[u8], expected: Option<&str>) -> io::Result<()> {
+    let mut tmp = NamedTempFile::new_in(path.parent().unwrap())?;
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if !meta.is_file() || meta.permissions().readonly() {
+            return Err(io::Error::other("Not a writable file"));
+        }
+        tmp.as_file().set_permissions(meta.permissions())?;
+    }
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    if let Some(before) = expected {
+        let disk = fs::read_to_string(path)?;
+        if disk.as_bytes() == data {
+            return Ok(());
+        }
+        if disk != before {
+            return Err(io::Error::other(
+                "Edited elsewhere. Use Save a copy to keep both versions.",
+            ));
+        }
+    }
+    tmp.persist(path)?;
+    Ok(())
+}
+fn inside(root: &Path, path: &Path) -> io::Result<()> {
+    if !path.canonicalize()?.starts_with(root.canonicalize()?) || path.is_symlink() {
+        return Err(io::Error::other("Path outside vault"));
+    }
+    Ok(())
+}
+pub fn write(root: &Path, id: &str, before: &str, after: &str) -> io::Result<()> {
+    let path = root.join(id);
+    inside(root, &path)?;
+    replace(&path, after.as_bytes(), Some(before))
+}
+pub fn create(root: &Path, folder: &str, name: &str, content: &str) -> io::Result<Note> {
+    let dir = root.join(folder);
+    inside(root, &dir)?;
+    let safe = clean(name);
+    for num in 1..10000 {
+        let path = dir.join(if num == 1 {
+            format!("{safe}.md")
+        } else {
+            format!("{safe} {num}.md")
+        });
+        let mut tmp = NamedTempFile::new_in(&dir)?;
+        tmp.write_all(content.as_bytes())?;
+        match tmp.persist_noclobber(&path) {
+            Ok(_) => return read(root, &path),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.error),
+        }
+    }
+    Err(io::Error::other("Too many files with the same name"))
+}
+pub fn clean(name: &str) -> String {
+    let base: String = name
+        .trim()
+        .trim_end_matches(".md")
+        .trim_matches('.')
+        .chars()
+        .filter(|c| !c.is_control() && !"/\\:".contains(*c))
+        .take(60)
+        .collect();
+    if base.trim().is_empty() {
+        "Untitled".into()
+    } else {
+        base
+    }
+}
+pub fn folder(root: &Path, parent: &str, name: &str) -> io::Result<String> {
+    let dir = root.join(parent);
+    inside(root, &dir)?;
+    let path = dir.join(clean(name));
+    fs::create_dir(&path)?;
+    Ok(path.strip_prefix(root).unwrap().to_string_lossy().into())
+}
+pub fn rename(root: &Path, id: &str, name: &str) -> io::Result<Note> {
+    let src = root.join(id);
+    inside(root, &src)?;
+    let dest = src.with_file_name(format!("{}.md", clean(name)));
+    if src != dest {
+        // Refuse collisions, including case-insensitive aliases.
+        fs::hard_link(&src, &dest)?;
+        fs::remove_file(&src)?;
+    }
+    read(root, &dest)
+}
+pub fn attach(root: &Path, note: &str, bytes: &[u8], extension: &str) -> io::Result<String> {
+    if !matches!(extension, "png" | "jpg" | "jpeg" | "webp" | "gif")
+        || bytes.len() > 32 * 1024 * 1024
+    {
+        return Err(io::Error::other("Unsupported image or larger than 32 MB"));
+    }
+    let dir = root.join("attachments");
+    if !dir.exists() {
+        fs::create_dir(&dir)?
+    }
+    inside(root, &dir)?;
+    let name = format!(
+        "image-{}.{}",
+        Local::now().format("%Y%m%d-%H%M%S-%f"),
+        extension
+    );
+    let mut tmp = NamedTempFile::new_in(&dir)?;
+    tmp.write_all(bytes)?;
+    tmp.persist_noclobber(dir.join(&name))?;
+    Ok(format!(
+        "![]({}attachments/{name})",
+        "../".repeat(note.matches('/').count())
+    ))
+}
+pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
+    inside(root, path)?;
+    let rel = path.strip_prefix(root).map_err(io::Error::other)?;
+    let id = rel
+        .to_str()
+        .ok_or_else(|| io::Error::other("Non-UTF8 path"))?
+        .to_owned();
+    let folder = rel
+        .parent()
+        .unwrap_or(Path::new(""))
+        .to_string_lossy()
+        .into_owned();
+    let content = fs::read_to_string(path)?;
+    let mut n = Note {
+        id,
+        folder,
+        ..Default::default()
+    };
+    n.refresh(content.into(), path.metadata()?.modified()?);
+    Ok(n)
+}
+impl Note {
+    pub fn refresh(&mut self, content: Arc<str>, modified: SystemTime) {
+        let time: DateTime<Local> = modified.into();
+        let days = (Local::now().date_naive() - time.date_naive()).num_days();
+        self.modified = Some(modified);
+        self.date = time
+            .format(if days <= 0 { "%-I:%M %p" } else { "%b %-d" })
+            .to_string();
+        self.group = match days {
+            ..=0 => "Today",
+            1 => "Yesterday",
+            2..=6 => "Past week",
+            _ => "Earlier",
+        }
+        .into();
+        let mut lines = content
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .peekable();
+        if lines.peek() == Some(&"---") {
+            lines.next();
+            lines.by_ref().find(|s| *s == "---");
+        }
+        let title = lines.next().unwrap_or("").trim_start_matches('#').trim();
+        self.title = if title.is_empty() {
+            Path::new(&self.id)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into()
+        } else {
+            title.chars().take(160).collect()
+        };
+        self.excerpt = lines
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('#')
+            .trim()
+            .chars()
+            .take(180)
+            .collect();
+        self.content = content;
+    }
+}
+#[derive(Default)]
+pub struct Library {
+    pub notes: Vec<Note>,
+    pub folders: Vec<String>,
+    pub skipped: usize,
+}
+impl Library {
+    #[cfg(test)]
+    pub fn load(root: &Path) -> io::Result<Self> {
+        Self::rescan(root, &mut HashMap::new())
+    }
+    fn rescan(root: &Path, cache: &mut HashMap<String, Note>) -> io::Result<Self> {
+        let mut lib = Self::default();
+        lib.scan(root, root, cache)?;
+        *cache = lib
+            .notes
+            .iter()
+            .map(|n| (n.id.clone(), n.clone()))
+            .collect();
+        lib.folders.sort();
+        Ok(lib)
+    }
+    fn scan(
+        &mut self,
+        root: &Path,
+        dir: &Path,
+        cache: &mut HashMap<String, Note>,
+    ) -> io::Result<()> {
+        for ent in fs::read_dir(dir)? {
+            let ent = ent?;
+            let path = ent.path();
+            let ft = ent.file_type()?;
+            if ent.file_name().to_string_lossy().starts_with('.') || ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
+                if ent.file_name() == "attachments" {
+                    continue;
+                }
+                self.folders
+                    .push(path.strip_prefix(root).unwrap().to_string_lossy().into());
+                if self.scan(root, &path, cache).is_err() {
+                    self.skipped += 1
+                }
+            } else if ft.is_file() && is_note(&path) {
+                if let Ok(rel) = path.strip_prefix(root)
+                    && let Some(old) = rel.to_str().and_then(|id| cache.remove(id))
+                    && let Ok(meta) = ent.metadata()
+                    && old.modified == meta.modified().ok()
+                    && old.content.len() as u64 == meta.len()
+                {
+                    self.notes.push(old);
+                    continue;
+                }
+                match read(root, &path) {
+                    Ok(n) => self.notes.push(n),
+                    Err(_) => self.skipped += 1,
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub fn is_note(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|x| x.eq_ignore_ascii_case("md") || x.eq_ignore_ascii_case("markdown"))
+}
+pub struct Monitor {
+    _watcher: Option<RecommendedWatcher>,
+    pub rx: mpsc::Receiver<(Instant, io::Result<Library>)>,
+}
+impl Monitor {
+    pub fn start(root: PathBuf, wake: rune::Waker) -> Self {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let (changes, events) = mpsc::sync_channel(1);
+        let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+            if let Ok(ev) = ev
+                && !ev.kind.is_access()
+                && (ev.kind.is_remove() || ev.paths.iter().any(|p| is_note(p) || p.is_dir()))
+            {
+                let _ = changes.try_send(());
+            }
+        })
+        .ok();
+        if let Some(w) = &mut watcher {
+            let _ = w.watch(&root, RecursiveMode::Recursive);
+        }
+        std::thread::spawn(move || {
+            let mut cache = HashMap::new();
+            loop {
+                if tx
+                    .send((Instant::now(), Library::rescan(&root, &mut cache)))
+                    .is_err()
+                {
+                    return;
+                }
+                wake();
+                if events.recv().is_err() {
+                    return;
+                }
+                while events.recv_timeout(Duration::from_millis(275)).is_ok() {}
+            }
+        });
+        Self {
+            _watcher: watcher,
+            rx,
+        }
+    }
+}

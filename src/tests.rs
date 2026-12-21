@@ -1,0 +1,368 @@
+use super::*;
+use rune::{App, Env, Mods, Runtime};
+use std::fs;
+use tempfile::tempdir;
+
+struct Window(Runtime<State>, f64);
+impl Window {
+    fn new() -> Self {
+        let mut rt = App::new(AppSpec {
+            init: || {
+                let mut s = State::demo();
+                s.model.fuji = false;
+                s.model.page = "all".into();
+                s.refresh();
+                s
+            },
+            ..spec()
+        })
+        .headless_runtime((800., 560.), Env::new(true, 1.));
+        rt.frame(0.);
+        Self(rt, 0.)
+    }
+    fn step(&mut self) {
+        self.0.frame(self.1 + 0.025);
+        self.1 = 0.;
+    }
+    fn send(&mut self, k: Key) {
+        self.0.key(KeyEvent {
+            mods: Mods {
+                cmd: matches!(k, Key::Command(_)),
+                ..Default::default()
+            },
+            key: k,
+        });
+        self.step();
+        self.step()
+    }
+    fn type_keys(&mut self, keys: &str) {
+        for c in keys.chars() {
+            self.send(match c {
+                '\n' => Key::Enter,
+                '\x1b' => Key::Escape,
+                _ => Key::Text(c.into()),
+            })
+        }
+    }
+    fn click(&mut self, key: &str) {
+        let (x, y) = self.0.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        self.0.pointer_down(x, y);
+        self.0.pointer_up(x, y);
+        self.step();
+        self.step()
+    }
+}
+#[test]
+fn headless_finder_to_editor_and_back() {
+    let mut win = Window::new();
+    win.send(Key::Command('k'));
+    assert!(win.0.find("query").is_some());
+    win.type_keys("kyad");
+    assert_eq!(win.0.state.model.query, "kyad");
+    assert_eq!(win.0.state.model.notes[0].title, "Kyoto after dark");
+    win.send(Key::Enter);
+    assert!(win.0.find("editor").is_some());
+    win.type_keys("i猫\x1b");
+    assert!(win.0.state.edit.text.starts_with('猫'));
+    win.send(Key::Command('k'));
+    win.send(Key::Escape);
+    assert!(win.0.find("editor").is_some());
+    win.click("all");
+    assert!(win.0.find("library").is_some())
+}
+#[test]
+fn headless_modal_focus_and_themes() {
+    let mut win = Window::new();
+    win.click("theme");
+    assert!(win.0.find("dialog-theme").is_some());
+    win.click("pick:tokyo-night");
+    assert!(win.0.state.panel.is_empty());
+    win.click("more");
+    win.click("capture");
+    win.type_keys("書く");
+    assert_eq!(win.0.state.capture.text, "書く");
+    win.send(Key::Escape);
+    assert!(win.0.state.panel.is_empty());
+    win.send(Key::Command('n'));
+    win.type_keys("Title\nBody");
+    assert!(win.0.state.edit.text.starts_with("# Title\nBody"))
+}
+#[test]
+fn headless_finder_wraps_and_creates() {
+    let mut win = Window::new();
+    win.send(Key::Command('k'));
+    win.send(Key::Up);
+    assert_eq!(win.0.state.selected, Some(11));
+    win.send(Key::Down);
+    assert_eq!(win.0.state.selected, Some(0));
+    win.type_keys("雪月花\n");
+    assert_eq!(win.0.state.edit.text, "# 雪月花\n\n")
+}
+#[test]
+fn headless_save_conflict_and_recovery() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let n = vault::create(root, "", "test", "# Test").unwrap();
+    let path = root.join(&n.id);
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo = false;
+        s.settings.root = root.into();
+        s.library.notes = vec![n];
+        s.dispatch("open:test.md", tx).unwrap()
+    });
+    win.step();
+    win.type_keys("A!\x1b");
+    win.1 += 1.;
+    win.step();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "# Test!");
+    fs::write(&path, "external").unwrap();
+    win.type_keys("A?\x1b");
+    win.click("all");
+    assert_eq!(win.0.state.model.page, "editor");
+    assert!(!win.0.state.error.is_empty());
+    win.click("copy");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+    assert_eq!(
+        fs::read_to_string(root.join("Recovered note.md")).unwrap(),
+        "# Test!?"
+    );
+}
+#[test]
+fn vault_paths_duplicates_and_metadata() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let sub = vault::folder(root, "", "日本").unwrap();
+    let doc = "---\ntags: a\n---\n# 散歩\n\n川沿い";
+    let n = vault::create(root, &sub, "A", doc).unwrap();
+    assert_eq!(n.title, "散歩");
+    assert_eq!(n.excerpt, "川沿い");
+    let other = vault::create(root, &sub, "A", "two").unwrap();
+    assert_ne!(n.id, other.id);
+    assert!(vault::rename(root, &other.id, "A").is_err());
+    assert_eq!(vault::rename(root, &other.id, "B").unwrap().id, "日本/B.md");
+    assert!(vault::create(root, "..", "bad", "test").is_err());
+    fs::write(root.join(".private.md"), "hidden").unwrap();
+    fs::write(root.join("invalid.md"), [255]).unwrap();
+    fs::write(root.join("test.MARKDOWN"), "valid").unwrap();
+    std::os::unix::fs::symlink(root, root.join("recursive")).unwrap();
+    let lib = Library::load(root).unwrap();
+    assert_eq!(lib.notes.len(), 3);
+    assert_eq!(lib.skipped, 1);
+    assert!(vault::write(root, &n.id, "wrong", "overwrite").is_err());
+    assert_eq!(fs::read_to_string(root.join(n.id)).unwrap(), doc);
+}
+#[test]
+fn attachment_paths_stay_relative() {
+    let d = tempdir().unwrap();
+    let md = vault::attach(d.path(), "A/B/日本.md", b"test", "png").unwrap();
+    assert!(md.starts_with("![](../../attachments/image-"));
+    assert!(vault::attach(d.path(), "X.md", b"x", "exe").is_err());
+}
+#[test]
+fn pins_are_scoped_to_each_vault() {
+    let mut prefs = Settings::default();
+    let first = prefs.root.clone();
+    prefs.pin("abc");
+    prefs.root = "elsewhere".into();
+    prefs.pin("other");
+    let encoded = serde_json::to_vec(&prefs).unwrap();
+    let round: Settings = serde_json::from_slice(&encoded).unwrap();
+    assert!(round.pins[&first].contains("abc"));
+    assert!(!round.pins[&round.root].contains("abc"))
+}
+#[test]
+fn headless_markdown_and_visual_operators() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo_editor();
+        s.edit = TextEdit::new("alpha beta\ngamma delta\nepsilon");
+        s.edit.set_caret(0);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win.type_keys("w");
+    assert_eq!(win.0.state.edit.focus, 6);
+    win.type_keys("02j");
+    assert_eq!(win.0.state.edit.focus, 23);
+    win.type_keys("ggddp");
+    assert_eq!(win.0.state.edit.text, "gamma delta\nalpha beta\nepsilon");
+    win.type_keys("ggved");
+    assert_eq!(win.0.state.edit.text, " delta\nalpha beta\nepsilon");
+    win.type_keys("V>");
+    assert!(win.0.state.edit.text.starts_with("   delta"));
+    win.type_keys("ggwciw川\x1b");
+    assert!(win.0.state.edit.text.starts_with("   川"));
+}
+#[test]
+fn headless_neovim_literal_mappings() {
+    let d = tempdir().unwrap();
+    fs::write(
+        d.path().join("init.lua"),
+        r#"keymap.set("i","jk","<Esc>")
+keymap.set("n","cw","yiw")
+keymap.set("n","cp",'"_ci"<C-r>"<Esc>')"#,
+    )
+    .unwrap();
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.settings.nvim = d.path().into();
+        s.vim = vim::Vim::load(&s.settings);
+        s.demo_editor();
+        s.edit = TextEdit::new("hush \"old\"");
+        s.edit.set_caret(1);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win.type_keys("cw/old\ncp");
+    assert_eq!(win.0.state.edit.text, "hush \"hush\"");
+    win.type_keys("A!jk");
+    assert_eq!(win.0.state.edit.text, "hush \"hush\"!");
+    assert!(!win.0.state.vim.insert);
+    win.type_keys("Aj");
+    win.1 += 0.6;
+    win.step();
+    win.type_keys("k");
+    assert!(win.0.state.edit.text.ends_with("jk"));
+}
+#[test]
+fn headless_unicode_and_empty_documents() {
+    let mut win = Window::new();
+    win.send(Key::Command('n'));
+    win.type_keys("\x1bggdd");
+    for c in ["", "漢", "👩‍💻a", "a\u{301}\nお茶\n"] {
+        win.0.update(|s, _| {
+            s.edit = TextEdit::new(c);
+            s.edit.set_caret(0);
+            s.vim.reset(true)
+        });
+        win.step();
+        win.type_keys("hjklwbe0^$GxXDPJggddvydiw0ci(🗻\x1b");
+        let ed = &win.0.state.edit;
+        assert!(ed.text.is_char_boundary(ed.focus))
+    }
+}
+
+#[test]
+fn headless_quick_capture_keeps_the_original_inbox() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo = false;
+        s.settings.root = root.into();
+        s.library = Library::default();
+        s.quick_capture(tx)
+    });
+    win.step();
+    for body in ["one", "二"] {
+        win.type_keys(body);
+        win.click("capture-save");
+        assert!(win.0.state.panel.is_empty());
+        assert_eq!(win.0.state.model.notes.len(), 1);
+        if body == "one" {
+            win.0.update(State::quick_capture);
+            win.step()
+        }
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("Inbox.md")).unwrap(),
+        "# Inbox\n\none\n\n二\n"
+    )
+}
+
+#[test]
+fn watcher_refreshes_changes_and_ignores_hidden_notes() {
+    use std::time::Duration;
+    let dir = tempdir().unwrap();
+    let watcher = vault::Monitor::start(dir.path().to_owned(), Arc::new(|| {}));
+    let latest = || {
+        watcher
+            .rx
+            .recv_timeout(Duration::from_secs(6))
+            .expect("watcher timed out")
+            .1
+            .unwrap()
+    };
+    assert!(latest().notes.is_empty());
+    fs::write(dir.path().join(".private.md"), "hidden").unwrap();
+    let n = vault::create(dir.path(), "", "a", "# Initial").unwrap();
+    let lib = latest();
+    assert_eq!(lib.notes.len(), 1);
+    assert_eq!(lib.notes[0].id, n.id);
+    vault::write(dir.path(), &n.id, &n.content, "# Changed").unwrap();
+    let mut lib = latest();
+    if lib.notes[0].title == "Initial" {
+        lib = latest()
+    }
+    assert_eq!(lib.notes[0].title, "Changed")
+}
+
+#[test]
+fn headless_commands_and_reading_mode() {
+    let mut win = Window::new();
+    win.send(Key::Command('k'));
+    win.type_keys(">theme\n");
+    assert_eq!(win.0.state.panel, "theme");
+    win.send(Key::Escape);
+    win.send(Key::Command('n'));
+    win.type_keys("Hush\x1b mr");
+    assert!(win.0.state.reading);
+    assert!(win.0.find("editor").is_none());
+    win.click("reading");
+    win.type_keys("A!");
+    assert!(win.0.state.edit.text.contains("Hush!"))
+}
+
+#[test]
+fn headless_all_palettes_and_long_vault() {
+    let mut win = Window::new();
+    let list: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../web/themes.json")).unwrap();
+    assert_eq!(list.len(), 20);
+    for t in list {
+        let id = t["id"].as_str().unwrap();
+        win.0
+            .update(|s, tx| s.dispatch(&format!("pick:{id}"), tx).unwrap());
+        win.step();
+        assert_eq!(
+            win.0.state.model.colors[0],
+            t["colors"][0].as_str().unwrap()
+        );
+        assert!(win.0.find("library").is_some());
+    }
+    win.0.update(|s, _| {
+        s.library.notes = (0..1500)
+            .map(|i| Note {
+                id: format!("{i:04}.md"),
+                title: format!("Project {i}"),
+                ..Default::default()
+            })
+            .collect();
+        s.refresh();
+    });
+    win.step();
+    win.send(Key::Command('k'));
+    win.send(Key::Up);
+    for _ in 0..24 {
+        win.step()
+    }
+    assert_eq!(win.0.state.selected, Some(1499));
+    assert!(win.0.find("match-1499").is_some());
+    win.type_keys("1499\n");
+    assert_eq!(win.0.state.current.as_ref().unwrap().id, "1499.md")
+}
+
+#[test]
+fn unicode_attachments_and_symlinks_cannot_escape_the_vault() {
+    let d = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    fs::write(outside.path().join("private.md"), "private").unwrap();
+    std::os::unix::fs::symlink(outside.path(), d.path().join("attachments")).unwrap();
+    assert!(vault::attach(d.path(), "旅.md", b"content", "jpg").is_err());
+    assert!(vault::write(d.path(), "attachments/private.md", "private", "replace").is_err());
+    assert_eq!(
+        fs::read_to_string(outside.path().join("private.md")).unwrap(),
+        "private"
+    );
+}

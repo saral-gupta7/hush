@@ -1,0 +1,74 @@
+// The same AppSpec drives the native window and the examples/hello headless CLI.
+use hush::{State, spec};
+use rune::{
+    App, CloseResponse, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec,
+};
+fn main() {
+    let app = App::new(spec())
+        .titlebar(Titlebar::new(44.))
+        .chrome(rune::Chrome {
+            full_size_content: true,
+            traffic_lights: Some((19., 21.)),
+            drag_regions: true,
+        })
+        .on_open_files(State::open_files)
+        .on_close_request(|s, _| {
+            if s.flush() {
+                CloseResponse::Close
+            } else {
+                CloseResponse::Defer
+            }
+        })
+        .on_quit_request(|s, _| {
+            if s.flush() {
+                QuitResponse::Quit
+            } else {
+                QuitResponse::Defer
+            }
+        })
+        .on_quit(|s, _| {
+            s.flush();
+        });
+    if rune::is_headless() {
+        app.run();
+        return;
+    }
+    let handle = app.handle();
+    let main = handle.clone();
+    let app = app
+        .keep_running()
+        .on_ready(move |_| {
+            let h = main.clone();
+            main.update(move |s, _| s.connect(h))
+        })
+        .global_shortcut("cmd+shift+space", |s: &mut State, tx| s.quick_capture(tx));
+    let mut pixels = vec![0u8; 36 * 36 * 4];
+    for (i, half) in [5, 11, 16, 11, 5].into_iter().enumerate() {
+        for y in 18 - half..18 + half {
+            for x in 2 + i * 7..6 + i * 7 {
+                pixels[(y * 36 + x) * 4 + 3] = 255;
+            }
+        }
+    }
+    let tray = TraySpec::new(
+        "xyz.srlgpta.hush",
+        "Hush",
+        TrayIcon::rgba(36, 36, pixels).template(true),
+    )
+    .menu(vec![
+        TrayItem::action("capture", "Quick Capture"),
+        TrayItem::action("open", "Open Hush"),
+        TrayItem::Separator,
+        TrayItem::action("quit", "Quit Hush"),
+    ]);
+    let _tray = Tray::new(tray, move |ev| match ev {
+        TrayEvent::Menu(id) if id == "quit" => handle.request_quit(),
+        TrayEvent::Menu(id) if id == "open" => handle.open(),
+        TrayEvent::Menu(_) | TrayEvent::Activate { .. } => {
+            handle.open();
+            handle.update(|s, tx| s.quick_capture(tx))
+        }
+        _ => {}
+    });
+    app.run()
+}
