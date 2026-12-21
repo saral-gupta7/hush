@@ -37,7 +37,7 @@ fn pane(title: &str, right: Option<El>, body: El, p: Palette) -> El {
     }
     lift(c, p)
 }
-fn result(s: &State, i: usize, p: Palette) -> El {
+fn result(s: &State, i: usize, room: f32, p: Palette) -> El {
     let n = &s.model.notes[i];
     let chosen = Some(i) == s.selected;
     let mut r = row()
@@ -57,12 +57,12 @@ fn result(s: &State, i: usize, p: Palette) -> El {
     } else {
         r = r.hover_fill(p.hover)
     }
-    let spans = n
-        .hits
-        .iter()
-        .filter(|[a, b]| n.title.get(*a..*b).is_some())
-        .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
-        .collect();
+    let spans = |text: &str, at: &[[usize; 2]]| {
+        at.iter()
+            .filter(|[a, b]| text.get(*a..*b).is_some())
+            .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
+            .collect::<Vec<_>>()
+    };
     let command = n.folder == "Command";
     r = r.child(
         text(if chosen { "›" } else { " " })
@@ -72,30 +72,45 @@ fn result(s: &State, i: usize, p: Palette) -> El {
     );
     if command {
         r = r.child(code(":", 12., p.soft))
-    } else if !n.folder.is_empty() {
-        r = r.child(code(format!("{}/", n.folder), 11.5, p.soft.alpha(0.75)).max_w(170.))
     }
-    r = r.child(
-        rich(n.title.clone(), spans)
-            .font(font(13.5, if chosen { 560. } else { 440. }))
-            .color(if chosen { p.ink } else { p.body })
-            .truncate()
-            .min_w(0.)
-            .grow(1.),
-    );
-    if n.pinned {
-        r = r.child(icon(&PIN, 11.).color(p.accent))
-    }
-    if !command {
-        r = r.child(code(&n.date, 10.5, p.soft.alpha(0.7)))
+    let title = rich(n.title.clone(), spans(&n.title, &n.hits))
+        .font(font(13.5, if chosen { 560. } else { 440. }))
+        .color(if chosen { p.ink } else { p.body })
+        .truncate();
+    r = if n.line.is_empty() {
+        r.child(title.min_w(0.).grow(1.))
+    } else {
+        r.child(title.max_w(room * 0.5).shrink()).child(
+            rich(n.line.clone(), spans(&n.line, &n.marks))
+                .font(font(12., 400.))
+                .color(p.soft)
+                .truncate()
+                .ml(6.)
+                .min_w(0.)
+                .flex_basis(0.)
+                .grow(1.),
+        )
+    };
+    // Where it lives, from the vault's root. The name matters more when there is little room.
+    if room > 420. && !command && !n.folder.is_empty() {
+        r = r.child(
+            code(format!("{}/", n.folder), 11., p.soft.alpha(0.8))
+                .max_w(room * 0.4)
+                .ml(10.),
+        )
     }
     r
 }
 /// The highlighted note as Neovim would show it: numbered lines, lightly coloured, wrapped.
-fn preview(n: &Note, p: Palette) -> El {
+fn preview(n: &Note, find: Option<&regex::Regex>, p: Palette) -> El {
     let mut content = col().w_full().pt(14.).pb(14.).pr(14.);
     let mut fence = false;
-    for (i, line) in n.content.lines().take(240).enumerate() {
+    // Opens a few lines above the first match when searching inside notes.
+    let from = find
+        .and_then(|re| re.find(&n.content))
+        .map_or(0, |m| n.content[..m.start()].matches('\n').count())
+        .saturating_sub(5);
+    for (i, line) in n.content.lines().enumerate().take(from + 240) {
         let t = line.trim_start();
         if t.starts_with("```") {
             fence = !fence;
@@ -109,6 +124,18 @@ fn preview(n: &Note, p: Palette) -> El {
         } else {
             (p.body, 400.)
         };
+        if i < from {
+            continue;
+        }
+        let spans = find.map_or(vec![], |re| {
+            re.find_iter(line)
+                .map(|m| {
+                    Span::new(m.start(), m.end())
+                        .bg(p.match_color.alpha(0.3), 1.)
+                        .color(p.ink)
+                })
+                .collect()
+        });
         content = content.child(
             row()
                 .w_full()
@@ -121,11 +148,14 @@ fn preview(n: &Note, p: Palette) -> El {
                         .pt(2.),
                 )
                 .child(
-                    text(if line.is_empty() {
-                        " ".to_owned()
-                    } else {
-                        line.to_owned()
-                    })
+                    rich(
+                        if line.is_empty() {
+                            " ".to_owned()
+                        } else {
+                            line.to_owned()
+                        },
+                        spans,
+                    )
                     .font(tok::TextStyle {
                         line_height: 20.,
                         ..font(13., weight)
@@ -160,33 +190,14 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     } else {
         format!("{}/{}", m.notes.len(), total)
     };
-    let field = text_input(&s.search, mono(14., 450.))
-        .label("Find a note")
-        .autofocus()
-        .single_line()
-        .placeholder(
-            if command {
-                "command…"
-            } else {
-                "note title…"
-            },
-            p.soft.alpha(0.7),
-        )
-        .color(p.ink)
-        .caret(p.accent, p.accent.alpha(0.28))
-        .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-        .caret_blink(false)
-        .on_edit(|s: &mut State| &mut s.search)
-        .on_input_key(workspace::keys)
-        .on_input_change(|s: &mut State, tx| {
-            s.model.query = s.search.text.clone();
-            s.refresh();
-            tx.instant();
-            if s.selected.is_some() {
-                tx.scroll_into_view("match-0")
-            }
-        })
-        .on_submit(|s: &mut State, _| s.act("open"));
+    let placeholder = if command {
+        "command…"
+    } else if s.settings.inside {
+        "name or text…"
+    } else {
+        "note name…"
+    };
+    let field = crate::library::query(s, "query", placeholder, p);
     let prompt = row()
         .h(36.)
         .w_full()
@@ -194,8 +205,9 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         .gap(8.)
         .items_center()
         .child(text("❯").font(mono(14., 700.)).color(p.accent))
-        .child(field.key("query").grow(1.).h(22.))
-        .child(code(count, 11.5, p.soft))
+        .child(field.h(17.2))
+        .child(code(count, 11., p.soft))
+        .child(crate::library::inside(s, p))
         .child(
             button(
                 icon(&SPLIT, 15.).color(if m.preview { p.accent } else { p.soft }),
@@ -203,8 +215,8 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                 "Toggle preview  ⌘\\",
                 p,
             )
-            .h(24.)
-            .px(4.),
+            .h(22.)
+            .px(5.),
         );
     let list = if m.notes.is_empty() {
         let q = m.query.trim();
@@ -218,7 +230,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                 if command {
                     "no matching command"
                 } else {
-                    "no note with that title"
+                    "no note by that name"
                 },
                 12.5,
                 p.soft,
@@ -232,7 +244,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                         .items_center()
                         .child(label(format!("Create “{q}”"), 13., 560., p.accent))
                         .child(keycap("↵", p)),
-                    "new",
+                    "create",
                     "Create note",
                     p,
                 )
@@ -253,7 +265,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                         m.notes.len(),
                         26.,
                         |_: &State, i| format!("match-{i}").into(),
-                        move |s: &State, i| result(s, i, p),
+                        move |s: &State, i| result(s, i, left, p),
                     ),
             )
     };
@@ -274,6 +286,14 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     .h_full();
     let mut panes = row().w_full().h(height).gap(10.).child(results);
     if show && let Some(n) = s.selected.and_then(|i| m.notes.get(i)) {
+        let find = (s.settings.inside && !n.line.is_empty())
+            .then(|| {
+                regex::RegexBuilder::new(&regex::escape(m.query.trim()))
+                    .case_insensitive(true)
+                    .build()
+                    .ok()
+            })
+            .flatten();
         let file = n.id.rsplit('/').next().unwrap_or(&n.id).to_owned();
         panes = panes.child(
             pane(
@@ -283,7 +303,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                     10.5,
                     p.soft,
                 )),
-                preview(n, p),
+                preview(n, find.as_ref(), p),
                 p,
             )
             .grow(1.)
@@ -307,10 +327,20 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         .child(hint("↑↓", "move"))
         .child(hint("↵", if command { "run" } else { "open" }));
     if !command {
-        keys = keys
-            .child(hint("⌘N", "create"))
-            .child(hint("⌘P", "pin"))
-            .child(hint("⇧⌘P", "commands"))
+        keys = keys.child(hint(
+            "⇧⌘K",
+            if s.settings.inside {
+                "names only"
+            } else {
+                "inside notes"
+            },
+        ));
+        if width > 640. {
+            keys = keys
+                .child(hint("⌘N", "create"))
+                .child(hint("⌘P", "pin"))
+                .child(hint("⇧⌘P", "commands"))
+        }
     }
     keys = keys.child(hint("esc", "close"));
     let panel = appear(

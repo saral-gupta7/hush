@@ -35,7 +35,29 @@ struct Note {
     #[serde(skip)]
     modified: Option<SystemTime>,
     pinned: bool,
+    /// Where the query matched the title.
     hits: Vec<[usize; 2]>,
+    /// A line of the note that holds the query, and where.
+    line: String,
+    marks: Vec<[usize; 2]>,
+}
+/// An open note. The one on screen lives in `State`, its place here holds the tab's order.
+#[derive(Default)]
+struct Tab {
+    note: Note,
+    edit: TextEdit,
+    reading: bool,
+}
+impl Tab {
+    fn new(note: Note) -> Self {
+        let mut edit = TextEdit::new(note.content.as_ref());
+        edit.set_caret(editor::first_line(&note.content));
+        Self {
+            note,
+            edit,
+            reading: false,
+        }
+    }
 }
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -112,6 +134,11 @@ pub struct State {
     monitor: Option<vault::Monitor>,
     wake: Option<rune::Waker>,
     current: Option<Note>,
+    tabs: Vec<Tab>,
+    /// The tab on screen, or the last one that was.
+    tab: usize,
+    /// Home's search line is taking typing.
+    finding: bool,
     edit: TextEdit,
     search: TextEdit,
     prompt: TextEdit,
@@ -419,91 +446,145 @@ fn hint(keys: &[&str], what: &str, p: Palette) -> El {
 fn tool(sym: &'static Icon, id: &'static str, title: &'static str, p: Palette) -> El {
     button(icon(sym, 16.).color(p.soft), id, title, p)
 }
-/// The glass bar along the top of the library and editor.
-fn toolbar(s: &State, p: Palette, w: f32) -> El {
+/// One open note on the strip.
+fn tab(name: &str, on: bool, dirty: bool, i: usize, most: f32, p: Palette) -> El {
+    let (show, close) = (format!("tab:{i}"), format!("close-tab:{i}"));
+    let gone = close.clone();
+    let mut t = row()
+        .key(format!("tab-{i}"))
+        .role("tab")
+        .label(name.to_owned())
+        .h(28.)
+        .w((name.chars().count() as f32 * 8.2 + 40.).min(most))
+        .pl(10.)
+        .pr(4.)
+        .gap(4.)
+        .radius(5.)
+        .items_center()
+        .motion(tok::motion::SNAPPY)
+        .on_press(move |s: &mut State| s.act(&show))
+        .on_middle_press(move |s: &mut State| s.act(&gone))
+        .child(
+            label(
+                name,
+                12.5,
+                if on { 560. } else { 440. },
+                if on { p.ink } else { p.soft },
+            )
+            .grow(1.)
+            .min_w(0.),
+        );
+    t = if on {
+        t.fill(p.ink.alpha(0.09))
+    } else {
+        t.hover_fill(p.hover)
+    };
+    let mark = if dirty {
+        el().size(6., 6.).radius(3.).fill(p.match_color)
+    } else {
+        icon(&CLOSE, 11.).color(p.soft.alpha(if on { 1. } else { 0.6 }))
+    };
+    t.child(
+        row()
+            .key(format!("shut-{i}"))
+            .role("button")
+            .label(format!("Close {name}"))
+            .help("Close tab  ⌘W")
+            .size(20., 20.)
+            .radius(4.)
+            .center()
+            .hover_fill(p.ink.alpha(0.1))
+            .on_press(move |s: &mut State| s.act(&close))
+            .child(mark),
+    )
+}
+/// The bar along the top: open notes as tabs, then tools.
+fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let editor = s.base() == "editor";
+    let slim = w < 680.;
+    // The traffic lights keep their size when the app zooms.
+    let lights = 84. / s.settings.zoom;
     let mut bar = row()
         .key("toolbar")
         .absolute(0., 0.)
-        .h(50.)
+        .h(h)
         .w_full()
         .items_center()
-        .pl(84.)
+        .pl(lights)
         .pr(12.)
         .gap(2.);
-    // The library header never scrolls under the bar, so only the editor frosts it.
+    // Home never scrolls under the bar, so only the editor frosts it.
     if editor {
         bar = if p.glass {
             bar.backdrop_blur(BackdropBlur::new(22.).saturate(1.6))
                 .fill(p.bg.alpha(0.62))
         } else {
             bar.fill(p.bg)
-        }
-    }
-    if editor {
+        };
         bar = bar.child(button(
             icon(&BACK, 17.).color(p.body),
             "all",
             "Home  ⇧⌘H",
             p,
         ));
-        if let Some(n) = &s.current {
-            let file = n.id.rsplit('/').next().unwrap_or(&n.id).to_owned();
-            // The crumb gives way first when the window is narrow.
-            let mut crumb = row()
-                .items_center()
-                .gap(6.)
-                .ml(4.)
-                .min_w(0.)
-                .shrink()
-                .clip_rounded(0.);
-            if w > 620. {
-                crumb = crumb.child(icon(&FOLDER, 14.).color(p.soft)).child(
-                    code(
-                        if n.folder.is_empty() {
-                            "Vault".to_owned()
-                        } else {
-                            n.folder.clone()
-                        },
-                        12.,
-                        p.soft,
-                    )
-                    .max_w(180.)
-                    .shrink(),
-                );
-                crumb = crumb.child(code("/", 12., p.soft.alpha(0.6)))
-            }
-            crumb = crumb.child(code(file, 12., p.body).min_w(0.).shrink());
-            if s.dirty.is_some() {
-                crumb = crumb.child(el().size(6., 6.).radius(3.).fill(p.match_color).ml(2.))
-            }
-            bar = bar.child(crumb.window_drag())
+    }
+    let tabs = s.tab_names();
+    if !tabs.is_empty() {
+        let tools = match (editor, slim) {
+            (true, true) => 150.,
+            (true, false) => 300.,
+            _ => 90.,
+        };
+        // As many as stay readable, keeping the open one in view.
+        let left = w - lights - tools;
+        let fit = ((left / 96.) as usize).max(1);
+        let most = (left / tabs.len().min(fit) as f32 - 2.).clamp(80., 190.);
+        let from = (s.tab + 1)
+            .saturating_sub(fit)
+            .min(tabs.len().saturating_sub(fit));
+        let mut strip = row()
+            .key("tabs")
+            .role("tablist")
+            .items_center()
+            .gap(2.)
+            .ml(if editor { 2. } else { 0. })
+            .min_w(0.)
+            .shrink();
+        for (i, (name, on)) in tabs.iter().enumerate().skip(from).take(fit) {
+            strip = strip.child(tab(name, *on, *on && s.dirty.is_some(), i, most, p))
         }
+        let rest = tabs.len() - tabs.len().min(fit);
+        if rest > 0 {
+            strip = strip.child(code(format!("+{rest}"), 11., p.soft).px(6.))
+        }
+        bar = bar.child(strip)
     }
     bar = bar.child(space().h_full().window_drag());
     if editor {
-        bar = bar
-            .child(button(
-                row()
-                    .gap(7.)
-                    .items_center()
-                    .child(icon(&SEARCH, 15.).color(p.body))
-                    .child(keycap("⌘K", p)),
-                "find",
-                "Find a note  ⌘K",
-                p,
-            ))
-            .child(button(
-                icon(&PIN, 16.).color(if s.model.pinned { p.accent } else { p.soft }),
-                "pin",
-                "Pin note  ⌘P",
-                p,
-            ))
-            .child(tool(&IMAGE, "note-banner", "Note banner  ⇧⌘B", p))
-            .child(tool(&PEN, "new", "New note  ⌘N", p))
+        let mut find = row()
+            .gap(7.)
+            .items_center()
+            .child(icon(&SEARCH, 15.).color(p.body));
+        if !slim {
+            find = find.child(keycap("⌘K", p))
+        }
+        bar = bar.child(button(find, "find", "Find a note  ⌘K", p));
+        if !slim {
+            bar = bar
+                .child(button(
+                    icon(&PIN, 16.).color(if s.model.pinned { p.accent } else { p.soft }),
+                    "pin",
+                    "Pin note  ⌘P",
+                    p,
+                ))
+                .child(tool(&IMAGE, "note-banner", "Note banner  ⇧⌘B", p))
+        }
+        bar = bar.child(tool(&PEN, "new", "New note  ⌘N", p))
     }
-    bar.child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
-        .child(tool(&MORE, "more", "Settings  ⌘,", p))
+    if !(editor && slim) {
+        bar = bar.child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
+    }
+    bar.child(tool(&MORE, "more", "Settings  ⌘,", p))
 }
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
@@ -529,10 +610,17 @@ fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
 }
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = s.palette();
+    let zoom = s.settings.zoom;
+    cx.zoom(zoom);
+    if !s.settings.motion {
+        cx.reduced_motion(true);
+        cx.time_scale(8.)
+    }
     let (w, h) = cx.window_size();
+    let bar = (50. / zoom).max(36.);
     let mut root = match s.base() {
-        "editor" => editor::view(s, p, w, h),
-        _ => library::view(s, p, w, h),
+        "editor" => editor::view(s, cx, p, w, h, bar),
+        _ => library::view(s, p, w, h, bar),
     };
     if s.model.page == "finder" {
         root = finder::notes(s, root, p, w, h)
@@ -598,6 +686,34 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.demo_editor();
                 s.vim.reset(false)
+            }),
+            ("tabs", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                for i in [1, 3, 4] {
+                    let n = s.library.notes[i].clone();
+                    s.open(n)
+                }
+                s.model.page = "editor".into()
+            }),
+            ("home-search", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.finding = true;
+                s.search = TextEdit::new("kyo");
+                s.search.set_caret(3);
+                s.model.query = "kyo".into();
+                s.refresh()
+            }),
+            ("inside", |s| {
+                *s = State::demo();
+                s.settings.inside = true;
+                s.model.page = "finder".into();
+                s.previous = "all".into();
+                s.search = TextEdit::new("tea");
+                s.search.set_caret(3);
+                s.model.query = "tea".into();
+                s.refresh()
             }),
             ("themes", |s| {
                 *s = State::demo();

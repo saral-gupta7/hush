@@ -54,16 +54,19 @@ impl Window {
 #[test]
 fn headless_finder_to_editor_and_back() {
     let mut win = Window::new();
+    // Home searches in its own line. The finder is for when a note is open.
     win.send(Key::Command('k'));
-    assert!(win.0.find("query").is_some());
+    assert!(win.0.find("home-query").is_some());
+    assert!(win.0.find("finder").is_none());
     win.type_keys("kyad");
     assert_eq!(win.0.state.model.query, "kyad");
     assert_eq!(win.0.state.model.notes[0].title, "Kyoto after dark");
     win.send(Key::Enter);
     assert!(win.0.find("editor").is_some());
-    win.type_keys("i猫\x1b");
+    win.type_keys("ggI猫\x1b");
     assert!(win.0.state.edit.text.starts_with('猫'));
     win.send(Key::Command('k'));
+    assert!(win.0.find("query").is_some());
     win.send(Key::Escape);
     assert!(win.0.find("editor").is_some());
     win.click("all");
@@ -140,8 +143,8 @@ fn vault_paths_duplicates_and_metadata() {
     let sub = vault::folder(root, "", "日本").unwrap();
     let doc = "---\ntags: a\n---\n# 散歩\n\n川沿い";
     let n = vault::create(root, &sub, "A", doc).unwrap();
-    assert_eq!(n.title, "散歩");
-    assert_eq!(n.excerpt, "川沿い");
+    assert_eq!(n.title, "A", "a note is called what its file is called");
+    assert_eq!(n.excerpt, "散歩");
     let other = vault::create(root, &sub, "A", "two").unwrap();
     assert_ne!(n.id, other.id);
     assert!(vault::rename(root, &other.id, "A").is_err());
@@ -297,10 +300,10 @@ fn watcher_refreshes_changes_and_ignores_hidden_notes() {
     assert_eq!(lib.notes[0].id, n.id);
     vault::write(dir.path(), &n.id, &n.content, "# Changed").unwrap();
     let mut lib = latest();
-    if lib.notes[0].title == "Initial" {
+    if lib.notes[0].excerpt == "Initial" {
         lib = latest()
     }
-    assert_eq!(lib.notes[0].title, "Changed")
+    assert_eq!(lib.notes[0].excerpt, "Changed")
 }
 
 #[test]
@@ -353,7 +356,7 @@ fn headless_all_palettes_and_long_vault() {
         win.step()
     }
     assert_eq!(win.0.state.selected, Some(1499));
-    assert!(win.0.find("match-1499").is_some());
+    assert!(win.0.find("entry-1499").is_some());
     win.type_keys("1499\n");
     assert_eq!(win.0.state.current.as_ref().unwrap().id, "1499.md")
 }
@@ -609,8 +612,17 @@ fn headless_shortcuts_for_commands_home_size_and_trash() {
     let size = win.0.state.settings.size;
     chord(&mut win, Key::Text("=".into()), false, true);
     assert_eq!(win.0.state.settings.size, size + 1.);
+    chord(&mut win, Key::Text("-".into()), false, true);
+    chord(&mut win, Key::Text("-".into()), false, true);
+    assert_eq!(win.0.state.settings.size, size - 1.);
+    // ⌘ zooms the app and leaves the note's own size alone.
+    chord(&mut win, Key::Command('='), false, false);
+    chord(&mut win, Key::Command('='), false, false);
+    assert_eq!(win.0.state.settings.zoom, 1.2);
     chord(&mut win, Key::Command('-'), false, false);
-    chord(&mut win, Key::Command('-'), false, false);
+    assert_eq!(win.0.state.settings.zoom, 1.1);
+    chord(&mut win, Key::Command('0'), false, false);
+    assert_eq!(win.0.state.settings.zoom, 1.);
     assert_eq!(win.0.state.settings.size, size - 1.);
     chord(&mut win, Key::Text("0".into()), false, true);
     assert_eq!(win.0.state.settings.size, 17.);
@@ -677,17 +689,8 @@ fn markdown_styles_render_until_the_cursor_touches_them() {
     let p = Model::default().palette(true);
     let src = "# Title\n> [!warning] Careful\n> body\n- [c] custom\n[link](https://x.y) and `code`\n- one\n  - two\n- [ ] open\n- [x] done\n---\n";
     let (off, faces) = editor::styles_for_test(src, 17., p, None);
-    // Heading marker, callout markers, the task dash, link brackets and backticks hide.
-    for hidden in [
-        "# ",
-        "> ",
-        "[!",
-        "warning",
-        "- ",
-        "[",
-        "](https://x.y)",
-        "`",
-    ] {
+    // Callout markers, the task dash, link brackets and backticks hide.
+    for hidden in ["> ", "[!", "warning", "- ", "[", "](https://x.y)", "`"] {
         assert!(
             off.iter().any(|r| src[r.clone()] == *hidden),
             "{hidden:?} should hide"
@@ -778,5 +781,363 @@ fn headless_settings_scroll_follows_the_keyboard() {
         let row = panels::setting_rows(&win.0.state)[win.0.state.cursor];
         let y = win.0.find(&format!("sheet-more/{row}")).unwrap().1;
         assert!((70.0..530.).contains(&y), "{row} is off the sheet at {y}");
+    }
+}
+
+/// An editor on `text`, Normal mode, cursor at `at`.
+fn editing(text: &str, at: usize) -> Window {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo_editor();
+        s.edit = TextEdit::new(text);
+        s.edit.set_caret(at);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win
+}
+impl Window {
+    fn ctrl(&mut self, k: Key, shift: bool) {
+        self.0.key(KeyEvent {
+            mods: Mods {
+                ctrl: true,
+                shift,
+                ..Default::default()
+            },
+            key: k,
+        });
+        self.step();
+        self.step()
+    }
+    fn text(&self) -> &str {
+        &self.0.state.edit.text
+    }
+    fn focused(&self) -> Option<String> {
+        self.0
+            .elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+            .map(|k| k.to_string())
+    }
+}
+#[test]
+fn vim_edits() {
+    // Start text, cursor, keys, expected text.
+    let cases: &[(&str, usize, &str, &str)] = &[
+        ("one two three", 4, "dw", "one three"),
+        ("one two three", 0, "d2w", "three"),
+        ("one two three", 0, "wcwTWO\x1b", "one TWO three"),
+        ("one two", 4, "D", "one "),
+        ("one two", 5, "diw", "one "),
+        ("one two three", 5, "daw", "one three"),
+        ("say \"hi there\" ok", 6, "ci\"yo\x1b", "say \"yo\" ok"),
+        ("f(a, b) c", 3, "di(", "f() c"),
+        ("f(a, b) c", 3, "da(", "f c"),
+        ("a\nb\nc", 0, "dj", "c"),
+        ("a\nb\nc", 0, "ddjp", "b\nc\na"),
+        ("a\nb\nc", 0, "yyjP", "a\na\nb\nc"),
+        ("a\nb", 0, "J", "a b"),
+        ("abc", 0, "x..", ""),
+        ("abc", 0, "xu", "abc"),
+        ("abc abc", 0, "rz", "zbc abc"),
+        ("abc", 0, "~~", "ABc"),
+        ("abc def", 0, "gUiw", "ABC def"),
+        ("one,two", 0, "dt,", ",two"),
+        ("one,two", 0, "df,", "two"),
+        ("foo bar foo", 0, ":s/foo/x/g\n", "x bar x"),
+        ("foo\nfoo", 0, ":%s/foo/x/\n", "x\nx"),
+        ("one two", 0, "vey$p", "one twoone"),
+        ("one two", 0, "ylvp", "one two"),
+        ("aXbX", 0, "qqfXrYq@q", "aYbY"),
+        ("one\ntwo", 0, "A!\x1bj.", "one!\ntwo!"),
+        ("one two one", 0, "*rX", "one two Xne"),
+        ("abc", 0, "Rxy\x1b", "xyc"),
+        ("a\n\nb", 0, "dG", ""),
+        ("one two", 0, "\"ayw\"_dw\"aP", "one two"),
+        ("one two", 3, "s-\x1b", "one-two"),
+        ("a b\nc d", 0, "SX\x1b", "X\nc d"),
+        ("one two", 6, "yiw0P", "twoone two"),
+        ("one two", 0, "ea!\x1b", "one! two"),
+    ];
+    for (from, at, keys, to) in cases {
+        let mut win = editing(from, *at);
+        win.type_keys(keys);
+        assert_eq!(win.text(), *to, "{from:?} with {keys:?}");
+    }
+}
+#[test]
+fn vim_counts_up_and_jumps() {
+    let mut win = editing("a 1 b\nsecond", 0);
+    win.ctrl(Key::Text("a".into()), false);
+    assert_eq!(win.text(), "a 2 b\nsecond");
+    win.ctrl(Key::Text("x".into()), false);
+    assert_eq!(win.text(), "a 1 b\nsecond");
+    win.type_keys("maG");
+    assert_eq!(win.0.state.edit.focus, 6);
+    win.type_keys("`a");
+    assert_eq!(win.0.state.edit.focus, 2);
+    win.type_keys("u");
+    win.ctrl(Key::Text("r".into()), false);
+    assert_eq!(win.text(), "a 1 b\nsecond");
+}
+#[test]
+fn vim_zz_saves_and_closes_the_tab() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_owned();
+    vault::create(&root, "", "one", "# one\n\nfirst").unwrap();
+    vault::create(&root, "", "two", "# two\n\nsecond").unwrap();
+    let mut win = Window::new();
+    let r = root.clone();
+    win.0.update(move |s, tx| {
+        s.demo = false;
+        s.library = Library::load(&r).unwrap();
+        s.settings.root = r;
+        s.dispatch("open:one.md", tx).unwrap();
+        s.dispatch("open:two.md", tx).unwrap()
+    });
+    win.step();
+    assert_eq!(win.0.state.tab_names().len(), 2);
+    win.type_keys("A!\x1bZZ");
+    assert_eq!(
+        fs::read_to_string(root.join("two.md")).unwrap(),
+        "# two\n\nsecond!"
+    );
+    assert_eq!(win.0.state.current.as_ref().unwrap().id, "one.md");
+    win.type_keys("A?\x1b:wq\n");
+    assert_eq!(
+        fs::read_to_string(root.join("one.md")).unwrap(),
+        "# one\n\nfirst?"
+    );
+    assert_eq!(win.0.state.model.page, "all");
+    assert!(win.0.state.tab_names().is_empty());
+}
+#[test]
+fn tabs_keep_their_text_and_cursor() {
+    let mut win = Window::new();
+    win.type_keys("\n");
+    win.type_keys("Ga");
+    win.type_keys("mark\x1b");
+    // Yanked text follows from note to note.
+    win.type_keys("yiw");
+    let (text, at) = (win.text().to_owned(), win.0.state.edit.focus);
+    let first = win.0.state.current.as_ref().unwrap().id.clone();
+    win.send(Key::Command('k'));
+    win.type_keys("ferry\n");
+    assert_eq!(win.0.state.tab_names().len(), 2);
+    assert_ne!(win.0.state.current.as_ref().unwrap().id, first);
+    win.type_keys("ggOx\x1bvp");
+    assert!(win.text().starts_with("mark\n") || win.text().contains("mark"));
+    win.ctrl(Key::Tab, false);
+    assert_eq!(win.0.state.current.as_ref().unwrap().id, first);
+    assert_eq!(win.text(), text);
+    assert_eq!(win.0.state.edit.focus, at);
+    win.type_keys("gt");
+    assert_ne!(win.0.state.current.as_ref().unwrap().id, first);
+    win.send(Key::Command('1'));
+    assert_eq!(win.0.state.current.as_ref().unwrap().id, first);
+    // Opening a note that is already open goes to its tab.
+    win.send(Key::Command('k'));
+    win.type_keys("ferry\n");
+    assert_eq!(win.0.state.tab_names().len(), 2);
+    win.click("shut-0");
+    assert_eq!(win.0.state.tab_names().len(), 1);
+    win.send(Key::Command('w'));
+    assert_eq!(win.0.state.model.page, "all");
+}
+#[test]
+fn the_note_keeps_the_keyboard() {
+    let mut win = editing("alpha beta", 0);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    for button in ["pin", "note-banner", "mode", "toolbar", "status"] {
+        win.click(button);
+        assert_eq!(win.focused().as_deref(), Some("editor"), "after {button}");
+    }
+    // The empty margin beside the text.
+    win.0.pointer_down(6., 300.);
+    win.0.pointer_up(6., 300.);
+    // The click puts the cursor on the last letter, never past it, and the next key lands.
+    win.type_keys("x");
+    assert_eq!(win.text(), "alpha bet");
+    win.type_keys("0");
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    for panel in ["theme", "more"] {
+        win.click(panel);
+        assert!(!win.0.state.panel.is_empty());
+        win.send(Key::Escape);
+        assert_eq!(win.focused().as_deref(), Some("editor"), "after {panel}");
+        win.type_keys("x");
+    }
+    assert_eq!(win.text(), "pha bet");
+    // Reading mode and back.
+    win.type_keys(" mr");
+    win.send(Key::Escape);
+    win.type_keys("x");
+    assert_eq!(win.text(), "ha bet");
+    // Home has its own keys, before and after a click on nothing.
+    win.click("all");
+    win.0.pointer_down(6., 300.);
+    win.0.pointer_up(6., 300.);
+    let at = win.0.state.selected;
+    win.type_keys("j");
+    assert_ne!(win.0.state.selected, at);
+}
+#[test]
+fn normal_mode_stays_off_list_markers() {
+    let text = "- [ ] open\n  - nested\n1. first\nplain";
+    let mut win = editing(text, 6);
+    win.type_keys("0");
+    assert_eq!(win.0.state.edit.focus, 6);
+    win.type_keys("hh");
+    assert_eq!(win.0.state.edit.focus, 6);
+    win.type_keys("j0");
+    assert_eq!(win.0.state.edit.focus, text.find("nested").unwrap());
+    win.type_keys("j0");
+    assert_eq!(win.0.state.edit.focus, text.find("first").unwrap());
+    win.type_keys("b");
+    let at = win.0.state.edit.focus;
+    assert_eq!(at, editor::lead(text, at), "b lands on text");
+    // Anywhere the cursor is put inside a marker, it moves to the text.
+    for i in 0..6 {
+        win.0.update(|s, _| s.edit.set_caret(i));
+        win.step();
+        assert_eq!(win.0.state.edit.focus, 6);
+    }
+}
+#[test]
+fn lists_behave_like_an_editor() {
+    let mut win = editing("- tea\n- rice", 2);
+    win.type_keys("omilk\x1b");
+    assert_eq!(win.text(), "- tea\n- milk\n- rice");
+    win.type_keys("Oeggs\x1b");
+    assert_eq!(win.text(), "- tea\n- eggs\n- milk\n- rice");
+    let mut win = editing("1. a\n2. b", 3);
+    win.type_keys("ox\x1b");
+    assert_eq!(win.text(), "1. a\n2. x\n3. b", "later items renumber");
+    // Tab nests, and Backspace right after a marker removes it.
+    let mut win = editing("- a\n- b", 6);
+    win.type_keys("i");
+    win.send(Key::Tab);
+    assert_eq!(win.text(), "- a\n  - b");
+    win.0.key(KeyEvent {
+        mods: Mods {
+            shift: true,
+            ..Default::default()
+        },
+        key: Key::Tab,
+    });
+    win.step();
+    assert_eq!(win.text(), "- a\n- b");
+    win.send(Key::Backspace);
+    assert_eq!(win.text(), "- a\nb");
+    // ⌘↩ adds a box, then ticks it.
+    let mut win = editing("- a", 2);
+    for want in ["- [ ] a", "- [x] a", "- [ ] a"] {
+        win.0.key(KeyEvent {
+            mods: Mods {
+                cmd: true,
+                ..Default::default()
+            },
+            key: Key::Enter,
+        });
+        win.step();
+        assert_eq!(win.text(), want);
+        assert_eq!(win.0.state.edit.focus, want.len() - 1);
+    }
+    let mut win = editing("a word", 3);
+    win.send(Key::Command('b'));
+    assert_eq!(win.text(), "a **word**");
+}
+#[test]
+fn home_searches_in_place() {
+    let mut win = Window::new();
+    win.type_keys("/ferry");
+    assert_eq!(win.0.state.model.page, "all");
+    assert_eq!(win.0.state.model.notes.len(), 1);
+    win.send(Key::Escape);
+    assert!(!win.0.state.finding);
+    assert_eq!(win.0.state.model.notes.len(), 12);
+    // Keys drive the list again.
+    win.type_keys("j");
+    assert_eq!(win.0.state.selected, Some(1));
+    win.click("find");
+    // Clicking about keeps typing in the line.
+    win.0.pointer_down(6., 300.);
+    win.0.pointer_up(6., 300.);
+    win.step();
+    win.step();
+    win.type_keys("ferry\n");
+    assert_eq!(
+        win.0.state.current.as_ref().unwrap().title,
+        "The first ferry"
+    );
+    win.click("all");
+    win.send(Key::Command('k'));
+    win.type_keys(">zoom in\n");
+    assert_eq!(win.0.state.settings.zoom, 1.1);
+    assert_eq!(win.0.state.model.page, "all");
+}
+#[test]
+fn searching_inside_notes_is_a_choice() {
+    let mut win = Window::new();
+    win.send(Key::Command('k'));
+    win.type_keys("lanterns");
+    assert!(win.0.state.model.notes.is_empty());
+    win.0.key(KeyEvent {
+        mods: Mods {
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+        key: Key::Command('k'),
+    });
+    win.step();
+    win.step();
+    let n = &win.0.state.model.notes[0];
+    assert_eq!(n.title, "Kyoto after dark");
+    let [a, b] = n.marks[0];
+    assert_eq!(n.line[a..b].to_lowercase(), "lanterns");
+    win.click("inside");
+    assert!(win.0.state.model.notes.is_empty());
+    assert_eq!(win.focused().as_deref(), Some("home-query"));
+}
+#[test]
+fn fuzzy_rejects_scattered_letters() {
+    let hit = |t, q| workspace::fuzzy(t, q).is_some();
+    assert!(hit("Kyoto after dark", "kyad"));
+    assert!(hit("Kyoto after dark", "dark kyo"));
+    assert!(hit("Golden hour", "gldn"));
+    assert!(hit("散歩の記録", "記録"));
+    assert!(!hit(
+        "It is an abstract high level general form of module on design",
+        "golnd"
+    ));
+    assert!(!hit("Kyoto after dark", "kyz"));
+}
+#[test]
+fn animations_can_be_switched_off() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| s.dispatch("motion", tx).unwrap());
+    win.step();
+    assert!(!win.0.state.settings.motion);
+    win.send(Key::Command('k'));
+    win.type_keys("ferry\n");
+    assert!(win.0.find("editor").is_some());
+}
+#[test]
+fn every_scene_renders_at_every_size() {
+    for (name, set) in spec().scenes {
+        for size in [(460., 620.), (1000., 720.)] {
+            for zoom in [0.7, 1., 1.8] {
+                let mut rt = App::new(spec()).headless_runtime(size, Env::new(true, 1.));
+                rt.update(|s, _| {
+                    set(s);
+                    s.settings.zoom = zoom
+                });
+                rt.frame(0.05);
+                assert!(rt.find("toolbar").is_some(), "{name}");
+            }
+        }
     }
 }

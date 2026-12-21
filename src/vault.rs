@@ -26,6 +26,12 @@ pub struct Settings {
     pub sync: bool,
     pub nvim: PathBuf,
     pub glass: bool,
+    /// Springs, fades and glides.
+    pub motion: bool,
+    /// Size of the whole interface.
+    pub zoom: f32,
+    /// Let the finder look inside notes as well as at their names.
+    pub inside: bool,
     /// Family used for the whole app: a bundled font or any installed one.
     pub font: String,
     /// Library banner: auto, a scene id, or none.
@@ -50,6 +56,9 @@ impl Default for Settings {
             sync: true,
             nvim: home().join(".config/nvim"),
             glass: true,
+            motion: true,
+            zoom: 1.,
+            inside: false,
             font: "Paper Mono".into(),
             banner: "auto".into(),
             banners: HashMap::new(),
@@ -341,21 +350,17 @@ impl Note {
             lines.next();
             lines.by_ref().find(|s| *s == "---");
         }
-        let title = plain(lines.next().unwrap_or(""));
-        let title = title.as_str();
-        self.title = if title.is_empty() {
-            Path::new(&self.id)
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into()
-        } else {
-            title.chars().take(160).collect()
-        };
-        self.excerpt = plain(lines.next().unwrap_or(""))
-            .chars()
-            .take(180)
-            .collect();
+        // A note is called what its file is called.
+        self.title = Path::new(&self.id)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into();
+        let mut first = plain(lines.next().unwrap_or(""));
+        if first.is_empty() || first.to_lowercase() == self.title.to_lowercase() {
+            first = plain(lines.next().unwrap_or(""))
+        }
+        self.excerpt = first.chars().take(180).collect();
         self.content = content;
     }
 }

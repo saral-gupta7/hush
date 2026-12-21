@@ -151,7 +151,7 @@ function draw(lines) {
       const last = i === lines.length - 1;
       const line = raw.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
       const end = last ? '<span class="caret"></span>' : "";
-      if (/^# /.test(line)) return `<div class="title">${last ? "<i># </i>" : ""}${line.slice(2)}${end}</div>`;
+      if (/^# /.test(line)) return `<div class="title">${line.slice(2)}${end}</div>`;
       const task = line.match(/^- \[([ x])\] (.*)/);
       if (task) return `<div class="${task[1] === "x" ? "done" : ""}"><span class="box"></span><s>${task[2]}</s>${end}</div>`;
       if (/^- (?!\[)/.test(line)) return `<div><span class="dot"></span>${line.slice(2)}${end}</div>`;
@@ -205,14 +205,14 @@ function search() {
       const li = document.createElement("li");
       const folder = document.createElement("span");
       const name = document.createElement("div");
-      folder.textContent = `${hit.folder}/`;
+      folder.textContent = hits.length ? `${hit.folder}/` : "New note";
       [...hit.name].forEach((letter, k) => {
         if (!hit.on.includes(k)) return name.append(letter);
         const mark = document.createElement("mark");
         mark.textContent = letter;
         name.append(mark);
       });
-      li.append(folder, name);
+      li.append(name, folder);
       if (i === at) li.setAttribute("aria-current", "true");
       return li;
     }),

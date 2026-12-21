@@ -52,6 +52,7 @@ header { display: flex; align-items: center; justify-content: space-between; pad
 .brand { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 500; text-decoration: none; }
 .brand img { border-radius: 4px; }
 nav { display: flex; gap: 22px; }
+nav .mark { display: inline-flex; align-items: center; gap: 6px; }
 nav a { padding: 4px 0; text-decoration: none; transition: color 0.15s; }
 
 h1, h2 { color: var(--ink); font-weight: 500; text-wrap: balance; }
@@ -61,6 +62,7 @@ p { text-wrap: pretty; }
 
 .hero { padding: 64px 0 52px; text-align: center; }
 .hero p { max-width: 36em; margin: 14px auto 24px; }
+.note a, footer a { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; transition: color 0.15s; }
 .hero .note { margin: 12px 0 0; max-width: none; color: var(--soft); font-size: 13px; }
 /* The cursor takes no room, so the headline never shifts while it types. */
 .caret { position: relative; }
@@ -134,11 +136,10 @@ kbd {
 .page, .finder, .finder input, .specimen { font: 400 14px/1.75 "Paper Mono", ui-monospace, monospace; }
 .page { min-height: 246px; padding: 26px 30px; color: var(--body); }
 .page div { min-height: 1.75em; }
-.page .title { margin-bottom: 8px; color: var(--ink); font-size: 18px; font-weight: 700; line-height: 1.5; }
+.page .title { margin-bottom: 8px; color: var(--ink); font-size: 18px; font-weight: 700; line-height: 1.5; text-align: center; }
 .page strong { color: var(--ink); font-weight: 700; }
-.page i { color: var(--soft); font-style: normal; font-weight: 400; }
 .page .dot { display: inline-block; width: 5px; height: 5px; margin: 0 12px 3px 2px; border-radius: 50%; background: var(--accent); }
-.page .box { display: inline-block; width: 13px; height: 13px; margin: 0 10px -2px 0; border: 1.5px solid var(--soft); border-radius: 3px; transition: background-color 0.2s, border-color 0.2s; }
+.page .box { display: inline-block; width: 13px; height: 13px; margin: 0 10px -2px 0; border: 1.2px solid var(--soft); border-radius: 4px; transition: background-color 0.2s, border-color 0.2s; }
 .page .done .box { border-color: var(--accent); background: var(--accent); }
 .page .done .box::after { content: ""; display: block; width: 3px; height: 6px; margin: 0.5px auto 0; border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .page .done s { color: var(--soft); }
@@ -152,12 +153,13 @@ kbd {
 .finder label:has(:focus-visible) { box-shadow: inset 0 -1px var(--accent); }
 .finder output { color: var(--soft); font-size: 12px; }
 .finder ul { height: 183px; padding: 6px 0; overflow: hidden; list-style: none; }
-.finder li { display: flex; gap: 8px; padding: 2px 16px; color: var(--body); white-space: nowrap; cursor: default; }
-.finder li span { color: var(--soft); }
+.finder li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 2px 16px; color: var(--body); white-space: nowrap; cursor: default; }
+.finder li div { overflow: hidden; text-overflow: ellipsis; }
+.finder li span { color: var(--soft); font-size: 12px; }
 .finder li[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
 .finder mark { background: none; color: var(--match); font-weight: 700; }
 
-.faces { display: flex; flex-wrap: wrap; gap: 2px; margin: 12px 0 0 -8px; }
+.faces { display: flex; flex-wrap: wrap; gap: 2px; margin: 12px 0 0; }
 .faces button { padding: 4px 8px; border: 0; border-radius: 5px; background: none; color: var(--soft); font-size: 13px; line-height: 1.5; cursor: pointer; transition: background-color 0.15s, color 0.15s; }
 .faces [aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
 .specimen { min-height: 141px; padding: 26px 30px; color: var(--ink); caret-color: var(--accent); font-size: 18px; line-height: 1.65; cursor: text; overflow-wrap: anywhere; }
@@ -174,15 +176,18 @@ dl div:last-child { border: 0; }
 details { max-width: 30em; margin: 18px auto 0; font-size: 13px; }
 summary { width: fit-content; margin: 0 auto; color: var(--soft); cursor: pointer; }
 details p { margin-top: 6px; }
-footer { display: flex; justify-content: space-between; padding: 18px 0 28px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; }
+footer .links { display: flex; gap: 18px; }
+footer { display: flex; flex-wrap: wrap; gap: 6px 24px; justify-content: space-between; padding: 18px 0 28px; border-top: 1px solid var(--line); color: var(--soft); font-size: 13px; }
 
 @media (hover: hover) and (pointer: fine) {
-  nav a:hover, .faces button:hover, summary:hover { color: var(--ink); }
+  nav a:hover, .note a:hover, footer a:hover, .faces button:hover, summary:hover { color: var(--ink); }
   .scenes button:hover img { opacity: 1; }
   .btn:hover { opacity: 0.88; }
 }
 @media (max-width: 760px) {
   header, main, footer { width: calc(100% - 40px); }
+  nav { gap: 18px; }
+  nav a[href="#writing"], nav a[href="#keys"] { display: none; }
   .hero { padding: 40px 0 40px; }
   .scenes { grid-template-columns: repeat(8, 1fr); gap: 6px; }
   .row { grid-template-columns: minmax(0, 1fr); gap: 22px; padding-top: 64px; }

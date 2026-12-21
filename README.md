@@ -1,6 +1,6 @@
 # Hush
 
-A local Markdown notebook for Mac. Open a folder, find a note by a few letters of its title, and write in a single column with visible Vim modes. [Download for Mac](https://hush.srlgpta.xyz/Hush.dmg) · [Website](https://hush.srlgpta.xyz)
+A local Markdown notebook for Mac. Open a folder, find a note by a few letters of its name, and write in a single column with visible Vim modes. [Download for Mac](https://hush.srlgpta.xyz/Hush.dmg) · [Website](https://hush.srlgpta.xyz)
 
 ![All notes in Fuji Dusk](web/shots/home-fuji-dusk.webp)
 
@@ -26,7 +26,10 @@ Hush opens on a home page with the day, a search line, up to three pinned notes 
 
 | Shortcut | Action |
 | --- | --- |
-| ⌘K | Find a note by title |
+| ⌘K | Find a note by name. Home searches in place; over an open note the finder comes up |
+| ⇧⌘K | Also search the text inside notes, or stop |
+| ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
+| ⌘W | Close the tab, or the window from home |
 | ⇧⌘P | Run a command. Typing `>` in the finder does the same |
 | ↑ / ↓ or Ctrl-K / Ctrl-J | Move the finder selection |
 | Return / Escape | Open a match or go back |
@@ -36,7 +39,10 @@ Hush opens on a home page with the day, a search line, up to three pinned notes 
 | ⇧⌘H or ⌘[ | Go home to All notes |
 | ⇧⌘O | Open a folder |
 | ⇧⌘B | Change the banner on this note |
-| ⌃= / ⌃− / ⌃0 | Larger, smaller, or default text. ⌘ works too |
+| ⌘= / ⌘− / ⌘0 | Zoom the whole app |
+| ⌃= / ⌃− / ⌃0 | Size of the note's text only |
+| ⌘B / ⌘I | Bold or italic |
+| ⌘Return | Add or tick a checkbox |
 | ⇧⌘R | Toggle reading mode |
 | ⇧⌘T | Theme picker: arrows preview, Return applies, Escape reverts |
 | ⇧⌘F | Font picker, with the same keys |
@@ -48,13 +54,13 @@ Hush saves after a brief pause and flushes edits when you leave a note. If an op
 
 On the home page, bare keys navigate: `j`/`k` move, Return opens, `/` finds, `n` creates, `p` pins, `d` moves a note to the Trash, `f` lists folders, `t` opens themes, `g`/`G` jump to the top or bottom, and Tab / Shift-Tab step through folders. In the folder list, `d` moves a folder to the Trash. Both ask first.
 
-Settings hold the theme, the font, the home banner, text size, and toggles for glass, Vim, word counts, the finder preview, and more. Turning **Glass** off makes the window and panels solid.
+Settings hold the theme, the font, the home banner, text size, and app zoom, and toggles for glass, animations, Vim, word counts, the finder preview, and more. Turning **Glass** off makes the window and panels solid.
 
 ### Markdown
 
-Notes render as you type. Dashes become bullets (disc, ring, then square as lists nest), `[ ]`, `[x]`, `[/]` and `[-]` become checkboxes, and `---` becomes a line. Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are styled too. Heading and quote marks return on the cursor's line, and inline marks return when the cursor touches them. The file always keeps plain Markdown. Tables stay as text.
+A note is listed under its file name. An opening `# Title` is centred at the top of the page. Notes render as you type. Dashes become bullets (disc, ring, then square as lists nest), `[ ]`, `[x]`, `[/]` and `[-]` become checkboxes, and `---` becomes a line. Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are styled too. Heading and quote marks return on the cursor's line, and inline marks return when the cursor touches them. The cursor skips bullets, numbers and checkboxes. The file always keeps plain Markdown. Tables stay as text.
 
-Return continues a list, and Return on an empty item ends it.
+Return continues a list, and Return on an empty item ends it. Tab and Shift-Tab nest an item, Backspace after a marker removes it, and numbered lists renumber themselves.
 
 ### Themes and icons
 
@@ -62,7 +68,7 @@ There are 16 themes, 12 dark and 4 light, defined in `web/themes.json`. Each has
 
 ### Vim
 
-New notes start in Insert mode. Existing notes open in Normal mode when Vim is enabled. Use `i` to write and Escape to return to Normal mode. Normal mode draws a block cursor, Insert a thin bar, and the status line shows a colored pill for NORMAL, INSERT, VISUAL, V-LINE, and COMMAND. Hush implements a subset of Vim, including counts, motions, visual selections, text objects, yank and paste, undo, `/` search, `:w`, `:theme`, and `:read`. Space followed by `mr` opens reading mode.
+New notes start in Insert mode. Existing notes open in Normal mode when Vim is enabled. Use `i` to write and Escape to return to Normal mode. Normal mode draws a block cursor, Insert a thin bar, and the status line shows a colored pill for the mode. Hush implements Vim's normal, insert, replace, visual and visual-line modes with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search, `:s`, and `ZZ`, `:w`, `:q`, `:wq`, `gt` for files and tabs. Yanks and deletes use the Mac clipboard, like Neovim with `clipboard=unnamedplus`. Visual block mode, folds, windows and Vimscript are not there. Space followed by `mr` opens reading mode.
 
 The optional Neovim setting reads supported literal mappings from `init.lua`, `lua/config/keymaps.lua`, and `lua/keymaps.lua` under the configured Neovim directory. Supported mappings are `jk` to Escape, `cw` to yank the inner word, and `cp` to replace text inside double quotes with the yank register. Hush never runs Lua or loads Neovim plugins.
 
@@ -78,4 +84,4 @@ cargo test --release --locked
 cargo run --locked -- --scene finder --snap target/finder.png --tree target/finder.json
 ```
 
-Use the debug build for Rune’s headless CLI. Available scenes are `finder`, `search`, `dawn`, `blank`, `library`, `library-dawn`, `editor`, `insert`, `themes`, `fonts`, `settings`, `keys`, `compact`, `empty`, `solid`, `folders`, `trash`, `gone`, `banner-note`, `long`, `marks`, and `solid-editor`. Set `HUSH_SCENE_THEME` or `HUSH_SCENE_FONT` to render a scene in another theme or font. Scenes use sample notes. To test real file operations separately, set `HUSH_VAULT` to a temporary folder. This bypasses saved preferences and disables preference writes.
+Use the debug build for Rune’s headless CLI. Available scenes are `finder`, `search`, `home-search`, `inside`, `tabs`, `dawn`, `blank`, `library`, `library-dawn`, `editor`, `insert`, `themes`, `fonts`, `settings`, `keys`, `compact`, `empty`, `solid`, `folders`, `trash`, `gone`, `banner-note`, `long`, `marks`, and `solid-editor`. Set `HUSH_SCENE_THEME` or `HUSH_SCENE_FONT` to render a scene in another theme or font. Scenes use sample notes. To test real file operations separately, set `HUSH_VAULT` to a temporary folder. This bypasses saved preferences and disables preference writes.

@@ -1,7 +1,8 @@
 // The same AppSpec drives the native window and the examples/hello headless CLI.
 use hush::{State, spec};
 use rune::{
-    App, CloseResponse, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec,
+    App, CloseResponse, MenuItem, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon, TrayItem,
+    TraySpec,
 };
 fn main() {
     // Transparent so glass can show the desktop through the window. Solid themes fill it.
@@ -13,6 +14,12 @@ fn main() {
             traffic_lights: Some((19., 21.)),
             drag_regions: true,
         })
+        // Replaces the standard Close item: a tab closes first, then the window.
+        .menu_item(
+            MenuItem::new("Close", State::close)
+                .menu("File")
+                .key_equivalent("cmd+w".parse().unwrap()),
+        )
         .on_open_files(State::open_files)
         .on_close_request(|s, _| {
             if s.flush() {

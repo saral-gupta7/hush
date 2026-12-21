@@ -64,3 +64,14 @@ pub static TYPE: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M3 18 8.5 5 14 18M5 13.5h7"/><circle cx="18" cy="15" r="3"/><path d="M21 12v6"/></g>"#,
 };
+pub static CLOSE: Icon = Icon {
+    name: "hush-close",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.2"><path d="m5 5 14 14M19 5 5 19"/></g>"#,
+};
+/// Lines of text under a lens: search inside notes.
+pub static INSIDE: Icon = Icon {
+    name: "hush-inside",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M3 5h18M3 11h6M3 17h6"/><circle cx="15.5" cy="14.5" r="4"/><path d="m18.5 17.5 3 3"/></g>"#,
+};

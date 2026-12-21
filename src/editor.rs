@@ -113,8 +113,8 @@ struct Styles {
     strikes: Vec<(usize, usize, Option<Color>)>,
     /// Ranges set in another family: the marker fonts that draw bullets, boxes and rules.
     faces: Vec<Face>,
-    /// The drawn checkbox that stands in for the cursor when it rests on a hidden list marker.
-    stand_in: Option<Range<usize>>,
+    /// The `# ` of an opening title, hidden, with an indent that centres the rest.
+    title: Option<Range<usize>>,
 }
 /// Obsidian callout colours, softened toward the theme.
 fn callout_color(kind: &str, p: Palette) -> Color {
@@ -144,13 +144,15 @@ pub fn styles_for_test(
     p: Palette,
     active: Option<usize>,
 ) -> (Vec<Range<usize>>, Vec<Face>) {
-    let s = styles(src, size, p, active);
+    let s = styles(src, size, p, active, 1.);
     (s.hidden, s.faces)
 }
 fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
 }
-fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles {
+/// The title's size beside the text, before it shrinks to fit one line.
+const TITLE: f32 = 1.9;
+fn styles(source: &str, size: f32, p: Palette, active: Option<usize>, fit: f32) -> Styles {
     let mut out = Styles::default();
     let code_bg = p.ink.alpha(if p.light { 0.045 } else { 0.055 });
     let mut start = 0;
@@ -326,6 +328,20 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         let level = text.bytes().take_while(|v| *v == b'#').count();
         if (1..=6).contains(&level) && text[level..].starts_with(' ') {
             let content = body + level + 1;
+            if level == 1 && a == 0 && body == 0 {
+                out.title = Some(content..b);
+                out.hidden.push(0..content);
+                if content < b {
+                    out.spans.push(
+                        Span::new(content, b)
+                            .weight(700.)
+                            .size(size * TITLE * fit)
+                            .color(p.ink),
+                    )
+                }
+                inline(&mut out, source, body, b, active, p);
+                continue;
+            }
             if show || content == b {
                 out.spans
                     .push(Span::new(body, content).color(p.soft.alpha(0.6)))
@@ -340,14 +356,6 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                         .color(if level >= 5 { p.soft } else { p.ink }),
                 )
             }
-        } else if a == 0
-            && body == a
-            && line.len() < 110
-            && !line.starts_with(['-', '!', '*', '[', '|'])
-        {
-            // A first line without a marker is the title.
-            out.spans
-                .push(Span::new(a, b).size(size * 1.55).weight(700.).color(p.ink));
         } else if text.len() >= 3
             && text
                 .chars()
@@ -398,14 +406,12 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                     "-" => p.soft,
                     _ => p.violet(),
                 };
-                // The raw `- [ ]` shows only with the cursor inside it.
-                let raw = active.is_some_and(|c| c > at.start && c < j);
-                if !raw && bullet {
+                if bullet {
                     out.hidden.push(at.start..i)
                 } else {
                     out.spans.push(Span::new(at.start, i).color(p.soft))
                 }
-                if !raw && matches!(state, " " | "x" | "X" | "-" | "/") {
+                if matches!(state, " " | "x" | "X" | "-" | "/") {
                     // One character stays and is drawn as the box.
                     let keep = if state == " " { j - 1..j } else { i + 1..i + 2 };
                     out.hidden.push(i..keep.start);
@@ -413,9 +419,6 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                         out.hidden.push(keep.end..j)
                     }
                     out.spans.push(Span::new(keep.start, keep.end).color(tone));
-                    if active == Some(at.start) && bullet {
-                        out.stand_in = Some(keep.clone())
-                    }
                     out.faces.push((keep, "Hush Task"));
                 } else {
                     out.spans
@@ -554,59 +557,311 @@ fn toggle(s: &mut State, offset: usize, tx: &mut Tx) -> bool {
         && (start + bx.start()..=start + bx.end()).contains(&offset)
     {
         let done = check(line) == Some(true);
-        s.edit
-            .set_selection(start + bx.start() + 1, start + bx.end() - 1);
+        let (a, b) = (start + bx.start() + 1, start + bx.end() - 1);
+        let grown = 1 - (b - a) as isize;
+        let at = s.edit.focus;
+        s.edit.set_selection(a, b);
         s.edit.insert(if done { " " } else { "x" });
+        // The cursor stays where it was.
+        let at = if at >= b {
+            at.saturating_add_signed(grown)
+        } else {
+            at
+        };
+        s.edit.set_caret(at.max(lead(&s.edit.text, at)));
         s.changed(tx);
         return true;
     }
     false
 }
-/// Return inside a list starts the next item; on an empty item it ends the list.
-fn next_item(s: &mut State, tx: &mut Tx) -> bool {
-    let (from, to) = (s.edit.anchor, s.edit.focus);
-    if from != to {
-        return false;
+fn line_at(text: &str, i: usize) -> (usize, usize) {
+    let i = text.floor_char_boundary(i.min(text.len()));
+    (
+        text[..i].rfind('\n').map_or(0, |x| x + 1),
+        text[i..].find('\n').map_or(text.len(), |x| i + x),
+    )
+}
+fn fenced(text: &str, start: usize) -> bool {
+    text[..start]
+        .lines()
+        .filter(|l| l.trim_start().starts_with("```"))
+        .count()
+        % 2
+        == 1
+}
+fn rule(line: &str) -> bool {
+    let t = line.trim();
+    t.len() >= 3
+        && t.starts_with(['-', '*', '_'])
+        && t.chars().all(|c| c == ' ' || t.starts_with(c))
+        && t.chars().filter(|c| *c != ' ').count() >= 3
+}
+/// Where the text of the line holding `i` begins: past a list marker, a checkbox or the title's
+/// `# `. The cursor never rests before it.
+pub fn lead(text: &str, i: usize) -> usize {
+    let (a, b) = line_at(text, i);
+    let line = &text[a..b];
+    if a == 0 && line.starts_with("# ") {
+        return 2;
     }
-    let text = &s.edit.text;
-    let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
-    let line = text[start..].lines().next().unwrap_or("");
-    let Some(m) = LIST.captures(line) else {
-        return false;
-    };
-    let lead = m.get(0).unwrap().end();
-    // Lines inside a code block are left alone.
-    if from < start + lead
-        || text[..start]
-            .lines()
-            .filter(|l| l.trim_start().starts_with("```"))
-            .count()
-            % 2
-            == 1
-    {
-        return false;
+    match LIST.captures(line) {
+        Some(m) if !rule(line) && !fenced(text, a) => a + m.get(0).unwrap().end(),
+        _ => a,
     }
-    if line[lead..].trim().is_empty() {
-        let end = start + line.len();
-        s.edit.set_selection(start, end);
-        s.edit.insert("");
-    } else {
+}
+/// The marker the line after this one starts with, when this one is a list item or a quote.
+pub fn continuation(text: &str, i: usize) -> Option<String> {
+    let (a, b) = line_at(text, i);
+    let line = &text[a..b];
+    if fenced(text, a) || rule(line) {
+        return None;
+    }
+    if let Some(m) = LIST.captures(line) {
         let mark = &m["mark"];
         let mark = match mark[..mark.len() - 1].parse::<u64>() {
             Ok(n) => format!("{}{}", n + 1, &mark[mark.len() - 1..]),
             Err(_) => mark.to_owned(),
         };
         let task = if m.name("box").is_some() { "[ ] " } else { "" };
-        let next = format!("\n{}{mark} {task}", &m["ind"]);
-        s.edit.insert(&next);
+        return Some(format!("{}{mark} {task}", &m["ind"]));
     }
-    s.changed(tx);
-    true
+    let rest = line.trim_start_matches(['>', ' ']);
+    line.trim_start()
+        .starts_with('>')
+        .then(|| line[..line.len() - rest.len()].trim_end().to_owned() + " ")
+}
+/// Count on from the numbered item at the cursor, so inserting one keeps the rest in order.
+pub fn renumber(ed: &mut TextEdit) {
+    let caret = ed.focus;
+    let (_, b) = line_at(&ed.text, caret);
+    let item = |line: &str| {
+        let m = LIST.captures(line)?;
+        let mark = m.name("mark")?;
+        let n = mark.as_str()[..mark.len() - 1].parse::<u64>().ok();
+        Some((m["ind"].len(), n, mark.range()))
+    };
+    let (a, _) = line_at(&ed.text, caret);
+    let Some((indent, Some(mut n), _)) = item(&ed.text[a..b]) else {
+        return;
+    };
+    let mut out = String::new();
+    let mut at = (b + 1).min(ed.text.len());
+    let from = at;
+    for raw in ed.text[from..].split_inclusive('\n') {
+        let line = raw.trim_end_matches('\n');
+        match item(line) {
+            Some((i, Some(_), mark)) if i == indent => {
+                n += 1;
+                out += &format!("{}{n}{}", &raw[..mark.start], &raw[mark.end - 1..])
+            }
+            Some((i, _, _)) if i > indent => out += raw,
+            _ if line.len() - line.trim_start().len() > indent => out += raw,
+            _ => break,
+        }
+        at += raw.len()
+    }
+    if ed.text[from..at] != out {
+        ed.set_selection(from, at);
+        ed.insert(&out);
+        ed.set_caret(caret)
+    }
+}
+/// Indent or outdent the lines the selection touches by one level.
+pub fn shift(ed: &mut TextEdit, right: bool) {
+    let (lo, hi) = ed.range();
+    let caret = ed.focus;
+    let one = lo == hi;
+    let a = line_at(&ed.text, lo).0;
+    let b = line_at(
+        &ed.text,
+        if hi > lo && ed.text[..hi].ends_with('\n') {
+            hi - 1
+        } else {
+            hi
+        },
+    )
+    .1;
+    let mut head = 0isize;
+    let moved: Vec<String> = ed.text[a..b]
+        .split('\n')
+        .enumerate()
+        .map(|(i, l)| {
+            let new = if right {
+                format!("  {l}")
+            } else {
+                l.strip_prefix('\t')
+                    .or_else(|| l.strip_prefix("  "))
+                    .or_else(|| l.strip_prefix(' '))
+                    .unwrap_or(l)
+                    .to_owned()
+            };
+            if i == 0 {
+                head = new.len() as isize - l.len() as isize
+            }
+            new
+        })
+        .collect();
+    let moved = moved.join("\n");
+    let end = a + moved.len();
+    ed.set_selection(a, b);
+    ed.insert(&moved);
+    if one {
+        ed.set_caret(caret.saturating_add_signed(head).max(a))
+    } else {
+        ed.set_selection(a, end)
+    }
+}
+/// List keys while typing: Return goes on with the list, Tab nests an item, Backspace at its
+/// start removes the marker, and Left steps over it.
+pub fn typing_key(ed: &mut TextEdit, e: &KeyEvent) -> bool {
+    if e.mods.cmd || e.mods.alt || e.mods.ctrl {
+        return false;
+    }
+    let (lo, hi) = ed.range();
+    let (a, b) = line_at(&ed.text, lo);
+    let edge = lead(&ed.text, lo);
+    let list = LIST.is_match(&ed.text[a..b]) && edge > a;
+    match e.key {
+        Key::Tab if list => {
+            shift(ed, !e.mods.shift);
+            true
+        }
+        Key::Tab if lo != hi && ed.text[lo..hi].contains('\n') => {
+            shift(ed, !e.mods.shift);
+            true
+        }
+        Key::Tab => {
+            if !e.mods.shift {
+                ed.insert("  ")
+            }
+            true
+        }
+        _ if lo != hi || e.mods.shift => false,
+        Key::Left if lo == edge && edge > a => {
+            if a > 0 {
+                ed.set_caret(a - 1)
+            }
+            true
+        }
+        Key::Backspace if lo == edge && edge > a => {
+            if list && ed.text[a..].starts_with([' ', '\t']) {
+                shift(ed, false)
+            } else {
+                ed.set_selection(a, edge);
+                ed.insert("")
+            }
+            true
+        }
+        Key::Enter if lo >= edge => {
+            let Some(mark) = continuation(&ed.text, lo) else {
+                return false;
+            };
+            let line = &ed.text[a..b];
+            let bare = if list {
+                ed.text[edge..b].trim().is_empty()
+            } else {
+                line.trim_matches(['>', ' ']).is_empty()
+            };
+            ed.undo_group(|ed| {
+                if bare && list && ed.text[a..].starts_with([' ', '\t']) {
+                    // An empty nested item steps out one level, an empty top one ends the list.
+                    shift(ed, false)
+                } else if bare {
+                    ed.set_selection(a, b);
+                    ed.insert("")
+                } else {
+                    ed.insert(&format!("\n{mark}"));
+                    renumber(ed)
+                }
+            });
+            true
+        }
+        _ => false,
+    }
+}
+/// Put a mark such as `**` around the selection, or take it off again.
+pub fn wrap(ed: &mut TextEdit, mark: &str) {
+    let (mut a, mut b) = ed.range();
+    let n = mark.len();
+    let t = &ed.text;
+    let at = a;
+    if a == b {
+        // With nothing selected, the word under the cursor.
+        let word = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '\'' | '’');
+        a -= t[..a]
+            .chars()
+            .rev()
+            .take_while(word)
+            .map(char::len_utf8)
+            .sum::<usize>();
+        b += t[b..]
+            .chars()
+            .take_while(word)
+            .map(char::len_utf8)
+            .sum::<usize>();
+        if a < b {
+            ed.set_selection(a, b);
+            wrap(ed, mark);
+            let from = ed.range().0;
+            return ed.set_caret(from + at - a);
+        }
+        ed.insert(&format!("{mark}{mark}"));
+        return ed.set_caret(a + n);
+    }
+    if t[..a].ends_with(mark) && t[b..].starts_with(mark) {
+        let inner = t[a..b].to_owned();
+        ed.set_selection(a - n, b + n);
+        ed.insert(&inner);
+        return ed.set_selection(a - n, b - n);
+    }
+    let inner = format!("{mark}{}{mark}", &t[a..b]);
+    ed.insert(&inner);
+    ed.set_selection(a + n, b + n)
+}
+/// Check or uncheck the task at the cursor; any other line becomes one.
+pub fn task(s: &mut State, tx: &mut Tx) {
+    let at = s.edit.focus;
+    let (a, b) = line_at(&s.edit.text, at);
+    let line = &s.edit.text[a..b];
+    let before = s.edit.text.len();
+    if let Some(m) = LIST.captures(line) {
+        if let Some(bx) = m.name("box") {
+            toggle(s, a + bx.start(), tx);
+            return;
+        }
+        let edge = a + m.get(0).unwrap().end();
+        s.edit.set_caret(edge);
+        s.edit.insert("[ ] ")
+    } else {
+        s.edit.set_caret(a + line.len() - line.trim_start().len());
+        s.edit.insert("- [ ] ")
+    }
+    s.edit.set_caret(at + s.edit.text.len() - before);
+    s.changed(tx)
+}
+/// The link, wiki link or address under the cursor.
+pub fn link_at(text: &str, i: usize) -> Option<String> {
+    let (a, b) = line_at(text, i);
+    INLINE.captures_iter(&text[a..b]).find_map(|c| {
+        let m = c.get(0)?;
+        if !(a + m.start()..=a + m.end()).contains(&i) {
+            return None;
+        }
+        let t = m.as_str();
+        if c.name("wiki").is_some() {
+            let inner = t.trim_matches(['!', '[', ']']);
+            Some(inner.split(['|', '#']).next()?.to_owned())
+        } else if c.name("link").is_some() {
+            Some(t[t.find("](")? + 2..t.len() - 1].to_owned())
+        } else {
+            c.name("url").map(|u| u.as_str().to_owned())
+        }
+    })
 }
 fn mode_color(mode: vim::Mode, p: Palette) -> Color {
     match mode {
         vim::Mode::Normal => p.accent,
-        vim::Mode::Insert => p.match_color,
+        vim::Mode::Insert | vim::Mode::Replace => p.match_color,
         vim::Mode::Visual | vim::Mode::VisualLine => p.violet(),
         vim::Mode::Command => p.ink,
     }
@@ -664,7 +919,7 @@ fn statusline(s: &State, p: Palette) -> El {
         bar = bar.pl(12.)
     }
     if let Some(n) = &s.current {
-        bar = bar.child(code(n.id.rsplit('/').next().unwrap_or(&n.id), 11., p.body).min_w(0.));
+        bar = bar.child(code(&n.id, 11., p.body).elide_middle().min_w(0.).shrink());
         if s.dirty.is_some() {
             bar = bar.child(code("[+]", 11., p.match_color))
         }
@@ -696,7 +951,45 @@ fn statusline(s: &State, p: Palette) -> El {
     bar.child(code(format!("{line}:{column}"), 11., p.soft))
         .child(code(pct, 11., p.soft.alpha(0.8)))
 }
-pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
+/// Under the title: when it was last saved and how long it is, between two hairlines.
+fn meta(s: &State, p: Palette) -> El {
+    let words = s.edit.text.split_whitespace().count();
+    let when = s.current.as_ref().map_or("", |n| n.date.as_str());
+    let mut parts = vec![];
+    if !when.is_empty() {
+        parts.push(when.to_owned())
+    }
+    if s.settings.counts {
+        parts.push(format!("{} min read", (words / 220).max(1)))
+    }
+    let line = || el().size(34., 1.).fill(p.accent.alpha(0.45));
+    row()
+        .w_full()
+        .h_full()
+        .justify_center()
+        .items_center()
+        .gap(12.)
+        .child(line())
+        .child(code(parts.join("  ·  "), 11., p.soft))
+        .child(line())
+}
+/// The folder a note lives in, set small above its title.
+fn eyebrow_path(s: &State, p: Palette) -> El {
+    let folder = s.current.as_ref().map_or("", |n| n.folder.as_str());
+    let name = if folder.is_empty() {
+        s.settings
+            .root
+            .file_name()
+            .map_or("Vault".into(), |x| x.to_string_lossy().into_owned())
+    } else {
+        folder.replace('/', "  /  ")
+    };
+    row()
+        .w_full()
+        .justify_center()
+        .child(code(name, 11., p.accent).max_w_full())
+}
+pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let size = s.settings.size;
     // Equal margins left and right, the column never wider than the window allows.
     let gutter = if w < 640. { 28. } else { 56. };
@@ -704,16 +997,39 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
     let style = font(size, 400.).lh(size * 1.55);
     let src = &s.edit.text;
     let mode = s.settings.vim.then(|| s.vim.mode());
-    let insert = mode.is_none_or(|m| m == vim::Mode::Insert);
+    let insert = mode.is_none_or(vim::Mode::typing);
     // Block syntax shows on the cursor's line, inline syntax only where the cursor is.
     let active = (!s.reading).then_some(s.edit.focus);
-    let mut md = styles(src, size, p, active);
+    // The title is one line, centred: measured at full size, then shrunk to fit.
+    let own = src.starts_with("# ");
+    let name = if own {
+        src[2..].lines().next().unwrap_or("").to_owned()
+    } else {
+        s.current
+            .as_ref()
+            .map_or(String::new(), |n| n.title.clone())
+    };
+    let long = cx.layout_size("title-probe").map_or(0., |s| s[0]);
+    let fit = if long > 0. {
+        (width * 0.97 / long).clamp(0.6, 1.)
+    } else {
+        1.
+    };
+    let mut md = styles(src, size, p, active, fit);
     let tone = mode.map_or(p.accent, |m| mode_color(m, p));
+    // Every match of the last search, until it is cleared.
+    if s.vim.lit
+        && s.settings.vim
+        && let Some(re) = vim::pattern(&s.vim.search)
+    {
+        for m in re.find_iter(src).filter(|m| !m.is_empty()).take(500) {
+            md.spans
+                .push(Span::new(m.start(), m.end()).bg(p.match_color.alpha(0.3), 1.))
+        }
+    }
     // Normal mode: a solid block over the character under the cursor, like Neovim.
     let normal = matches!(mode, Some(vim::Mode::Normal | vim::Mode::Command));
-    let on_char = normal
-        .then(|| md.stand_in.take().or_else(|| block(src, s.edit.focus)))
-        .flatten();
+    let on_char = normal.then(|| block(src, s.edit.focus)).flatten();
     if let Some(r) = on_char.clone() {
         md.spans.push(
             Span::new(r.start, r.end)
@@ -734,6 +1050,11 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
     } else {
         tone.alpha(0.85)
     };
+    // Reading shows the title above the text, so its own line goes.
+    if s.reading && own {
+        let end = src.find('\n').map_or(src.len(), |x| x + 1);
+        md.hidden.push(0..end);
+    }
     let mut body = if s.reading {
         rich(src.clone(), md.spans).font(style).selectable(true)
     } else {
@@ -747,13 +1068,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
             .return_inserts_newline(true)
             .on_edit(|s: &mut State| &mut s.edit)
             .on_input_change(|s: &mut State, tx| s.changed(tx))
-            .on_input_key(|s: &mut State, e, tx| {
-                let typing = !s.settings.vim || s.vim.mode() == vim::Mode::Insert;
-                let plain = !e.mods.shift && !e.mods.cmd && !e.mods.alt && !e.mods.ctrl;
-                workspace::keys(s, e, tx)
-                    || typing && plain && e.key == rune::Key::Enter && next_item(s, tx)
-                    || s.settings.vim && vim::key(s, e, tx)
-            })
+            .on_input_key(workspace::editor_key)
             .on_input_press(|s: &mut State, hit, tx| hit.offset().is_some_and(|i| toggle(s, i, tx)))
             .on_input_paste(|s: &mut State, c, tx| {
                 if let Some(img) = c.image() {
@@ -778,37 +1093,113 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
         .wrap_anywhere()
         .hanging_indent_leading_whitespace(0)
         .w(width)
-        .min_h(h - 200.);
+        .min_h(h - 320.);
+    if !s.reading {
+        // `zz` and its kin scroll to this.
+        let at = s.edit.focus.min(src.len());
+        body = body.text_highlight(
+            rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
+        );
+        if let Some(r) = &md.title {
+            let room = ((width - long * fit) * 0.5).max(0.5);
+            body = body.text_indent(room).line_widget(r.end, 46., meta(s, p))
+        }
+    }
     for cap in IMAGES.captures_iter(src) {
         let range = cap.get(0).unwrap().range();
-        if active.is_some_and(|i| range.contains(&i)) {
-            continue;
-        }
         if let Some((_, img)) = s.images.iter().find(|(name, _)| name == &cap[2]) {
             let (x, y) = img.size();
             let scale = (width / x as f32).min(330. / y as f32).min(1.);
-            body = body.inline_image(
-                range,
-                rune::InlineImage::new(img.clone(), x as f32 * scale, y as f32 * scale, 0.)
-                    .label(&cap[1]),
-            )
+            let (x, y) = (x as f32 * scale, y as f32 * scale);
+            // A field can't hold pictures in its text, so there they sit under their line.
+            body = if s.reading {
+                body.inline_image(
+                    range,
+                    rune::InlineImage::new(img.clone(), x, y, 0.).label(&cap[1]),
+                )
+            } else {
+                body.line_widget(
+                    range.end,
+                    y + 20.,
+                    row().w_full().h_full().items_center().child(
+                        el().size(x, y)
+                            .radius(4.)
+                            .label(cap[1].to_owned())
+                            .pixels_fit(img, rune::SurfaceFit::Fill),
+                    ),
+                )
+            }
         }
     }
-    let art = crate::library::banner(s, s.note_banner(), w, 180., p);
-    let top = if art.is_some() { 150. } else { 84. };
+    let art = crate::library::banner(s, s.note_banner(), w, 200., p);
+    let top = if art.is_some() { 186. } else { bar + 58. };
     let mut page = col().w_full().items_center();
     if let Some(art) = art {
         page = page.child(art)
     }
+    let mut column = col()
+        .w(width)
+        .pt(top)
+        .pb(h * 0.4)
+        .child(eyebrow_path(s, p).mb(14.));
+    if !own || s.reading {
+        let big = size * TITLE * fit;
+        let shown = vault::plain(&name);
+        column = column
+            .child(
+                text(if shown.is_empty() {
+                    name.clone()
+                } else {
+                    shown
+                })
+                .key("title")
+                .font(font(big, 700.).lh(big * 1.3))
+                .color(p.ink)
+                .align(rune::Align::Center)
+                .wrap_anywhere()
+                .w_full(),
+            )
+            .child(row().w_full().h(46.).mb(size).child(meta(s, p)))
+    }
+    let probe = if name.is_empty() { " ".into() } else { name };
     backdrop(col().w_full().h_full(), p)
+        .child(
+            text(probe)
+                .key("title-probe")
+                .font(tok::TextStyle {
+                    size: size * TITLE,
+                    weight: 700.,
+                    ..style
+                })
+                .nowrap()
+                .opacity(0.)
+                .absolute(0., 0.)
+                .inert()
+                .a11y_hidden(),
+        )
         .child(
             col()
                 .key("page")
                 .w_full()
                 .h_full()
                 .scroll(ScrollSpec::default())
-                .child(page.child(col().w(width).pt(top).pb(96.).child(body))),
+                .child(page.child(column.child(body))),
         )
-        .child(toolbar(s, p, w))
+        .child(toolbar(s, p, w, bar))
         .child(statusline(s, p).absolute(0., h - 24.))
+}
+
+/// Where the cursor starts in a note: its first line of text under the title.
+pub fn first_line(text: &str) -> usize {
+    if !text.starts_with("# ") {
+        return lead(text, 0);
+    }
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        if at > 0 && !line.trim().is_empty() {
+            return lead(text, at);
+        }
+        at += line.len()
+    }
+    text.lines().next().map_or(0, str::len)
 }

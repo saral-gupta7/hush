@@ -71,7 +71,8 @@ impl State {
 /// Rows the settings sheet's keyboard cursor visits, in order.
 pub fn setting_rows(s: &State) -> Vec<&'static str> {
     let mut rows = vec![
-        "theme", "themes", "font", "banner", "glass", "size", "vim", "sync", "counts", "split",
+        "theme", "themes", "font", "banner", "glass", "motion", "zoom", "size", "vim", "sync",
+        "counts", "split", "inside",
     ];
     if s.model.page == "editor" {
         rows.extend(["note-banner", "reading", "rename", "delete"]);
@@ -161,9 +162,20 @@ fn stepper(value: &str, id: &'static str, p: Palette) -> El {
     row()
         .items_center()
         .gap(2.)
+        .mr(-7.)
         .child(arrow("‹", "-1"))
-        .child(code(value, 12., p.body).min_w(104.).center())
+        .child(row().w(118.).center().child(code(value, 12., p.body)))
         .child(arrow("›", "1"))
+}
+/// A size with minus and plus beside it.
+fn amount(value: String, [less, more]: [&'static str; 2], p: Palette) -> El {
+    row()
+        .items_center()
+        .gap(2.)
+        .mr(-8.)
+        .child(button(label("−", 17., 500., p.accent), less, "Smaller", p))
+        .child(row().w(46.).center().child(code(value, 12., p.body)))
+        .child(button(label("+", 17., 500., p.accent), more, "Larger", p))
 }
 fn section(name: &str, p: Palette) -> El {
     row()
@@ -270,29 +282,30 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         ))
         .child(setting(
             s,
+            "motion",
+            "Animations",
+            "Springs, fades and glides across the app",
+            switch(set.motion, p),
+            p,
+        ))
+        .child(setting(
+            s,
+            "zoom",
+            "Zoom",
+            "The whole app: ⌘= and ⌘−, ⌘0 resets",
+            amount(
+                format!("{}%", (set.zoom * 100.).round()),
+                ["zoom-out", "zoom-in"],
+                p,
+            ),
+            p,
+        ))
+        .child(setting(
+            s,
             "size",
-            "Text size",
-            "⌃= and ⌃− anywhere, ⌃0 resets",
-            row()
-                .items_center()
-                .gap(2.)
-                .child(button(
-                    label("−", 17., 500., p.accent),
-                    "smaller",
-                    "Smaller",
-                    p,
-                ))
-                .child(
-                    code(format!("{} pt", set.size), 12., p.body)
-                        .w(42.)
-                        .center(),
-                )
-                .child(button(
-                    label("+", 17., 500., p.accent),
-                    "larger",
-                    "Larger",
-                    p,
-                )),
+            "Note text",
+            "Only the note: ⌃= and ⌃−, ⌃0 resets",
+            amount(format!("{} pt", set.size), ["smaller", "larger"], p),
             p,
         ))
         .child(section("Editor", p))
@@ -326,6 +339,14 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             "Finder preview",
             "Show the highlighted note beside results",
             switch(set.preview, p),
+            p,
+        ))
+        .child(setting(
+            s,
+            "inside",
+            "Search inside notes",
+            "Match text as well as names  ⇧⌘K",
+            switch(set.inside, p),
             p,
         ));
     if s.model.page == "editor" {
@@ -405,16 +426,26 @@ fn keymap(p: Palette) -> El {
             "Anywhere",
             &[
                 (&["⌘K"], "Find a note"),
+                (&["⇧⌘K"], "Search inside notes"),
                 (&["⇧⌘P"], "Commands"),
                 (&["⌘N"], "New note"),
                 (&["⇧⌘H"], "Home"),
                 (&["⇧⌘O"], "Open folder"),
                 (&["⇧⌘T"], "Themes"),
                 (&["⇧⌘F"], "Fonts"),
-                (&["⌃=", "⌃−"], "Text size"),
+                (&["⌘=", "⌘−"], "Zoom the app"),
+                (&["⌃=", "⌃−"], "Note text size"),
                 (&["⌘,"], "Settings"),
                 (&["⌘/"], "This sheet"),
                 (&["⇧⌘Space"], "Quick capture"),
+            ],
+        ))
+        .child(group(
+            "Tabs",
+            &[
+                (&["⌃tab"], "Next"),
+                (&["⌘1", "⌘9"], "Go to"),
+                (&["⌘W"], "Close"),
             ],
         ))
         .child(group(
@@ -433,7 +464,7 @@ fn keymap(p: Palette) -> El {
         .flex_basis(0.)
         .min_w(0.)
         .child(group(
-            "All notes",
+            "Home",
             &[
                 (&["j", "k"], "Move"),
                 (&["g", "G"], "First, last"),
@@ -456,6 +487,11 @@ fn keymap(p: Palette) -> El {
                 (&["i", "esc"], "Insert, Normal"),
                 (&["v", "V"], "Visual, line"),
                 (&["/", ":"], "Search, command"),
+                (&["ZZ", ":q"], "Save and close"),
+                (&["gd"], "Open link"),
+                (&["⌘B", "⌘I"], "Bold, italic"),
+                (&["⌘↵"], "Toggle task"),
+                (&["tab", "⇧tab"], "Nest list item"),
             ],
         ));
     row().w_full().gap(14.).child(left).child(right)
@@ -527,12 +563,12 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             "Settings",
             600.,
             if s.model.page == "editor" {
-                1090.
+                1240.
             } else {
-                950.
+                1100.
             },
         ),
-        "keys" => ("Keyboard", 720., 690.),
+        "keys" => ("Keyboard", 720., 860.),
         "gone" => ("Note removed", 440., 156.),
         "rename" => ("Rename file", 460., 178.),
         "mkdir" => ("New folder", 460., 178.),
@@ -663,7 +699,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             0.
         })
         .child(label(name, 20., 650., p.ink))
-        .child(button(keycap("esc", p), close, "Close", p));
+        .child(button(keycap("esc", p), close, "Close", p).mr(-8.));
     let pad = if matches!(kind, "more" | "keys") {
         12.
     } else {

@@ -38,31 +38,6 @@ def box(pen, x0, y0, x1, y1, r, hole=False):
     poly(pen, pts[::-1] if hole else pts)
 
 
-def stroke(pen, pts, t, hole=False):
-    """A polyline with mitred joins, as one contour."""
-    left, right = [], []
-    for i, (x, y) in enumerate(pts):
-        a = pts[max(i - 1, 0)]
-        b = pts[min(i + 1, len(pts) - 1)]
-        dirs = []
-        for (px, py), (qx, qy) in ((a, (x, y)), ((x, y), b)):
-            n = math.hypot(qx - px, qy - py)
-            if n:
-                dirs.append((-(qy - py) / n, (qx - px) / n))
-        nx, ny = sum(d[0] for d in dirs), sum(d[1] for d in dirs)
-        n = math.hypot(nx, ny)
-        nx, ny = nx / n, ny / n
-        m = t / 2 / max(0.4, nx * dirs[0][0] + ny * dirs[0][1])
-        left.append((x + nx * m, y + ny * m))
-        right.append((x - nx * m, y - ny * m))
-    out = left + right[::-1]
-    area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(out, out[1:] + out[:1]))
-    # Filled contours run clockwise, holes the other way.
-    if (area > 0) != hole:
-        out = out[::-1]
-    poly(pen, out)
-
-
 def build(family, glyphs, width):
     order = [".notdef", "space"] + list(glyphs)
     cmap = {32: "space"}
@@ -89,7 +64,38 @@ build("Hush Disc", {"m": ("-*+", lambda p: ellipse(p, 303, MID, 150))}, 606)
 build("Hush Ring", {"m": ("-*+", lambda p: (ellipse(p, 303, MID, 150), ellipse(p, 303, MID, 88, True)))}, 606)
 build("Hush Square", {"m": ("-*+", lambda p: box(p, 178, MID - 125, 428, MID + 125, 24))}, 606)
 
-L, B, SIDE, R, T = 40, -40, 740, 130, 70
+L, B, SIDE, R, T = 60, -20, 690, 190, 46
+
+
+def tick(pen, pts, t, hole):
+    """A stroke with round caps and joins, as one outline."""
+    def side(points):
+        out = []
+        for i, (x, y) in enumerate(points):
+            dirs = [math.atan2(q[1] - p[1], q[0] - p[0]) for p, q in zip(points, points[1:])]
+            before, after = dirs[max(i - 1, 0)], dirs[min(i, len(dirs) - 1)]
+            turn = (after - before + math.pi) % (2 * math.pi) - math.pi
+            # Outside of a bend sweeps round, inside meets at a point.
+            if i and i < len(points) - 1 and turn > 0:
+                mid = before + turn / 2 + math.pi / 2
+                d = t / 2 / math.cos(turn / 2)
+                out.append((x + math.cos(mid) * d, y + math.sin(mid) * d))
+            else:
+                for k in range(7):
+                    a = before + turn * k / 6 + math.pi / 2
+                    out.append((x + math.cos(a) * t / 2, y + math.sin(a) * t / 2))
+        # Cap at the far end.
+        end = dirs[-1]
+        for k in range(1, 8):
+            a = end + math.pi / 2 - math.pi * k / 8
+            out.append((points[-1][0] + math.cos(a) * t / 2, points[-1][1] + math.sin(a) * t / 2))
+        return out
+
+    out = side(pts) + side(pts[::-1])
+    area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(out, out[1:] + out[:1]))
+    if (area > 0) != hole:
+        out = out[::-1]
+    poly(pen, out)
 
 
 def empty(p):
@@ -99,17 +105,17 @@ def empty(p):
 
 def done(p):
     box(p, L, B, L + SIDE, B + SIDE, R)
-    stroke(p, [(L + 180, B + 370), (L + 320, B + 225), (L + 565, B + 520)], 92, True)
+    tick(p, [(L + 192, B + 345), (L + 302, B + 232), (L + 500, B + 462)], 66, True)
 
 
 def dropped(p):
     empty(p)
-    stroke(p, [(L + 200, B + 370), (L + 540, B + 370)], 88)
+    tick(p, [(L + 215, B + 345), (L + 475, B + 345)], 60, False)
 
 
 def half(p):
     empty(p)
-    poly(p, [(L + 150, B + 150), (L + 150, B + 590), (L + 590, B + 150)])
+    box(p, L + 135, B + 135, L + SIDE / 2, B + SIDE - 135, 60)
 
 
 build("Hush Task", {"empty": ("]", empty), "done": ("xX", done), "dropped": ("-", dropped), "half": ("/", half)}, 820)

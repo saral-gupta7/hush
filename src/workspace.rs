@@ -15,6 +15,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.settings = Settings::load();
     s.settings.size = s.settings.size.clamp(11., 28.);
     s.settings.width = s.settings.width.clamp(540., 940.);
+    s.settings.zoom = s.settings.zoom.clamp(0.7, 1.8);
     s.apply_theme();
     s.vim = vim::Vim::load(&s.settings);
     s.model.page = "all".into();
@@ -62,9 +63,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     if let Some(new) = lib.notes.iter().find(|x| x.id == note.id) {
                         if new.content != note.content {
                             let pos = s.edit.focus;
-                            let reading = s.reading;
-                            s.open(new.clone());
-                            s.reading = reading;
+                            s.current = Some(new.clone());
+                            s.edit = TextEdit::new(new.content.as_ref());
+                            s.vim.reset(s.settings.vim);
+                            s.load_images();
                             s.edit.set_caret(
                                 s.edit.text.floor_char_boundary(pos.min(s.edit.text.len())),
                             );
@@ -72,9 +74,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     } else if s.base() == "editor" {
                         // The open file is gone: say so and go home, keeping its text to restore.
                         let title = note.title.clone();
-                        s.current = None;
-                        s.auto = None;
-                        s.dirty = None;
+                        s.drop_current();
                         s.model.page = "all".into();
                         s.panel = "gone".into();
                         s.notice = format!("“{title}” was deleted or moved outside Hush.");
@@ -82,6 +82,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 }
                 let id = s.chosen().map(|n| n.id.clone());
                 s.library = lib;
+                s.check_tabs();
                 s.refresh();
                 if let Some(id) = id
                     && let Some(i) = s.model.notes.iter().position(|n| n.id == id)
@@ -104,21 +105,25 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let action = std::mem::take(&mut s.action);
         let cmd = action.split(':').next().unwrap_or("");
         // Pointer toggles get their short spring. Navigation lands at once.
-        if !matches!(
-            cmd,
-            "glass"
-                | "vim"
-                | "sync"
-                | "counts"
-                | "split"
-                | "pick"
-                | "filter"
-                | "larger"
-                | "smaller"
-                | "reset-size"
-                | "banner"
-                | "note-banner"
-        ) {
+        if !s.settings.motion
+            || !matches!(
+                cmd,
+                "glass"
+                    | "motion"
+                    | "inside"
+                    | "vim"
+                    | "sync"
+                    | "counts"
+                    | "split"
+                    | "pick"
+                    | "filter"
+                    | "larger"
+                    | "smaller"
+                    | "reset-size"
+                    | "banner"
+                    | "note-banner"
+            )
+        {
             tx.instant();
         }
         if let Err(e) = s.dispatch(&action, tx) {
@@ -126,29 +131,146 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         changed = true
     }
+    // A click on a list marker or an arrow key can leave the cursor inside it.
+    if s.model.page == "editor" && s.edit.anchor == s.edit.focus && !s.reading {
+        let i = s.edit.focus;
+        let mut to = i.max(crate::editor::lead(&s.edit.text, i));
+        // In Normal mode it sits on a letter, not after the last one.
+        if s.settings.vim
+            && s.vim.mode() == vim::Mode::Normal
+            && s.edit.text[to..].chars().next().is_none_or(|c| c == '\n')
+        {
+            let start = s.edit.text[..to].rfind('\n').map_or(0, |x| x + 1);
+            let start = start.max(crate::editor::lead(&s.edit.text, to));
+            use unicode_segmentation::UnicodeSegmentation;
+            if let Some(g) = s.edit.text[start..to].graphemes(true).next_back() {
+                to -= g.len()
+            }
+        }
+        if to != i {
+            s.edit.set_caret(to);
+            changed = true
+        }
+    }
+    // Buttons and empty margins take the keyboard when clicked. Hand it back to the page.
+    match s.wants_focus() {
+        Some(key) if tx.focused() != Some(key) => tx.focus_when_shown(key, false),
+        None if s.panel.is_empty() && s.error.is_empty() && tx.focused().is_some() => tx.blur(),
+        _ => {}
+    }
     changed
 }
+/// Match `q` against a name the way fzf does. Letters score for starting a word or following one
+/// another, and a match made mostly of stray letters is no match.
 pub fn fuzzy(title: &str, q: &str) -> Option<(i32, Vec<[usize; 2]>)> {
-    let mut chars = title.char_indices();
     let mut hits = Vec::new();
     let mut score = 0;
-    let mut end = 0;
-    for c in q.chars() {
-        let (pos, ch) = chars.find(|(_, v)| v.to_lowercase().next() == Some(c))?;
-        score += if pos == 0 {
-            45
-        } else if pos == end {
-            30
-        } else if title[..pos].ends_with([' ', '/', '-']) {
-            17
-        } else {
-            1
-        };
-        end = pos + ch.len_utf8();
-        hits.push([pos, end])
+    for word in q.split_whitespace() {
+        let (points, found) = fuzzy_word(title, word)?;
+        score += points;
+        hits.extend(found)
     }
+    hits.sort_unstable();
+    hits.dedup();
     // Prefer shorter titles when the letters fit equally well.
-    Some((score * 4 - title.len().min(200) as i32 / 8, hits))
+    Some((score * 4 - title.len().min(200) as i32 / 4, hits))
+}
+fn fuzzy_word(title: &str, word: &str) -> Option<(i32, Vec<[usize; 2]>)> {
+    const NO: i32 = i32::MIN / 4;
+    let letters: Vec<(usize, char)> = title.char_indices().take(200).collect();
+    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let starts = |i: usize| {
+        i == 0 || {
+            let (before, here) = (letters[i - 1].1, letters[i].1);
+            !before.is_alphanumeric() || before.is_lowercase() && here.is_uppercase()
+        }
+    };
+    let n = letters.len();
+    let want: Vec<char> = word.chars().map(low).collect();
+    // best[j][i]: the best score with letter j of the query on letter i of the title.
+    let mut best = vec![vec![(NO, 0usize); n]; want.len()];
+    for (j, w) in want.iter().enumerate() {
+        let mut far = (NO, 0);
+        for i in 0..n {
+            // Two gap letters cost a point, so the nearer of two equal matches wins.
+            if j > 0 && i >= 2 && best[j - 1][i - 2].0 > NO {
+                far = far.max((best[j - 1][i - 2].0 * 2 + i as i32 - 2, i - 2))
+            }
+            if low(letters[i].1) != *w {
+                continue;
+            }
+            let start = starts(i);
+            best[j][i] = if j == 0 {
+                (
+                    if i == 0 {
+                        34
+                    } else if start {
+                        25
+                    } else {
+                        -5
+                    },
+                    0,
+                )
+            } else {
+                let near = if i > 0 && best[j - 1][i - 1].0 > NO {
+                    (best[j - 1][i - 1].0 + 30, i - 1)
+                } else {
+                    (NO, 0)
+                };
+                let jump = if far.0 > NO {
+                    (
+                        (far.0 - i as i32 + 1) / 2 + if start { 25 } else { -15 },
+                        far.1,
+                    )
+                } else {
+                    (NO, 0)
+                };
+                near.max(jump)
+            }
+        }
+    }
+    let row = best.last()?;
+    let mut i = (0..n).max_by_key(|i| (row[*i].0, std::cmp::Reverse(*i)))?;
+    let score = row[i].0;
+    let floor = if want.len() == 1 {
+        -100
+    } else {
+        8 * want.len() as i32
+    };
+    if score < floor {
+        return None;
+    }
+    let mut hits = Vec::new();
+    for j in (0..want.len()).rev() {
+        let (at, c) = letters[i];
+        hits.push([at, at + c.len_utf8()]);
+        i = best[j][i].1
+    }
+    hits.reverse();
+    Some((score, hits))
+}
+/// The first line of a note that holds the query, cut to fit a row, with the match marked.
+fn inside(content: &str, re: &regex::Regex) -> Option<(String, Vec<[usize; 2]>)> {
+    let m = re.find(content)?;
+    let a = content[..m.start()].rfind('\n').map_or(0, |x| x + 1);
+    let b = content[m.end()..]
+        .find('\n')
+        .map_or(content.len(), |x| m.end() + x);
+    let from = content.floor_char_boundary(m.start().saturating_sub(14).max(a));
+    let from = if from > a {
+        content[from..m.start()]
+            .find(' ')
+            .map_or(from, |x| from + x + 1)
+    } else {
+        a + content[a..m.start()].len() - content[a..m.start()].trim_start().len()
+    };
+    let to = content.ceil_char_boundary((m.end() + 160).min(b));
+    let lead = if from > a { "…" } else { "" };
+    let at = m.start() - from + lead.len();
+    Some((
+        format!("{lead}{}", &content[from..to]),
+        vec![[at, at + m.len()]],
+    ))
 }
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
@@ -158,8 +280,18 @@ const COMMANDS: &[(&str, &str)] = &[
     ("folder", "Folders"),
     ("banner", "Home banner"),
     ("note-banner", "Note banner"),
-    ("larger", "Larger text"),
-    ("smaller", "Smaller text"),
+    ("zoom-in", "Zoom in"),
+    ("zoom-out", "Zoom out"),
+    ("zoom-reset", "Actual size"),
+    ("larger", "Larger note text"),
+    ("smaller", "Smaller note text"),
+    ("inside", "Toggle search inside notes"),
+    ("close-tab", "Close tab"),
+    ("only-tab", "Close other tabs"),
+    ("next-tab", "Next tab"),
+    ("prev-tab", "Previous tab"),
+    ("task", "Toggle task"),
+    ("motion", "Toggle animations"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
     ("vim", "Toggle Vim"),
@@ -208,6 +340,9 @@ impl State {
         self.last_write = None;
         self.settings.root = path;
         self.current = None;
+        self.tabs.clear();
+        self.tab = 0;
+        self.finding = false;
         self.model.folder.clear();
         self.library = Library::default();
         self.model.page = "all".into();
@@ -232,7 +367,7 @@ impl State {
             return;
         }
         let finder = m.page == "finder";
-        let q = if finder {
+        let q = if finder || self.finding {
             m.query.trim().to_lowercase()
         } else {
             String::new()
@@ -250,6 +385,14 @@ impl State {
                 .collect()
         } else {
             let mut found = Vec::new();
+            let text = (self.settings.inside && q.chars().count() > 1)
+                .then(|| {
+                    regex::RegexBuilder::new(&regex::escape(&q))
+                        .case_insensitive(true)
+                        .build()
+                        .ok()
+                })
+                .flatten();
             for n in &self.library.notes {
                 if !finder
                     && !m.folder.is_empty()
@@ -257,15 +400,19 @@ impl State {
                 {
                     continue;
                 }
+                let mut line = None;
                 let (score, hits) = if q.is_empty() {
                     (0, vec![])
-                } else if let Some(found) = fuzzy(&n.title, &q) {
-                    // Titles only: the finder never matches words inside a note.
-                    found
                 } else {
-                    continue;
+                    // File names first. Text inside notes only counts when that is switched on.
+                    line = text.as_ref().and_then(|re| inside(&n.content, re));
+                    match fuzzy(&n.title, &q) {
+                        Some(found) => found,
+                        None if line.is_some() => (i32::MIN, vec![]),
+                        None => continue,
+                    }
                 };
-                found.push((n, score, hits, pinned(&n.id)));
+                found.push((n, score, hits, pinned(&n.id), line));
             }
             found.sort_by(|a, b| {
                 b.1.cmp(&a.1)
@@ -281,18 +428,24 @@ impl State {
             });
             m.notes = found
                 .into_iter()
-                .map(|(n, _, hits, pin)| {
+                .map(|(n, _, hits, pin, line)| {
                     let mut n = n.clone();
                     n.hits = hits;
                     n.pinned = pin;
-                    if pin {
+                    if let Some((line, marks)) = line {
+                        n.line = line;
+                        n.marks = marks
+                    }
+                    if !q.is_empty() {
+                        n.group = "Results".into()
+                    } else if pin {
                         n.group = "Pinned".into()
                     }
                     n
                 })
                 .collect()
         }
-        if finder && !m.notes.is_empty() {
+        if (finder || self.finding) && !m.notes.is_empty() {
             self.selected = Some(0)
         } else if !m.notes.is_empty() {
             // Keep a cursor in All notes, on the note just closed when there is one.
@@ -405,14 +558,190 @@ impl State {
             Err(e) => self.error = format!("Rename failed. {e}"),
         }
     }
-    fn open(&mut self, n: Note) {
-        self.edit = TextEdit::new(n.content.as_ref());
-        self.edit
-            .set_caret(if n.content.starts_with("# ") { 2 } else { 0 });
-        self.current = Some(n);
-        self.reading = false;
+    /// Show a note in its own tab, going back to that tab when it is already open.
+    pub(crate) fn open(&mut self, n: Note) {
+        self.park();
+        let at = self.tabs.iter().position(|t| t.note.id == n.id);
+        match at {
+            Some(i) => {
+                if self.tabs[i].note.content != n.content {
+                    self.tabs[i] = Tab::new(n)
+                }
+                self.tab = i
+            }
+            None => {
+                let i = if self.tabs.is_empty() {
+                    0
+                } else {
+                    self.tab + 1
+                };
+                self.tabs.insert(i, Tab::new(n));
+                self.tab = i
+            }
+        }
+        self.take_tab()
+    }
+    /// Put the note on screen back into its tab.
+    fn park(&mut self) {
+        let Some(note) = self.current.take() else {
+            return;
+        };
+        self.auto = None;
+        if let Some(t) = self.tabs.get_mut(self.tab) {
+            *t = Tab {
+                note,
+                edit: std::mem::take(&mut self.edit),
+                reading: self.reading,
+            }
+        }
+    }
+    fn take_tab(&mut self) {
+        let Some(t) = self.tabs.get_mut(self.tab) else {
+            return;
+        };
+        self.edit = std::mem::take(&mut t.edit);
+        self.reading = t.reading;
+        self.current = Some(t.note.clone());
         self.vim.reset(self.settings.vim);
-        self.load_images();
+        self.vim.leave_note();
+        self.load_images()
+    }
+    fn show_tab(&mut self, i: usize, tx: &mut Tx) {
+        if i >= self.tabs.len() || !self.flush() {
+            return;
+        }
+        if self.current.is_none() || i != self.tab {
+            self.retitle();
+            self.park();
+            self.tab = i;
+            self.take_tab()
+        }
+        self.goto("editor", tx)
+    }
+    fn close_tab(&mut self, i: usize, tx: &mut Tx) {
+        if i >= self.tabs.len() || !self.flush() {
+            return;
+        }
+        let open = i == self.tab && self.current.is_some();
+        if open {
+            self.retitle();
+            self.drop_current()
+        } else {
+            self.tabs.remove(i);
+            if i < self.tab {
+                self.tab -= 1
+            }
+        }
+        if open && self.model.page == "editor" {
+            if self.tabs.is_empty() {
+                self.goto("all", tx)
+            } else {
+                self.take_tab();
+                self.goto("editor", tx)
+            }
+        } else {
+            self.tab = self.tab.min(self.tabs.len().saturating_sub(1));
+            self.refresh()
+        }
+    }
+    /// Forget the open note and its tab, leaving its text in the editor to restore.
+    fn drop_current(&mut self) {
+        if self.current.take().is_some() && self.tab < self.tabs.len() {
+            self.tabs.remove(self.tab);
+        }
+        self.tab = self.tab.min(self.tabs.len().saturating_sub(1));
+        self.auto = None;
+        self.dirty = None
+    }
+    /// After a scan: drop tabs whose files are gone and refresh ones edited elsewhere.
+    fn check_tabs(&mut self) {
+        let live = self.current.is_some().then_some(self.tab);
+        for i in (0..self.tabs.len()).rev() {
+            if live == Some(i) {
+                continue;
+            }
+            match self
+                .library
+                .notes
+                .iter()
+                .find(|n| n.id == self.tabs[i].note.id)
+            {
+                Some(n) if n.content != self.tabs[i].note.content => {
+                    self.tabs[i] = Tab::new(n.clone())
+                }
+                Some(_) => {}
+                None => {
+                    self.tabs.remove(i);
+                    if i < self.tab {
+                        self.tab -= 1
+                    }
+                }
+            }
+        }
+        self.tab = self.tab.min(self.tabs.len().saturating_sub(1))
+    }
+    /// The names on the tab strip, and which one is open.
+    pub fn tab_names(&self) -> Vec<(String, bool)> {
+        self.tabs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| match &self.current {
+                Some(n) if i == self.tab => (n.title.clone(), self.base() == "editor"),
+                _ => (t.note.title.clone(), false),
+            })
+            .collect()
+    }
+    /// The field that takes typing on the page as it stands.
+    fn wants_focus(&self) -> Option<&'static str> {
+        if !self.error.is_empty() {
+            return None;
+        }
+        match self.panel.as_str() {
+            "" => match self.model.page.as_str() {
+                "editor" if !self.reading => Some("editor"),
+                "finder" => Some("query"),
+                "all" if self.finding => Some("home-query"),
+                _ => None,
+            },
+            "theme" | "font" => Some("pick-query"),
+            "capture" => Some("capture"),
+            "rename" | "mkdir" => Some("prompt"),
+            _ => None,
+        }
+    }
+    /// Open the web address, or the note, under the cursor.
+    fn follow(&mut self, tx: &mut Tx) {
+        let Some(to) = crate::editor::link_at(&self.edit.text, self.edit.focus) else {
+            return self.notify("No link here", tx);
+        };
+        if to.contains("://") || to.starts_with("mailto:") {
+            if tx.open_url(&to).is_err() {
+                self.notify("That link can't be opened", tx)
+            }
+            return;
+        }
+        let name = to.trim_end_matches(".md").rsplit('/').next().unwrap_or("");
+        let name = name.replace("%20", " ").to_lowercase();
+        let found = self
+            .library
+            .notes
+            .iter()
+            .find(|n| n.title.to_lowercase() == name)
+            .map(|n| n.id.clone());
+        match found {
+            Some(id) => self.action = format!("open:{id}"),
+            None => self.notify(format!("No note called {to}"), tx),
+        }
+    }
+    /// ⌘W: the open tab, or the window from home.
+    pub fn close(&mut self, tx: &mut Tx) {
+        if self.model.page == "editor" && self.panel.is_empty() {
+            self.act("close-tab")
+        } else if self.model.page == "finder" || !self.panel.is_empty() {
+            self.act("close")
+        } else if self.flush() {
+            tx.close_window()
+        }
     }
     pub fn demo_editor(&mut self) {
         let mut n = self.library.notes[0].clone();
@@ -421,6 +750,8 @@ impl State {
             n.title
         )
         .into();
+        self.tabs.clear();
+        self.tab = 0;
         self.open(n);
         self.model.page = "editor".into();
         self.refresh()
@@ -431,6 +762,10 @@ impl State {
             self.auto = None;
         }
         self.panel.clear();
+        self.finding = false;
+        if page != "finder" {
+            self.model.query.clear()
+        }
         self.model.page = page.into();
         self.refresh();
         match page {
@@ -461,6 +796,7 @@ impl State {
         self.goto("editor", tx);
         self.vim.reset(false);
         self.edit.set_caret(body.lines().next().unwrap_or("").len());
+        self.edit.clear_history();
         let place = if self.model.folder.is_empty() {
             "your vault".to_owned()
         } else {
@@ -483,6 +819,10 @@ impl State {
                 | "delete"
                 | "confirm"
                 | "capture-save"
+                | "quit"
+                | "quit-all"
+                | "close-tab"
+                | "only-tab"
         ) && !self.flush()
         {
             return Ok(());
@@ -501,6 +841,81 @@ impl State {
                 self.search.set_caret(1);
                 self.model.query = ">".into();
                 self.goto("finder", tx)
+            }
+            "close-tab" | "quit" => {
+                if self.model.page == "editor" || !id.is_empty() {
+                    let i = id.parse().unwrap_or(self.tab);
+                    self.close_tab(i, tx)
+                }
+            }
+            "quit-all" => {
+                self.retitle();
+                self.drop_current();
+                self.tabs.clear();
+                self.goto("all", tx)
+            }
+            "only-tab" => {
+                if self.current.is_some() {
+                    self.retitle();
+                    let keep = self.tabs.swap_remove(self.tab);
+                    self.tabs = vec![keep];
+                    self.tab = 0
+                }
+            }
+            "tab" => {
+                if let Ok(i) = id.parse::<usize>() {
+                    self.show_tab(i.min(self.tabs.len().saturating_sub(1)), tx)
+                }
+            }
+            "next-tab" | "prev-tab" => {
+                let n = self.tabs.len();
+                if n > 0 {
+                    // From home, the note last open comes first.
+                    let i = if self.model.page != "editor" {
+                        self.tab
+                    } else if cmd == "next-tab" {
+                        (self.tab + 1) % n
+                    } else {
+                        (self.tab + n - 1) % n
+                    };
+                    self.show_tab(i, tx)
+                }
+            }
+            "say" => self.notify(id, tx),
+            "follow" => self.follow(tx),
+            "task" => {
+                if self.model.page == "editor" {
+                    crate::editor::task(self, tx)
+                }
+            }
+            "view-center" => tx.scroll_center("cursor"),
+            "view-top" => tx.scroll_key_to("cursor", 110.),
+            "view-bottom" => tx.scroll_key_to("cursor", 560.),
+            "zoom-in" | "zoom-out" | "zoom-reset" => {
+                let z = self.settings.zoom
+                    + match cmd {
+                        "zoom-in" => 0.1,
+                        "zoom-out" => -0.1,
+                        _ => 1. - self.settings.zoom,
+                    };
+                self.settings.zoom = ((z * 10.).round() / 10.).clamp(0.7, 1.8);
+                self.persist();
+                let z = (self.settings.zoom * 100.).round();
+                self.notify(format!("Zoom {z}%"), tx)
+            }
+            "motion" => {
+                self.settings.motion = !self.settings.motion;
+                self.persist()
+            }
+            "inside" => {
+                self.settings.inside = !self.settings.inside;
+                self.persist();
+                self.refresh()
+            }
+            "unfind" => {
+                self.finding = false;
+                self.model.query.clear();
+                self.refresh()
             }
             "banner" | "note-banner" => {
                 let ids: Vec<&str> = crate::BANNERS
@@ -544,7 +959,7 @@ impl State {
             "reset-size" => {
                 self.settings.size = 17.;
                 self.persist();
-                self.notify("Text size 17 pt", tx)
+                self.notify("Note text 17 pt", tx)
             }
             "restore" => {
                 let text = self.edit.text.clone();
@@ -564,10 +979,23 @@ impl State {
                     self.panel = "delete".into()
                 }
             }
+            // Home searches in place. Over an open note the finder comes up.
+            "find" if self.model.page == "all" && self.panel.is_empty() => {
+                if self.finding && id.is_empty() {
+                    return self.dispatch("unfind", tx);
+                }
+                self.finding = true;
+                self.search = TextEdit::new(id);
+                self.search.set_caret(id.len());
+                self.model.query = id.into();
+                self.refresh();
+                tx.scroll_to_instant("entries", 0., 0.)
+            }
             "find" if self.model.page != "finder" => {
                 self.previous = self.model.page.clone();
-                self.search = TextEdit::default();
-                self.model.query.clear();
+                self.search = TextEdit::new(id);
+                self.search.set_caret(id.len());
+                self.model.query = id.into();
                 self.goto("finder", tx)
             }
             "find" | "close" => {
@@ -594,7 +1022,7 @@ impl State {
                 if let Some(command) = id.strip_prefix(':')
                     && self.model.query.starts_with('>')
                 {
-                    self.dispatch("close", tx)?;
+                    self.dispatch(if self.finding { "unfind" } else { "close" }, tx)?;
                     return self.dispatch(command, tx);
                 }
                 if let Some(n) = self.library.notes.iter().find(|n| n.id == id).cloned() {
@@ -603,16 +1031,20 @@ impl State {
                         .as_ref()
                         .is_none_or(|c| c.id != id || c.content != n.content)
                     {
+                        self.retitle();
                         self.open(n)
                     }
                     self.goto("editor", tx)
                 }
             }
             "new" | "create" => {
-                if self.model.page == "finder" && self.model.query.starts_with('>') {
+                if self.model.query.starts_with('>') {
                     return Ok(());
                 }
-                let title = if self.model.page == "finder" && !self.model.query.starts_with('>') {
+                let title = if (self.model.page == "finder" || self.finding)
+                    && !self.model.query.starts_with('>')
+                    && (cmd == "create" || self.model.notes.is_empty())
+                {
                     self.model.query.trim().to_owned()
                 } else {
                     String::new()
@@ -862,10 +1294,9 @@ impl State {
                             }
                         }
                         if self.current.as_ref().is_some_and(|n| gone(&n.id)) {
-                            self.current = None;
-                            self.auto = None;
-                            self.dirty = None;
+                            self.drop_current()
                         }
+                        self.check_tabs();
                         self.last_write = Some(std::time::Instant::now());
                         self.persist();
                         self.model.page = "all".into();
@@ -910,7 +1341,7 @@ impl State {
                     (self.settings.size + if cmd == "larger" { 1. } else { -1. }).clamp(11., 28.);
                 self.persist();
                 let size = self.settings.size;
-                self.notify(format!("Text size {size} pt"), tx)
+                self.notify(format!("Note text {size} pt"), tx)
             }
             "pick" => {
                 self.settings.theme = id.to_owned();
@@ -934,6 +1365,21 @@ impl State {
         }
         Ok(())
     }
+}
+/// Keys in the note: shortcuts, then Vim, then list keys while typing.
+pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if keys(s, e, tx) {
+        return true;
+    }
+    if s.settings.vim && vim::key(s, e, tx) {
+        return true;
+    }
+    let typing = !s.settings.vim || s.vim.mode().typing();
+    if typing && crate::editor::typing_key(&mut s.edit, e) {
+        s.changed(tx);
+        return true;
+    }
+    false
 }
 fn text_key(e: &KeyEvent) -> Option<&str> {
     match &e.key {
@@ -1036,12 +1482,13 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             "font" => s.cycle_font(side),
             "banner" | "note-banner" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
+            "zoom" => s.act(if side > 0 { "zoom-in" } else { "zoom-out" }),
             _ => return false,
         }
         return true;
     }
     if e.key == Key::Enter || text_key(e) == Some(" ") {
-        if !matches!(row, "themes" | "size") {
+        if !matches!(row, "themes" | "size" | "zoom") {
             s.act(row)
         }
         return true;
@@ -1057,6 +1504,19 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         return false;
+    }
+    // ⌘ zooms the whole app, whatever is on screen. ⌃ changes only the note's text.
+    if let Key::Command(c) = key
+        && !e.mods.ctrl
+        && let Some(act) = match c {
+            '=' | '+' => Some("zoom-in"),
+            '-' | '_' => Some("zoom-out"),
+            '0' => Some("zoom-reset"),
+            _ => None,
+        }
+    {
+        s.act(act);
+        return true;
     }
     match s.panel.as_str() {
         "" => {}
@@ -1086,17 +1546,56 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
     let finder = s.model.page == "finder";
-    let all = s.model.page == "all";
+    let finding = s.model.page == "all" && s.finding;
+    let all = s.model.page == "all" && !finding;
     let editor = s.model.page == "editor";
-    // ⌃= / ⌃− / ⌃0 (and the ⌘ forms) change the text size anywhere.
-    let size_key = match key {
-        Key::Command(c) if matches!(c, '=' | '+' | '-' | '0') => c.to_string(),
-        Key::Text(t) if (e.mods.ctrl || e.mods.cmd) && !e.mods.alt => t.clone(),
-        _ => String::new(),
+    // ⌘ zooms the whole app, ⌃ only the note's text.
+    let (size_key, whole) = match key {
+        Key::Command(c) => (c.to_string(), !e.mods.ctrl),
+        Key::Text(t) if (e.mods.ctrl || e.mods.cmd) && !e.mods.alt => (t.clone(), e.mods.cmd),
+        _ => (String::new(), false),
     };
     let size_key = size_key.as_str();
-    let cmd = if e.is_command('k') {
+    let held = e.mods.cmd || matches!(key, Key::Command(_));
+    if held && editor && !s.reading {
+        let mark = match size_key {
+            "b" if !shift => "**",
+            "i" if !shift => "*",
+            "e" if !shift => "`",
+            _ => "",
+        };
+        if !mark.is_empty() {
+            crate::editor::wrap(&mut s.edit, mark);
+            if s.settings.vim && !s.vim.insert {
+                s.vim.reset(false)
+            }
+            s.changed(tx);
+            return true;
+        }
+        if *key == Key::Enter {
+            s.act("task");
+            return true;
+        }
+    }
+    if held && let Some(n) = size_key.parse::<usize>().ok().filter(|n| *n > 0) {
+        s.act(&format!("tab:{}", if n == 9 { 98 } else { n - 1 }));
+        return true;
+    }
+    let cmd = if e.is_command('k') && shift {
+        "inside"
+    } else if e.is_command('k') || e.is_command('t') && !shift {
         "find"
+    } else if *key == Key::Tab && e.mods.ctrl
+        || held && matches!(size_key, "]" | "}" | "{") && (shift || size_key != "]")
+        || held && size_key == "[" && shift
+    {
+        if shift && *key == Key::Tab || matches!(size_key, "[" | "{") {
+            "prev-tab"
+        } else {
+            "next-tab"
+        }
+    } else if e.is_command('w') && editor {
+        "close-tab"
     } else if e.is_command('p') && shift {
         "commands"
     } else if e.is_command('h') && shift {
@@ -1104,11 +1603,11 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if e.is_command('b') && shift {
         "note-banner"
     } else if matches!(size_key, "=" | "+") {
-        "larger"
-    } else if size_key == "-" {
-        "smaller"
+        if whole { "zoom-in" } else { "larger" }
+    } else if matches!(size_key, "-" | "_") {
+        if whole { "zoom-out" } else { "smaller" }
     } else if size_key == "0" {
-        "reset-size"
+        if whole { "zoom-reset" } else { "reset-size" }
     } else if e.is_command('n') {
         "new"
     } else if e.is_command('s') {
@@ -1130,22 +1629,27 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if e.is_command('[') && editor {
         "back"
     } else if e.is_command('p') {
-        if all || finder { "pinNote" } else { "pin" }
+        if editor { "pin" } else { "pinNote" }
     } else if finder && e.is_command('\\') {
         "split"
     } else if finder && *key == Key::Escape {
         "close"
-    } else if (finder || all) && *key == Key::Enter {
+    } else if finding && *key == Key::Escape {
+        "unfind"
+    } else if finding && *key == Key::Tab {
+        return true;
+    } else if !editor && *key == Key::Enter {
         if s.selected.is_some() {
             "open"
-        } else if finder {
+        } else if finder || finding {
             "new"
         } else {
             return false;
         }
     } else if all {
         match (key, text_key(e)) {
-            (_, Some("/")) => "find",
+            (_, Some("/" | "i")) => "find",
+            (_, Some(":")) => "commands",
             (_, Some("?")) => "keys",
             (_, Some("n")) => "new",
             (_, Some("p")) => "pinNote",
@@ -1167,6 +1671,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             (Key::Escape, _) if !s.model.folder.is_empty() => "filter:",
             _ => "",
         }
+    } else if editor && *key == Key::Escape && s.reading {
+        "reading"
     } else {
         ""
     };
@@ -1174,7 +1680,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         s.act(cmd);
         return true;
     }
-    if finder || all {
+    if !editor {
         let Some(d) = vertical(e, all) else {
             return false;
         };
@@ -1183,6 +1689,16 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if let Some(i) = s.selected {
             tx.scroll_into_view(format!("{}-{i}", if finder { "match" } else { "entry" }))
         }
+        return true;
+    }
+    // The note lost the keyboard for a moment: this key still belongs to it.
+    if tx.focused() != Some("editor") && !s.reading && !held {
+        tx.focus_when_shown("editor", false);
+        if s.settings.vim && vim::key(s, e, tx) {
+            return true;
+        }
+        vim::type_into(&mut s.edit, e);
+        s.changed(tx);
         return true;
     }
     false
