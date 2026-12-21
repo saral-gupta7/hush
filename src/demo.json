@@ -5,7 +5,7 @@
       "folder": "Travel",
       "date": "10:42 PM",
       "group": "Pinned",
-      "id": "0",
+      "id": "Travel/Kyoto after dark.md",
       "excerpt": "We crossed the Kamo just as the lanterns came on. The river turned into a long ribbon of broken orange light.",
       "content": "We crossed the Kamo just as the lanterns came on. The river turned into a long ribbon of broken orange light.\n## Tomorrow morning\nTake the first train to Inari. Walk past the last gate before the shops open.",
       "pinned": true
@@ -15,7 +15,7 @@
       "folder": "Work",
       "date": "8:20 PM",
       "group": "Today",
-      "id": "1",
+      "id": "Work/Designing for silence.md",
       "excerpt": "The most useful thing we took out of the editor was the line that followed the cursor.",
       "content": "The most useful thing we took out of the editor was the line that followed the cursor.\n## Next pass\nKeep search one keystroke away. Let the page stay still.",
       "pinned": false
@@ -25,7 +25,7 @@
       "folder": "Travel",
       "date": "5:12 PM",
       "group": "Today",
-      "id": "2",
+      "id": "Travel/Tokyo listening bars.md",
       "excerpt": "The place above the record shop in Kichijōji seats eight. Get there just before six.",
       "content": "The place above the record shop in Kichijōji seats eight. Get there just before six.\n## On the turntable\nHiroshi Yoshimura, Music for Nine Post Cards.",
       "pinned": false
@@ -35,7 +35,7 @@
       "folder": "Reading",
       "date": "4:30 PM",
       "group": "Today",
-      "id": "3",
+      "id": "Reading/The art of noticing.md",
       "excerpt": "Draw the same street corner every day for a week. Write down the first detail that changed.",
       "content": "Draw the same street corner every day for a week. Write down the first detail that changed.",
       "pinned": false
@@ -45,7 +45,7 @@
       "folder": "Work",
       "date": "11:35 AM",
       "group": "Today",
-      "id": "4",
+      "id": "Work/Keyboard shortcuts.md",
       "excerpt": "⌘K   Open the finder",
       "content": "⌘K   Open the finder\n⌃N   Next match\n⌃P   Previous match\n⌘P   Pin a note",
       "pinned": false
@@ -55,7 +55,7 @@
       "folder": "Journal",
       "date": "9:42 AM",
       "group": "Pinned",
-      "id": "5",
+      "id": "Journal/The first ferry.md",
       "excerpt": "At six the ticket office was still closed. A man in a blue coat was sweeping the steps, working his way down to the water.",
       "content": "At six the ticket office was still closed. A man in a blue coat was sweeping the steps, working his way down to the water.\nWe bought two coffees and watched the lights go out on the far shore.\n## On the crossing\nHalfway across, the fog lifted just enough to see the hills. For a few minutes we could see both shores at once.",
       "pinned": true
@@ -65,7 +65,7 @@
       "folder": "Reading",
       "date": "Dec 18",
       "group": "Pinned",
-      "id": "6",
+      "id": "Reading/Books to come back to.md",
       "excerpt": "The Summer Book, Tove Jansson. Read it again by the sea.",
       "content": "The Summer Book, Tove Jansson. Read it again by the sea.\nThe Peregrine, J. A. Baker. Look for the passage about the afternoon sky.",
       "pinned": true
@@ -75,7 +75,7 @@
       "folder": "Travel",
       "date": "8:15 AM",
       "group": "Today",
-      "id": "7",
+      "id": "Travel/Kyoto on foot.md",
       "excerpt": "Start at the river and follow the canal up to the old aqueduct.",
       "content": "Start at the river and follow the canal up to the old aqueduct.\n## Before breakfast\nCoffee at the corner shop. Pick up film on the way back.",
       "pinned": false
@@ -85,7 +85,7 @@
       "folder": "Work",
       "date": "7:30 AM",
       "group": "Today",
-      "id": "8",
+      "id": "Work/What makes a good editor.md",
       "excerpt": "The cursor should be the easiest thing to find on the page.",
       "content": "The cursor should be the easiest thing to find on the page.\n## Small details\nKeep my place when I switch notes. Keep the text still as I type.",
       "pinned": false
@@ -95,7 +95,7 @@
       "folder": "Journal",
       "date": "6:12 AM",
       "group": "Today",
-      "id": "9",
+      "id": "Journal/Morning pages.md",
       "excerpt": "Rain on the balcony, half a pot of tea, the first quiet hour.",
       "content": "Rain on the balcony, half a pot of tea, the first quiet hour.\nI left the windows open and put the kettle back on.",
       "pinned": false
@@ -105,7 +105,7 @@
       "folder": "Work",
       "date": "Dec 20",
       "group": "Yesterday",
-      "id": "10",
+      "id": "Work/Studio field recordings.md",
       "excerpt": "Layer the gulls over the low hum of the cabin.",
       "content": "Layer the gulls over the low hum of the cabin.\nLeave a long pause before the bell.",
       "pinned": false
@@ -115,7 +115,7 @@
       "folder": "Journal",
       "date": "Dec 20",
       "group": "Yesterday",
-      "id": "11",
+      "id": "Journal/A longer way home.md",
       "excerpt": "I took the path through the pines instead of the road.",
       "content": "I took the path through the pines instead of the road.",
       "pinned": false

@@ -11,3 +11,6 @@ web/node_modules/
 web/dist/
 web/.vercel/
 .vercel/
+
+# Release download served by the site, not committed
+web/Hush.dmg

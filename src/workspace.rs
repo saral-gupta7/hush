@@ -70,9 +70,28 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.flush();
         changed = true
     }
+    if s.toast.as_ref().is_some_and(|t| now >= t.1) {
+        s.toast = None;
+        changed = true
+    }
     if !s.action.is_empty() {
         let action = std::mem::take(&mut s.action);
-        tx.instant();
+        let cmd = action.split(':').next().unwrap_or("");
+        // Pointer toggles get their short spring. Navigation lands at once.
+        if !matches!(
+            cmd,
+            "glass"
+                | "vim"
+                | "sync"
+                | "counts"
+                | "split"
+                | "pick"
+                | "filter"
+                | "larger"
+                | "smaller"
+        ) {
+            tx.instant();
+        }
         if let Err(e) = s.dispatch(&action, tx) {
             s.error = e.to_string()
         }
@@ -80,14 +99,16 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed
 }
-fn fuzzy(title: &str, q: &str) -> Option<(i32, Vec<[usize; 2]>)> {
+pub fn fuzzy(title: &str, q: &str) -> Option<(i32, Vec<[usize; 2]>)> {
     let mut chars = title.char_indices();
     let mut hits = Vec::new();
     let mut score = 0;
     let mut end = 0;
     for c in q.chars() {
         let (pos, ch) = chars.find(|(_, v)| v.to_lowercase().next() == Some(c))?;
-        score += if pos == end {
+        score += if pos == 0 {
+            45
+        } else if pos == end {
             30
         } else if title[..pos].ends_with([' ', '/', '-']) {
             17
@@ -97,7 +118,8 @@ fn fuzzy(title: &str, q: &str) -> Option<(i32, Vec<[usize; 2]>)> {
         end = pos + ch.len_utf8();
         hits.push([pos, end])
     }
-    Some((score, hits))
+    // Prefer shorter titles when the letters fit equally well.
+    Some((score * 4 - title.len().min(200) as i32 / 8, hits))
 }
 const COMMANDS: &[(&str, &str)] = &[
     ("all", "All notes"),
@@ -108,6 +130,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("vim", "Toggle Vim"),
     ("sync", "Toggle Neovim sync"),
     ("vault", "Open vault"),
+    ("glass", "Toggle glass"),
+    ("keys", "Keyboard shortcuts"),
     ("more", "Settings"),
 ];
 impl State {
@@ -191,14 +215,6 @@ impl State {
                 .collect()
         } else {
             let mut found = Vec::new();
-            let body_search = if q.is_empty() {
-                None
-            } else {
-                regex::RegexBuilder::new(&regex::escape(&q))
-                    .case_insensitive(true)
-                    .build()
-                    .ok()
-            };
             for n in &self.library.notes {
                 if !finder
                     && !m.folder.is_empty()
@@ -208,14 +224,9 @@ impl State {
                 }
                 let (score, hits) = if q.is_empty() {
                     (0, vec![])
-                } else if let Some((score, hits)) = fuzzy(&n.title, &q) {
-                    (score + 40, hits)
-                } else if n.id.to_lowercase().contains(&q)
-                    || body_search
-                        .as_ref()
-                        .is_some_and(|search| search.is_match(&n.content))
-                {
-                    (1, vec![])
+                } else if let Some(found) = fuzzy(&n.title, &q) {
+                    // Titles only: the finder never matches words inside a note.
+                    found
                 } else {
                     continue;
                 };
@@ -242,24 +253,27 @@ impl State {
                     if pin {
                         n.group = "Pinned".into()
                     }
-                    if finder
-                        && !q.is_empty()
-                        && n.hits.is_empty()
-                        && let Some(line) = n.content.lines().find(|line| {
-                            body_search
-                                .as_ref()
-                                .is_some_and(|search| search.is_match(line))
-                        })
-                    {
-                        n.content = Arc::from(line)
-                    }
                     n
                 })
                 .collect()
         }
         if finder && !m.notes.is_empty() {
             self.selected = Some(0)
+        } else if !m.notes.is_empty() {
+            // Keep a cursor in All notes, on the note just closed when there is one.
+            let id = self.current.as_ref().map(|n| n.id.as_str());
+            self.selected = Some(
+                m.notes
+                    .iter()
+                    .position(|n| Some(n.id.as_str()) == id)
+                    .unwrap_or(0),
+            )
         }
+    }
+    pub fn notify(&mut self, msg: impl Into<String>, tx: &mut Tx) {
+        let due = tx.clock() + 2.2;
+        self.toast = Some((msg.into(), due));
+        tx.wake_at(due)
     }
     pub fn persist(&mut self) {
         if !self.demo
@@ -311,7 +325,11 @@ impl State {
     }
     pub fn demo_editor(&mut self) {
         let mut n = self.library.notes[0].clone();
-        n.content = format!("# {}\n\n{}", n.title, n.content.replace('\n', "\n\n")).into();
+        n.content = format!(
+            "# {}\n\nWe crossed the Kamo just as the lanterns came on. The river turned into a long ribbon of **broken orange light**.\n\n## Tomorrow morning\n\n- [x] Book the 6:10 train to Inari\n- [ ] Walk past the last gate before the shops open\n- [ ] Find the tofu stall in `Nishiki` market\n\n> Leave the camera in the bag for the first hour.\n",
+            n.title
+        )
+        .into();
         self.open(n);
         self.model.page = "editor".into();
         self.refresh()
@@ -343,6 +361,12 @@ impl State {
         self.goto("editor", tx);
         self.vim.reset(false);
         self.edit.set_caret(body.lines().next().unwrap_or("").len());
+        let place = if self.model.folder.is_empty() {
+            "your vault".to_owned()
+        } else {
+            self.model.folder.clone()
+        };
+        self.notify(format!("New note in {place}"), tx);
         Ok(())
     }
     pub fn dispatch(&mut self, action: &str, tx: &mut Tx) -> std::io::Result<()> {
@@ -372,6 +396,9 @@ impl State {
                 self.goto("finder", tx)
             }
             "find" | "close" => {
+                if self.panel == "theme" {
+                    self.apply_theme()
+                }
                 if !self.panel.is_empty() {
                     self.panel.clear();
                     if self.model.page == "editor" {
@@ -429,8 +456,14 @@ impl State {
                 let id = id.to_owned();
                 self.settings.pin(&id);
                 self.persist();
+                let on = self
+                    .settings
+                    .pins
+                    .get(&self.settings.root)
+                    .is_some_and(|p| p.contains(&id));
                 self.refresh();
-                self.selected = self.model.notes.iter().position(|n| n.id == id)
+                self.selected = self.model.notes.iter().position(|n| n.id == id);
+                self.notify(if on { "Pinned" } else { "Unpinned" }, tx)
             }
             "split" => {
                 self.settings.preview = !self.settings.preview;
@@ -498,7 +531,55 @@ impl State {
                 self.capture = TextEdit::default();
                 self.dispatch("close", tx)?
             }
-            "folder" | "theme" | "more" | "delete" => self.panel = cmd.into(),
+            "theme" => self.open_themes(),
+            "theme-apply" => {
+                if let Some(id) = self.picked_theme() {
+                    return self.dispatch(&format!("pick:{id}"), tx);
+                }
+            }
+            "more" | "keys" if self.panel == cmd => self.panel.clear(),
+            "more" => {
+                self.panel = cmd.into();
+                self.cursor = 0
+            }
+            "folder" | "keys" | "delete" => self.panel = cmd.into(),
+            "glass" => {
+                self.settings.glass = !self.settings.glass;
+                self.persist()
+            }
+            "back" => {
+                if self.model.page == "editor" {
+                    self.goto("all", tx)
+                }
+            }
+            "top" | "bottom" => {
+                if !self.model.notes.is_empty() {
+                    let i = if cmd == "top" {
+                        0
+                    } else {
+                        self.model.notes.len() - 1
+                    };
+                    self.selected = Some(i);
+                    tx.scroll_into_view(format!("entry-{i}"))
+                }
+            }
+            "next-folder" | "prev-folder" => {
+                let mut all = vec![String::new()];
+                all.extend(
+                    self.library
+                        .folders
+                        .iter()
+                        .filter(|f| !f.contains('/'))
+                        .cloned(),
+                );
+                let i = all
+                    .iter()
+                    .position(|f| *f == self.model.folder)
+                    .unwrap_or(0) as isize;
+                let d = if cmd == "next-folder" { 1 } else { -1 };
+                self.model.folder = all[(i + d).rem_euclid(all.len() as isize) as usize].clone();
+                self.refresh()
+            }
             "rename" | "mkdir" => {
                 self.panel = cmd.into();
                 self.prompt = TextEdit::new(if cmd == "rename" {
@@ -595,7 +676,15 @@ impl State {
                 self.settings.theme = id.to_owned();
                 self.apply_theme();
                 self.persist();
-                self.dispatch("close", tx)?
+                if self.panel == "theme" {
+                    self.panel.clear();
+                    let page = self.model.page.clone();
+                    match page.as_str() {
+                        "editor" => tx.focus("editor", false),
+                        "finder" => tx.focus("query", false),
+                        _ => {}
+                    }
+                }
             }
             "filter" => {
                 self.model.folder = id.to_owned();
@@ -606,26 +695,112 @@ impl State {
         Ok(())
     }
 }
+fn text_key(e: &KeyEvent) -> Option<&str> {
+    match &e.key {
+        Key::Text(t) if !e.mods.cmd && !e.mods.ctrl && !e.mods.alt => Some(t.as_str()),
+        _ => None,
+    }
+}
+/// Up/Down plus the Vim and Emacs chords pickers accept.
+fn vertical(e: &KeyEvent, bare_jk: bool) -> Option<isize> {
+    match &e.key {
+        Key::Down => Some(1),
+        Key::Up => Some(-1),
+        Key::Text(t) if e.mods.ctrl && (t == "j" || t == "n") => Some(1),
+        Key::Text(t) if e.mods.ctrl && (t == "k" || t == "p") => Some(-1),
+        Key::Text(t) if bare_jk && !e.mods.cmd && !e.mods.ctrl && t == "j" => Some(1),
+        Key::Text(t) if bare_jk && !e.mods.cmd && !e.mods.ctrl && t == "k" => Some(-1),
+        _ => None,
+    }
+}
+fn theme_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(d) = vertical(e, false) {
+        let len = crate::finder::theme_matches(&s.theme_query.text).len();
+        if len > 0 {
+            s.theme_pick = (s.theme_pick as isize + d).rem_euclid(len as isize) as usize;
+            s.preview_theme();
+            tx.instant();
+            tx.scroll_into_view(format!("tm-{}", s.theme_pick));
+        }
+        return true;
+    }
+    match e.key {
+        Key::Enter => s.act("theme-apply"),
+        Key::Escape => s.act("close"),
+        _ => {
+            return e.is_command('t') && e.mods.shift && {
+                s.act("close");
+                true
+            };
+        }
+    }
+    true
+}
+fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let rows = crate::panels::setting_rows(s);
+    if e.key == Key::Escape || e.is_command(',') {
+        s.act("close");
+        return true;
+    }
+    if let Some(d) = vertical(e, true) {
+        s.cursor = (s.cursor as isize + d).rem_euclid(rows.len() as isize) as usize;
+        tx.instant();
+        tx.scroll_into_view(rows[s.cursor]);
+        return true;
+    }
+    let row = rows.get(s.cursor).copied().unwrap_or("");
+    let side = match (&e.key, text_key(e)) {
+        (Key::Left, _) | (_, Some("h")) => -1,
+        (Key::Right, _) | (_, Some("l")) => 1,
+        _ => 0,
+    };
+    if side != 0 {
+        match row {
+            "theme" | "themes" => s.cycle_theme(side),
+            "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
+            _ => return false,
+        }
+        return true;
+    }
+    if e.key == Key::Enter || text_key(e) == Some(" ") {
+        if !matches!(row, "themes" | "size") {
+            s.act(row)
+        }
+        return true;
+    }
+    false
+}
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
     let shift = e.mods.shift;
-    if !s.panel.is_empty() || !s.error.is_empty() {
+    if !s.error.is_empty() {
         if *key == Key::Escape {
-            s.act(if !s.error.is_empty() {
-                "dismiss"
-            } else {
-                "close"
-            });
-            return true;
-        }
-        if s.panel == "capture" && e.mods.cmd && *key == Key::Enter {
-            s.act("capture-save");
+            s.act("dismiss");
             return true;
         }
         return false;
     }
+    match s.panel.as_str() {
+        "" => {}
+        "theme" => return theme_keys(s, e, tx),
+        "more" => return settings_keys(s, e, tx),
+        panel => {
+            if *key == Key::Escape
+                || panel == "keys" && (e.is_command('/') || text_key(e) == Some("?"))
+            {
+                s.act("close");
+                return true;
+            }
+            if panel == "capture" && e.mods.cmd && *key == Key::Enter {
+                s.act("capture-save");
+                return true;
+            }
+            return false;
+        }
+    }
     let finder = s.model.page == "finder";
     let all = s.model.page == "all";
+    let editor = s.model.page == "editor";
     let cmd = if e.is_command('k') {
         "find"
     } else if e.is_command('n') {
@@ -636,12 +811,16 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "theme"
     } else if e.is_command('a') && shift {
         "all"
-    } else if e.is_command('r') && shift && s.model.page == "editor" {
+    } else if e.is_command('r') && shift && editor {
         "reading"
     } else if e.is_command('o') && shift {
         "vault"
     } else if e.is_command(',') {
         "more"
+    } else if e.is_command('/') {
+        "keys"
+    } else if e.is_command('[') && editor {
+        "back"
     } else if e.is_command('p') {
         if all || finder { "pinNote" } else { "pin" }
     } else if finder && e.is_command('\\') {
@@ -656,8 +835,28 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             return false;
         }
-    } else if all && matches!(key,Key::Text(t)if t=="/") {
-        "find"
+    } else if all {
+        match (key, text_key(e)) {
+            (_, Some("/")) => "find",
+            (_, Some("?")) => "keys",
+            (_, Some("n")) => "new",
+            (_, Some("p")) => "pinNote",
+            (_, Some("t")) => "theme",
+            (_, Some("o" | "l")) => "open",
+            (_, Some("g")) => "top",
+            (_, Some("G")) => "bottom",
+            (Key::Home, _) => "top",
+            (Key::End, _) => "bottom",
+            (Key::Tab, _) => {
+                if shift {
+                    "prev-folder"
+                } else {
+                    "next-folder"
+                }
+            }
+            (Key::Escape, _) if !s.model.folder.is_empty() => "filter:",
+            _ => "",
+        }
     } else {
         ""
     };
@@ -666,12 +865,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if finder || all {
-        let d = match key {
-            Key::Down => 1,
-            Key::Up => -1,
-            Key::Text(t) if (all || e.mods.ctrl) && t == "j" || e.mods.ctrl && t == "n" => 1,
-            Key::Text(t) if (all || e.mods.ctrl) && t == "k" || e.mods.ctrl && t == "p" => -1,
-            _ => return false,
+        let Some(d) = vertical(e, all) else {
+            return false;
         };
         s.choose(d);
         tx.instant();

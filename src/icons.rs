@@ -69,3 +69,13 @@ pub static MORE: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M5 12h.1m7 0h.1m7 0h.1" stroke-width="3.5"/></g>"#,
 };
+pub static CHECK: Icon = Icon {
+    name: "hush-check",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="m5 12.5 4.5 4.5L19 7.5"/></g>"#,
+};
+pub static PROMPT: Icon = Icon {
+    name: "hush-prompt",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.1"><path d="m8 6 6 6-6 6"/></g>"#,
+};

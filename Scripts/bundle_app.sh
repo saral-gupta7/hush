@@ -8,8 +8,20 @@ CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 cd "$ROOT_DIR"
-cargo build --release --locked --bin hush
-BIN_PATH="${CARGO_TARGET_DIR:-target}/release/hush"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+# Build a universal binary when the Intel target is installed, otherwise the local arch.
+if rustup target list --installed 2>/dev/null | grep -q x86_64-apple-darwin; then
+  for arch in aarch64-apple-darwin x86_64-apple-darwin; do
+    cargo build --release --locked --bin hush --target "$arch"
+  done
+  BIN_PATH="$TARGET_DIR/hush-universal"
+  lipo -create -output "$BIN_PATH" \
+    "$TARGET_DIR/aarch64-apple-darwin/release/hush" \
+    "$TARGET_DIR/x86_64-apple-darwin/release/hush"
+else
+  cargo build --release --locked --bin hush
+  BIN_PATH="$TARGET_DIR/release/hush"
+fi
 test -x "$BIN_PATH"
 
 rm -rf "$APP_BUNDLE"
@@ -40,9 +52,9 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.0</string>
+    <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>
@@ -75,3 +87,16 @@ codesign --verify --strict "$APP_BUNDLE"
 
 echo "==> Done! App bundle ready at: $APP_BUNDLE"
 ls -lh "$MACOS_DIR/Hush"
+lipo -archs "$MACOS_DIR/Hush"
+
+if [[ "${1:-}" == "--dmg" ]]; then
+  # A drag-to-install disk image: Hush.app beside a link to /Applications.
+  STAGE="$(mktemp -d)"
+  trap 'rm -rf "$STAGE"' EXIT
+  ditto "$APP_BUNDLE" "$STAGE/Hush.app"
+  ln -s /Applications "$STAGE/Applications"
+  rm -f "$DIST_DIR/Hush.dmg"
+  hdiutil create -quiet -volname "Hush" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DIST_DIR/Hush.dmg"
+  hdiutil verify -quiet "$DIST_DIR/Hush.dmg"
+  echo "==> Disk image: $DIST_DIR/Hush.dmg ($(du -h "$DIST_DIR/Hush.dmg" | cut -f1))"
+fi

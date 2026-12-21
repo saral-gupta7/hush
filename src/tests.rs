@@ -75,10 +75,12 @@ fn headless_modal_focus_and_themes() {
     let mut win = Window::new();
     win.click("theme");
     assert!(win.0.find("dialog-theme").is_some());
-    win.click("pick:tokyo-night");
+    win.click("tm-4");
     assert!(win.0.state.panel.is_empty());
+    assert_eq!(win.0.state.settings.theme, "tokyo-night");
     win.click("more");
-    win.click("capture");
+    // Up from the first row wraps to the bottom of the sheet: Shortcuts, then Quick capture.
+    win.type_keys("kk\n");
     win.type_keys("書く");
     assert_eq!(win.0.state.capture.text, "書く");
     win.send(Key::Escape);
@@ -364,5 +366,138 @@ fn unicode_attachments_and_symlinks_cannot_escape_the_vault() {
     assert_eq!(
         fs::read_to_string(outside.path().join("private.md")).unwrap(),
         "private"
+    );
+}
+
+#[test]
+fn headless_theme_picker_previews_and_reverts() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.apply_theme();
+        s.dispatch("theme", tx).unwrap()
+    });
+    win.step();
+    assert_eq!(win.0.state.panel, "theme");
+    let before = win.0.state.model.colors.clone();
+    win.send(Key::Down);
+    assert_ne!(win.0.state.model.colors, before, "arrow keys preview live");
+    assert_eq!(
+        win.0.state.settings.theme, "fuji-dusk",
+        "nothing is saved while previewing"
+    );
+    win.send(Key::Escape);
+    assert!(win.0.state.panel.is_empty());
+    assert_eq!(
+        win.0.state.model.colors, before,
+        "escape restores the saved theme"
+    );
+    win.0.update(|s, tx| s.dispatch("theme", tx).unwrap());
+    win.step();
+    win.type_keys("gruvbox p");
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.settings.theme, "gruvbox-light");
+    assert!(win.0.state.model.light);
+}
+#[test]
+fn headless_finder_matches_titles_only() {
+    let mut win = Window::new();
+    win.send(Key::Command('k'));
+    // "lanterns" only appears inside the body of "Kyoto after dark".
+    win.type_keys("lanterns");
+    assert!(win.0.state.model.notes.is_empty());
+    win.0.update(|s, _| {
+        s.search = TextEdit::new("");
+        s.model.query.clear();
+        s.refresh()
+    });
+    win.type_keys("ferry");
+    assert_eq!(win.0.state.model.notes.len(), 1);
+    assert_eq!(win.0.state.model.notes[0].title, "The first ferry");
+}
+#[test]
+fn headless_library_keys_and_new_note_location() {
+    let mut win = Window::new();
+    assert_eq!(win.0.state.selected, Some(0));
+    win.type_keys("jj");
+    assert_eq!(win.0.state.selected, Some(2));
+    win.type_keys("G");
+    assert_eq!(win.0.state.selected, Some(11));
+    win.type_keys("g");
+    assert_eq!(win.0.state.selected, Some(0));
+    win.send(Key::Tab);
+    assert_eq!(win.0.state.model.folder, "Journal");
+    assert!(
+        win.0
+            .state
+            .model
+            .notes
+            .iter()
+            .all(|n| n.folder == "Journal")
+    );
+    win.type_keys("?");
+    assert_eq!(win.0.state.panel, "keys");
+    win.send(Key::Escape);
+    win.type_keys("n");
+    assert_eq!(win.0.state.model.page, "editor");
+    let toast = &win.0.state.toast.as_ref().unwrap().0;
+    assert_eq!(toast, "New note in Journal");
+    assert!(win.0.find("toolbar").is_some());
+}
+#[test]
+fn headless_settings_keyboard_and_glass() {
+    let mut win = Window::new();
+    win.send(Key::Command(','));
+    assert_eq!(win.0.state.panel, "more");
+    assert!(win.0.state.settings.glass);
+    // Theme, theme grid, then Glass.
+    win.type_keys("jj");
+    win.send(Key::Enter);
+    assert!(!win.0.state.settings.glass);
+    win.click("glass");
+    assert!(win.0.state.settings.glass);
+    win.type_keys("k");
+    let before = win.0.state.settings.theme.clone();
+    win.send(Key::Right);
+    assert_ne!(win.0.state.settings.theme, before);
+    assert_eq!(
+        win.0.state.panel, "more",
+        "picking from the grid keeps settings open"
+    );
+    win.send(Key::Escape);
+    assert!(win.0.state.panel.is_empty());
+}
+#[test]
+fn headless_vim_modes_drive_the_status_line() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo_editor();
+        s.edit = TextEdit::new("alpha beta");
+        s.edit.set_caret(0);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    assert_eq!(win.0.state.vim.mode(), vim::Mode::Normal);
+    win.type_keys("v");
+    assert_eq!(win.0.state.vim.mode(), vim::Mode::Visual);
+    win.type_keys("\x1bV");
+    assert_eq!(win.0.state.vim.mode(), vim::Mode::VisualLine);
+    win.type_keys("\x1bi");
+    assert_eq!(win.0.state.vim.mode(), vim::Mode::Insert);
+    win.type_keys("\x1b2d");
+    assert_eq!(win.0.state.vim.pending(), "2d");
+    assert!(win.0.find("mode").is_some());
+}
+#[test]
+fn markdown_titles_read_as_plain_text() {
+    assert_eq!(
+        vault::plain("- New folder: `npm init -y`"),
+        "New folder: npm init -y"
+    );
+    assert_eq!(vault::plain("## **Bold** idea"), "Bold idea");
+    assert_eq!(vault::plain("- [ ] buy milk"), "buy milk");
+    assert_eq!(
+        vault::plain("1) Learning fundamentals"),
+        "1) Learning fundamentals"
     );
 }

@@ -152,11 +152,17 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         if let Some(done) = check(line) {
             out.spans
                 .push(Span::new(a, a + 5).color(p.accent).weight(600.));
+            if !show {
+                out.hidden.push(a..a + 2)
+            }
             if done {
                 out.spans.push(Span::new(a + 5, b).color(p.soft))
             }
         } else if line.starts_with("> ") {
-            out.spans.push(Span::new(a, b).italic().color(p.soft))
+            out.spans.push(Span::new(a, b).italic().color(p.soft));
+            if !show {
+                out.hidden.push(a..a + 2)
+            }
         }
         for tok in INLINE.find_iter(line) {
             let i = a + tok.start();
@@ -201,13 +207,120 @@ fn toggle(s: &mut State, offset: usize, tx: &mut Tx) -> bool {
     }
     false
 }
+fn mode_color(mode: vim::Mode, p: Palette) -> Color {
+    match mode {
+        vim::Mode::Normal => p.accent,
+        vim::Mode::Insert => p.match_color,
+        vim::Mode::Visual | vim::Mode::VisualLine => p.violet(),
+        vim::Mode::Command => p.ink,
+    }
+}
+/// The grapheme under the cursor, which Normal mode draws as a block.
+fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let g = text.get(at..)?.graphemes(true).next()?;
+    (!g.starts_with(['\n', '\r'])).then(|| at..at + g.len())
+}
+fn statusline(s: &State, p: Palette) -> El {
+    let src = &s.edit.text;
+    let mut bar = row()
+        .key("status")
+        .w_full()
+        .h(34.)
+        .px(14.)
+        .gap(10.)
+        .items_center();
+    bar = if p.glass {
+        bar.backdrop_blur(BackdropBlur::new(22.).saturate(1.6))
+            .fill(p.bg.alpha(0.62))
+    } else {
+        bar.fill(p.bg)
+    }
+    .border_sides([1., 0., 0., 0.], p.line);
+    let pill = |name: &str, c: Color| {
+        row()
+            .h(20.)
+            .px(8.)
+            .radius(3.)
+            .items_center()
+            .fill(c)
+            .motion(tok::motion::SNAPPY)
+            .child(
+                text(name.to_owned())
+                    .font(tok::TextStyle {
+                        tracking: 0.6,
+                        ..mono(10.5, 700.)
+                    })
+                    .color(p.bg),
+            )
+    };
+    if s.reading {
+        bar = bar.child(button(pill("READ", p.ink), "reading", "Back to editing  ⇧⌘R", p).px(0.))
+    } else if s.settings.vim {
+        let mode = s.vim.mode();
+        bar = bar.child(pill(mode.name(), mode_color(mode, p)).key("mode"));
+        let pending = s.vim.pending();
+        if !pending.is_empty() {
+            bar = bar.child(code(pending, 12., p.ink))
+        }
+    }
+    bar = bar.child(space());
+    if s.settings.counts {
+        let n = src
+            .split_whitespace()
+            .filter(|x| x.chars().any(char::is_alphanumeric))
+            .count();
+        bar = bar.child(code(
+            format!("{n} word{}", if n == 1 { "" } else { "s" }),
+            11.5,
+            p.soft,
+        ))
+    }
+    let at = s.edit.focus.min(src.len());
+    let before = &src[..src.floor_char_boundary(at)];
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    bar.child(code(format!("Ln {line}, Col {column}"), 11.5, p.soft))
+        .child(code("md", 11.5, p.soft.alpha(0.7)))
+}
 pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
     let size = s.settings.size;
     let width = s.settings.width.min(w - 96.);
     let style = font(size, 400.).lh(size * 1.62);
     let src = &s.edit.text;
-    let active = (!s.reading && (!s.settings.vim || s.vim.insert)).then_some(s.edit.focus);
-    let md = styles(src, size, p, active);
+    let mode = s.settings.vim.then(|| s.vim.mode());
+    let insert = mode.is_none_or(|m| m == vim::Mode::Insert);
+    let active = (!s.reading && insert).then_some(s.edit.focus);
+    let mut md = styles(src, size, p, active);
+    let tone = mode.map_or(p.accent, |m| mode_color(m, p));
+    // Normal mode: a solid block over the character under the cursor, like Neovim.
+    let normal = matches!(mode, Some(vim::Mode::Normal | vim::Mode::Command));
+    let on_char = normal.then(|| block(src, s.edit.focus)).flatten();
+    if let Some(r) = on_char.clone() {
+        md.spans.push(
+            Span::new(r.start, r.end)
+                .bg(tone.alpha(0.9), 2.)
+                .color(p.bg),
+        )
+    }
+    let caret = if !insert {
+        // Hidden behind the block, or a wide bar on an empty line.
+        rune::CaretStyle::new()
+            .width(if on_char.is_some() { 0.5 } else { size * 0.55 })
+            .radius(2.)
+    } else {
+        rune::CaretStyle::new()
+            .width(2.)
+            .radius(1.)
+            .pulse(std::time::Duration::from_millis(1100))
+    };
+    let caret_color = if on_char.is_some() {
+        tone.alpha(0.)
+    } else if insert {
+        tone
+    } else {
+        tone.alpha(0.85)
+    };
     let mut body = if s.reading {
         rich(src.clone(), md.spans).font(style).selectable(true)
     } else {
@@ -215,7 +328,9 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
             .key("editor")
             .label("Note")
             .autofocus()
-            .caret(p.accent, p.accent.alpha(0.25))
+            .caret(caret_color, tone.alpha(0.26))
+            .caret_style(caret)
+            .caret_blink(insert)
             .return_inserts_newline(true)
             .on_edit(|s: &mut State| &mut s.edit)
             .on_input_change(|s: &mut State, tx| s.changed(tx))
@@ -242,7 +357,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
         .color(p.body)
         .wrap()
         .w(width)
-        .min_h(h - 190.);
+        .min_h(h - 220.);
     for cap in IMAGES.captures_iter(src) {
         let range = cap.get(0).unwrap().range();
         if active.is_some_and(|i| range.contains(&i)) {
@@ -258,44 +373,19 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
             )
         }
     }
-    let mut footer = row().w_full().h(39.).px(23.).items_center().gap(10.);
-    if s.reading {
-        footer = footer.child(button(
-            label("Reading", 13., 530., p.accent),
-            "reading",
-            "Return to editing",
-            p,
-        ))
-    } else if s.settings.vim {
-        footer = footer.child(label(s.vim.status(), 13., 550., p.accent))
-    }
-    footer = footer.child(space());
-    if s.settings.counts {
-        let n = src
-            .split_whitespace()
-            .filter(|x| x.chars().any(char::is_alphanumeric))
-            .count();
-        footer = footer.child(label(
-            format!("{n} word{}", if n == 1 { "" } else { "s" }),
-            12.5,
-            450.,
-            p.soft,
-        ))
-    }
     col()
         .w_full()
         .h_full()
         .fill(p.bg)
-        .child(toolbar(s, p))
         .child(
             col()
                 .key("page")
-                .grow(1.)
-                .min_h(0.)
                 .w_full()
+                .h_full()
                 .items_center()
                 .scroll(ScrollSpec::default())
-                .child(col().w(width).pt(45.).pb(75.).child(body)),
+                .child(col().w(width).pt(104.).pb(120.).child(body)),
         )
-        .child(footer)
+        .child(toolbar(s, p))
+        .child(statusline(s, p).absolute(0., h - 34.))
 }

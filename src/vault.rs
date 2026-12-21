@@ -25,6 +25,7 @@ pub struct Settings {
     pub counts: bool,
     pub sync: bool,
     pub nvim: PathBuf,
+    pub glass: bool,
 }
 fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
@@ -42,6 +43,7 @@ impl Default for Settings {
             counts: true,
             sync: true,
             nvim: home().join(".config/nvim"),
+            glass: true,
         }
     }
 }
@@ -247,6 +249,23 @@ pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
     n.refresh(content.into(), path.metadata()?.modified()?);
     Ok(n)
 }
+/// One Markdown line as plain text for titles and excerpts.
+pub fn plain(line: &str) -> String {
+    let mut t = line.trim().trim_start_matches('#').trim_start();
+    for marker in [
+        "- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "- ", "* ", "+ ", "> ",
+    ] {
+        if let Some(rest) = t.strip_prefix(marker) {
+            t = rest.trim_start();
+            break;
+        }
+    }
+    t.replace("**", "")
+        .replace("__", "")
+        .replace('`', "")
+        .trim()
+        .to_owned()
+}
 impl Note {
     pub fn refresh(&mut self, content: Arc<str>, modified: SystemTime) {
         let time: DateTime<Local> = modified.into();
@@ -271,7 +290,8 @@ impl Note {
             lines.next();
             lines.by_ref().find(|s| *s == "---");
         }
-        let title = lines.next().unwrap_or("").trim_start_matches('#').trim();
+        let title = plain(lines.next().unwrap_or(""));
+        let title = title.as_str();
         self.title = if title.is_empty() {
             Path::new(&self.id)
                 .file_stem()
@@ -281,11 +301,7 @@ impl Note {
         } else {
             title.chars().take(160).collect()
         };
-        self.excerpt = lines
-            .next()
-            .unwrap_or("")
-            .trim_start_matches('#')
-            .trim()
+        self.excerpt = plain(lines.next().unwrap_or(""))
             .chars()
             .take(180)
             .collect();

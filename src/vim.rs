@@ -3,6 +3,25 @@ use super::*;
 use regex::RegexBuilder;
 use unicode_segmentation::UnicodeSegmentation;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Normal,
+    Insert,
+    Visual,
+    VisualLine,
+    Command,
+}
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Normal => "NORMAL",
+            Mode::Insert => "INSERT",
+            Mode::Visual => "VISUAL",
+            Mode::VisualLine => "V-LINE",
+            Mode::Command => "COMMAND",
+        }
+    }
+}
 #[derive(Default)]
 pub struct Vim {
     pub insert: bool,
@@ -183,6 +202,31 @@ impl Vim {
         self.count = 0;
         self.last_j = None
     }
+    /// The mode shown in the status line and used to shape the cursor.
+    pub fn mode(&self) -> Mode {
+        if !self.command.is_empty() {
+            return Mode::Command;
+        }
+        match self.visual {
+            Some((_, _, true)) => Mode::VisualLine,
+            Some(_) => Mode::Visual,
+            None if self.insert => Mode::Insert,
+            None => Mode::Normal,
+        }
+    }
+    /// Keys typed so far: a count, an operator, or a `:`/`/` command line.
+    pub fn pending(&self) -> String {
+        if !self.command.is_empty() {
+            return self.command.clone();
+        }
+        let count = if self.count == 0 {
+            String::new()
+        } else {
+            self.count.to_string()
+        };
+        format!("{count}{}", self.pending)
+    }
+    #[allow(dead_code)]
     pub fn status(&self) -> String {
         if !self.command.is_empty() {
             return self.command.clone();
