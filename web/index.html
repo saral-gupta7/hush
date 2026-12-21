@@ -3,110 +3,116 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Hush: quiet Markdown notes for Mac</title>
-    <meta name="description" content="A keyboard-first Markdown notebook for Mac. Find notes by title, write with Vim modes, and keep every file in your own folder." />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)" />
-    <meta property="og:title" content="Hush: quiet Markdown notes for Mac" />
-    <meta property="og:description" content="Find by title. Write with Vim. Keep your files." />
-    <meta property="og:image" content="https://hush.srlgpta.xyz/shots/library.webp" />
+    <title>Hush: a quiet Markdown notebook for Mac</title>
+    <meta name="description" content="A keyboard-first Markdown notebook for Mac with sixteen painted themes. Your notes stay as plain files in your own folder." />
+    <meta name="theme-color" content="#10121b" />
+    <meta property="og:title" content="Hush: a quiet Markdown notebook for Mac" />
+    <meta property="og:description" content="Sixteen painted themes, Vim keys, and plain files in your own folder." />
+    <meta property="og:image" content="https://hush.srlgpta.xyz/shots/home-fuji-dusk.webp" />
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;600&display=swap" />
     <link rel="stylesheet" href="styles.css" />
     <script defer src="app.js"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <div class="frame">
-      <header>
-        <a class="brand" href="/"><img src="hush.svg" width="20" height="20" alt="" />Hush</a>
-        <nav aria-label="Main">
-          <a href="#themes">Themes</a>
-          <a href="#keys">Keys</a>
-          <a href="Hush.dmg" download>Download</a>
-        </nav>
-      </header>
+    <header>
+      <a class="brand" href="/"><img src="hush.svg" width="22" height="22" alt="" />Hush</a>
+      <nav aria-label="Main">
+        <a href="#themes">Themes</a>
+        <a href="#fonts">Fonts</a>
+        <a href="#keys">Keys</a>
+      </nav>
+      <a class="btn small" href="Hush.dmg" download>Download</a>
+    </header>
 
-      <main id="main">
-        <section class="hero">
-          <h1>Write in the quiet.</h1>
-          <p>Hush is a Markdown notebook for Mac that you drive from the keyboard. Your notes stay as plain files in a folder you choose.</p>
-          <div class="cta">
-            <a class="btn" href="Hush.dmg" download>Download for Mac</a>
-            <span class="meta">v1.3.0, free, macOS 15 or later</span>
-          </div>
-        </section>
-        <figure class="fig">
-          <img src="shots/library.webp" width="2240" height="1440" alt="All notes in Hush, with a Mount Fuji banner above a list of notes" fetchpriority="high" />
-          <figcaption>All notes, in Fuji Dusk</figcaption>
-        </figure>
+    <main id="main">
+      <section class="hero">
+        <h1>A quiet room<br />for your notes.</h1>
+        <p class="lead">Hush is a Markdown notebook for Mac. It opens on a painted landscape, runs from the keyboard, and keeps every note as a plain file in a folder you choose.</p>
+        <div class="cta">
+          <a class="btn" href="Hush.dmg" download>Download for Mac</a>
+          <a class="btn ghost" href="#themes">Choose a scene</a>
+        </div>
+        <p class="note">Free. For macOS 15 or later.</p>
+      </section>
 
-        <section id="find">
-          <h2><span aria-hidden="true">一</span>Find</h2>
-          <p>Press <kbd>⌘K</kbd> and type part of a title. The page blurs, matches rank as you type, and the highlighted note opens beside them. Only titles are searched, so the list stays short.</p>
-        </section>
-        <figure class="fig">
-          <img src="shots/finder.webp" width="2240" height="1440" alt="The note finder with a results list and a line-numbered preview" loading="lazy" />
-          <figcaption>The finder, with a live preview</figcaption>
-        </figure>
+      <div class="stage">
+        <img class="art" data-art src="art/fuji-dusk.webp" width="1800" height="592" alt="" />
+        <div class="window">
+          <img data-shot="home" src="shots/home-fuji-dusk.webp" width="2240" height="1480" fetchpriority="high" alt="The Hush home page: today's date over a painted landscape, a search line, three pinned notes and a list of recent notes" />
+        </div>
+      </div>
+      <ul class="facts">
+        <li>Plain .md files</li>
+        <li>No account</li>
+        <li>Works offline</li>
+        <li>Vim keys, if you like them</li>
+        <li>Apple silicon and Intel</li>
+      </ul>
 
-        <section id="write">
-          <h2><span aria-hidden="true">二</span>Write</h2>
-          <p>Markdown renders as you type. Syntax hides when the cursor leaves a line and comes back when it returns.</p>
-          <dl class="rows">
-          <div><dt>Vim</dt><dd>A block cursor in Normal, a bar in Insert, and the mode in the status line.</dd></div>
-          <div><dt>Markdown</dt><dd>Callouts, tasks, code blocks, links, tags and highlights.</dd></div>
-          <div><dt>Files</dt><dd>Each new note is named after its heading and saved as you type.</dd></div>
-          <div><dt>Banners</dt><dd>Give a single note its own artwork.</dd></div>
+      <section>
+        <h2>Three letters, and you’re there.</h2>
+        <p class="lead">Press <kbd>⌘</kbd> <kbd>K</kbd> and type part of a title. The page blurs, the list narrows, and the note you’re on opens beside it.</p>
+        <div class="window wide"><img data-shot="find" src="shots/find-fuji-dusk.webp" width="2240" height="1480" loading="lazy" alt="The note finder, with a list of titles on the left and a preview on the right" /></div>
+        <div class="cols">
+          <div><h3>Titles only</h3><p>Search looks at names, not every word you ever wrote, so the list stays short.</p></div>
+          <div><h3>No match, new note</h3><p>Nothing by that name? Return creates it.</p></div>
+          <div><h3>Commands too</h3><p>Start with <kbd>&gt;</kbd> to run anything in the app.</p></div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Markdown that looks like the page.</h2>
+        <p class="lead">Dashes become bullets and brackets become checkboxes while you type. Touch a word with the cursor and its Markdown comes back.</p>
+        <div class="window wide"><img data-shot="write" src="shots/write-fuji-dusk.webp" width="2240" height="1480" loading="lazy" alt="A note with nested bullets, checkboxes, a rule and a warning callout" /></div>
+        <div class="cols">
+          <div><h3>Named for you</h3><p>A new note takes its file name from its first line and saves itself.</p></div>
+          <div><h3>Lists keep going</h3><p>Return starts the next bullet, number or task. Return again ends the list.</p></div>
+          <div><h3>Vim, visibly</h3><p>A block cursor in Normal, a bar in Insert, and the mode in the corner.</p></div>
+        </div>
+      </section>
+
+      <section id="themes">
+        <h2>Sixteen scenes.</h2>
+        <p class="lead">Every theme is painted with its own landscape. Pick one and this page changes with it.</p>
+        <div class="scenes" role="radiogroup" aria-label="Theme"></div>
+      </section>
+
+      <section id="fonts">
+        <h2>Set in the font you like.</h2>
+        <p class="lead">Hush starts in Paper Mono. Switch to another bundled font, or to any font on your Mac. Click the line below to try your own words.</p>
+        <div class="faces" role="group" aria-label="Font"></div>
+        <p class="specimen" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="Type to try the font">The river turned into a long ribbon of broken orange light.</p>
+      </section>
+
+      <section id="keys">
+        <h2>Hands stay on the keys.</h2>
+        <dl class="keys">
+          <div><dt>Find a note</dt><dd><kbd>⌘</kbd> <kbd>K</kbd></dd></div>
+          <div><dt>New note</dt><dd><kbd>⌘</kbd> <kbd>N</kbd></dd></div>
+          <div><dt>Home</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>H</kbd></dd></div>
+          <div><dt>Commands</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd></dd></div>
+          <div><dt>Themes</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd></dd></div>
+          <div><dt>Fonts</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>F</kbd></dd></div>
+          <div><dt>Text size</dt><dd><kbd>⌃</kbd> <kbd>=</kbd> <kbd>−</kbd></dd></div>
+          <div><dt>Everything else</dt><dd><kbd>⌘</kbd> <kbd>/</kbd></dd></div>
         </dl>
-        </section>
-        <figure class="fig">
-          <img src="shots/editor.webp" width="2240" height="1440" alt="A note with a callout, tasks and a code block, in Vim Normal mode" loading="lazy" />
-          <figcaption>A note in Normal mode</figcaption>
-        </figure>
+      </section>
 
-        <section id="themes">
-          <h2><span aria-hidden="true">三</span>Themes</h2>
-          <p>Sixteen themes, most of them dark and drawn from Japanese ink, dye and paper. In the app, arrow keys preview each one and Return keeps it.</p>
-          <div class="swatches" role="tablist" aria-label="Theme preview"></div>
-        </section>
-        <figure class="fig" id="theme-panel" role="tabpanel">
-          <img id="theme-shot" src="shots/theme-fuji-dusk.webp" width="2240" height="1440" alt="A note in the Fuji Dusk theme" loading="lazy" />
-          <figcaption id="theme-name">Fuji Dusk</figcaption>
-        </figure>
-
-        <section id="keys">
-          <h2><span aria-hidden="true">四</span>Keys</h2>
-          <dl class="rows keys">
-          <div><dt><kbd>⌘K</kbd></dt><dd>Find a note</dd></div>
-          <div><dt><kbd>⇧⌘P</kbd></dt><dd>Run a command</dd></div>
-          <div><dt><kbd>⌘N</kbd></dt><dd>New note</dd></div>
-          <div><dt><kbd>⇧⌘H</kbd></dt><dd>Home</dd></div>
-          <div><dt><kbd>⇧⌘O</kbd></dt><dd>Open a folder</dd></div>
-          <div><dt><kbd>⇧⌘T</kbd></dt><dd>Change theme</dd></div>
-          <div><dt><kbd>⌃=</kbd> <kbd>⌃−</kbd></dt><dd>Text size</dd></div>
-          <div><dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Move through notes</dd></div>
-          <div><dt><kbd>d</kbd></dt><dd>Move to Trash</dd></div>
-          <div><dt><kbd>⌘/</kbd></dt><dd>Every other shortcut</dd></div>
-        </dl>
-        </section>
-
-        <section id="download">
-          <h2><span aria-hidden="true">五</span>Download</h2>
-          <p>One disk image for Apple Silicon and Intel. Open it and drag Hush to Applications.</p>
-          <div class="cta"><a class="btn" href="Hush.dmg" download>Download Hush.dmg</a></div>
-          <details>
-            <summary>If macOS blocks the first launch</summary>
-            <p>Hush is not notarized by Apple yet. Try to open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway. Or run this in Terminal:</p>
-            <pre><code>xattr -dr com.apple.quarantine /Applications/Hush.app</code></pre>
-          </details>
-        </section>
-      </main>
-      <footer><span>Hush</span><span>Built with Rune</span></footer>
-    </div>
+      <section class="end" id="download">
+        <img class="art" data-art src="art/fuji-dusk.webp" width="1800" height="592" loading="lazy" alt="" />
+        <h2>Open a blank page.</h2>
+        <div class="cta"><a class="btn" href="Hush.dmg" download>Download for Mac</a></div>
+        <details>
+          <summary>If macOS blocks the first launch</summary>
+          <p>Apple hasn’t notarized Hush yet. Try to open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
+        </details>
+      </section>
+    </main>
+    <footer><span>Hush 1.4</span><span>Built with Rune</span></footer>
   </body>
 </html>

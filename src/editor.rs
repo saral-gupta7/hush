@@ -103,12 +103,18 @@ impl State {
         }
     }
 }
+/// A range and the font family that draws it.
+type Face = (Range<usize>, &'static str);
 #[derive(Default)]
 struct Styles {
     spans: Vec<Span>,
     hidden: Vec<Range<usize>>,
     fills: Vec<rune::LineFill>,
     strikes: Vec<(usize, usize, Option<Color>)>,
+    /// Ranges set in another family: the marker fonts that draw bullets, boxes and rules.
+    faces: Vec<Face>,
+    /// The drawn checkbox that stands in for the cursor when it rests on a hidden list marker.
+    stand_in: Option<Range<usize>>,
 }
 /// Obsidian callout colours, softened toward the theme.
 fn callout_color(kind: &str, p: Palette) -> Color {
@@ -137,8 +143,9 @@ pub fn styles_for_test(
     size: f32,
     p: Palette,
     active: Option<usize>,
-) -> Vec<Range<usize>> {
-    styles(src, size, p, active).hidden
+) -> (Vec<Range<usize>>, Vec<Face>) {
+    let s = styles(src, size, p, active);
+    (s.hidden, s.faces)
 }
 fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
@@ -147,7 +154,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
     let mut out = Styles::default();
     let code_bg = p.ink.alpha(if p.light { 0.045 } else { 0.055 });
     let mut start = 0;
-    let mut fence: Option<(usize, &str)> = None;
+    let mut fence: Option<(usize, usize, &str)> = None;
     let mut callout: Option<Color> = None;
     // YAML front matter reads as a quiet block of metadata.
     if let Some(rest) = source.strip_prefix("---\n")
@@ -171,14 +178,26 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         let trimmed = line.trim_start();
         let indent = line.len() - trimmed.len();
         // Fenced code: a tinted block, mono text, light token colours.
-        if let Some((open, tick)) = fence {
+        if let Some((open, opened, tick)) = fence {
             if trimmed.starts_with(tick) {
-                out.spans.push(
-                    Span::new(a, b)
-                        .mono()
-                        .size(size * 0.8)
-                        .color(p.soft.alpha(0.8)),
-                );
+                // The fences show only while the cursor is somewhere in the block.
+                if !active.is_some_and(|i| (open..=b).contains(&i)) {
+                    let ticks = source[open..opened].len()
+                        - source[open..opened]
+                            .trim_start_matches([' ', '`', '~'])
+                            .len();
+                    out.hidden.push(open..open + ticks);
+                    // Kept but clear, so the block still has its last line.
+                    out.spans
+                        .push(Span::new(a, b).size(size * 0.8).color(p.soft.alpha(0.)));
+                } else {
+                    out.spans.push(
+                        Span::new(a, b)
+                            .mono()
+                            .size(size * 0.8)
+                            .color(p.soft.alpha(0.8)),
+                    );
+                }
                 out.fills.push(
                     rune::LineFill::new(open, b)
                         .bg(code_bg)
@@ -208,7 +227,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         }
         for tick in ["```", "~~~"] {
             if trimmed.starts_with(tick) && !trimmed[3..].contains(tick) {
-                fence = Some((a, tick));
+                fence = Some((a, b, tick));
             }
         }
         if fence.is_some_and(|f| f.0 == a) {
@@ -246,6 +265,9 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 let label = body + 2..body + close;
                 let mut after = body + close + 1;
                 if source[after..b].starts_with(['-', '+']) {
+                    after += 1
+                }
+                if source[after..b].starts_with(' ') {
                     after += 1
                 }
                 if show {
@@ -332,9 +354,21 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 .all(|c| c == text.as_bytes()[0] as char || c == ' ')
             && matches!(text.as_bytes()[0], b'-' | b'*' | b'_')
         {
-            // A horizontal rule.
-            out.spans.push(Span::new(body, b).color(p.line));
-            out.strikes.push((body, b, Some(p.ink.alpha(0.16))));
+            // A horizontal rule: the first three marks draw one thin line.
+            if show {
+                out.spans.push(Span::new(body, b).color(p.soft));
+            } else {
+                out.spans.push(Span::new(body, b).color(p.ink.alpha(0.22)));
+                let mut kept = 0;
+                for (i, c) in text.char_indices() {
+                    if c != ' ' && kept < 3 {
+                        kept += 1;
+                        out.faces.push((body + i..body + i + 1, "Hush Rule"))
+                    } else {
+                        out.hidden.push(body + i..body + i + 1)
+                    }
+                }
+            }
             continue;
         } else if text.starts_with('|') {
             // Tables: mono with quiet pipes.
@@ -352,56 +386,78 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         } else if let Some(m) = LIST.captures(text) {
             let mark = m.name("mark").unwrap();
             let bullet = !mark.as_str().as_bytes()[0].is_ascii_digit();
+            let at = body + mark.start()..body + mark.end();
             if let Some(bx) = m.name("box") {
                 let state = m.name("state").map_or(" ", |s| s.as_str());
                 let (i, j) = (body + bx.start(), body + bx.end());
-                if bullet && !show {
-                    out.hidden.push(body + mark.start()..i)
-                } else {
-                    out.spans
-                        .push(Span::new(body + mark.start(), i).color(p.soft))
-                }
                 let done = matches!(state, "x" | "X");
                 let cancel = state == "-";
                 let tone = match state {
-                    " " => p.accent,
-                    "x" | "X" => p.soft,
+                    " " => p.soft,
+                    "x" | "X" | "/" => p.accent,
+                    "-" => p.soft,
                     _ => p.violet(),
                 };
-                out.spans
-                    .push(Span::new(i, j).mono().weight(700.).color(tone));
+                // The raw `- [ ]` shows only with the cursor inside it.
+                let raw = active.is_some_and(|c| c > at.start && c < j);
+                if !raw && bullet {
+                    out.hidden.push(at.start..i)
+                } else {
+                    out.spans.push(Span::new(at.start, i).color(p.soft))
+                }
+                if !raw && matches!(state, " " | "x" | "X" | "-" | "/") {
+                    // One character stays and is drawn as the box.
+                    let keep = if state == " " { j - 1..j } else { i + 1..i + 2 };
+                    out.hidden.push(i..keep.start);
+                    if keep.end < j {
+                        out.hidden.push(keep.end..j)
+                    }
+                    out.spans.push(Span::new(keep.start, keep.end).color(tone));
+                    if active == Some(at.start) && bullet {
+                        out.stand_in = Some(keep.clone())
+                    }
+                    out.faces.push((keep, "Hush Task"));
+                } else {
+                    out.spans
+                        .push(Span::new(i, j).mono().weight(700.).color(tone));
+                }
                 let rest = body + m.get(0).unwrap().end();
                 if (done || cancel) && rest < b {
                     out.spans.push(Span::new(rest, b).color(p.soft));
                     out.strikes.push((rest, b, Some(p.soft.alpha(0.7))));
                 }
+            } else if bullet {
+                // A bullet is always a bullet: disc, ring, then square as lists nest.
+                let tabs = line[..indent].matches('\t').count();
+                let depth = tabs + (indent - tabs) / 2;
+                let face = ["Hush Disc", "Hush Ring", "Hush Square"][depth % 3];
+                out.spans.push(Span::new(at.start, at.end).color(p.accent));
+                out.faces.push((at, face));
             } else {
-                out.spans.push(
-                    Span::new(body + mark.start(), body + mark.end())
-                        .weight(700.)
-                        .color(if bullet { p.accent } else { p.soft }),
-                )
+                out.spans
+                    .push(Span::new(at.start, at.end).weight(600.).color(p.accent))
             }
         }
-        inline(&mut out, source, body, b, show, p);
+        inline(&mut out, source, body, b, active, p);
     }
     out
 }
-/// Inline marks inside one line. Syntax hides unless the cursor is on the line.
-fn inline(out: &mut Styles, source: &str, a: usize, b: usize, show: bool, p: Palette) {
+/// Inline marks inside one line. Each keeps its syntax hidden until the cursor touches it.
+fn inline(out: &mut Styles, source: &str, a: usize, b: usize, active: Option<usize>, p: Palette) {
     let line = &source[a..b];
-    let hide = |out: &mut Styles, r: Range<usize>| {
-        if show {
-            out.spans
-                .push(Span::new(r.start, r.end).color(p.soft.alpha(0.55)))
-        } else {
-            out.hidden.push(r)
-        }
-    };
     for cap in INLINE.captures_iter(line) {
         let m = cap.get(0).unwrap();
         let (i, j) = (a + m.start(), a + m.end());
         let t = m.as_str();
+        let show = active.is_some_and(|c| (i..=j).contains(&c));
+        let hide = |out: &mut Styles, r: Range<usize>| {
+            if show {
+                out.spans
+                    .push(Span::new(r.start, r.end).color(p.soft.alpha(0.55)))
+            } else {
+                out.hidden.push(r)
+            }
+        };
         if cap.name("code").is_some() {
             let n = t.bytes().take_while(|c| *c == b'`').count();
             let k = t.bytes().rev().take_while(|c| *c == b'`').count().min(n);
@@ -506,6 +562,47 @@ fn toggle(s: &mut State, offset: usize, tx: &mut Tx) -> bool {
     }
     false
 }
+/// Return inside a list starts the next item; on an empty item it ends the list.
+fn next_item(s: &mut State, tx: &mut Tx) -> bool {
+    let (from, to) = (s.edit.anchor, s.edit.focus);
+    if from != to {
+        return false;
+    }
+    let text = &s.edit.text;
+    let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    let line = text[start..].lines().next().unwrap_or("");
+    let Some(m) = LIST.captures(line) else {
+        return false;
+    };
+    let lead = m.get(0).unwrap().end();
+    // Lines inside a code block are left alone.
+    if from < start + lead
+        || text[..start]
+            .lines()
+            .filter(|l| l.trim_start().starts_with("```"))
+            .count()
+            % 2
+            == 1
+    {
+        return false;
+    }
+    if line[lead..].trim().is_empty() {
+        let end = start + line.len();
+        s.edit.set_selection(start, end);
+        s.edit.insert("");
+    } else {
+        let mark = &m["mark"];
+        let mark = match mark[..mark.len() - 1].parse::<u64>() {
+            Ok(n) => format!("{}{}", n + 1, &mark[mark.len() - 1..]),
+            Err(_) => mark.to_owned(),
+        };
+        let task = if m.name("box").is_some() { "[ ] " } else { "" };
+        let next = format!("\n{}{mark} {task}", &m["ind"]);
+        s.edit.insert(&next);
+    }
+    s.changed(tx);
+    true
+}
 fn mode_color(mode: vim::Mode, p: Palette) -> Color {
     match mode {
         vim::Mode::Normal => p.accent,
@@ -608,13 +705,15 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
     let src = &s.edit.text;
     let mode = s.settings.vim.then(|| s.vim.mode());
     let insert = mode.is_none_or(|m| m == vim::Mode::Insert);
-    // The cursor's line always shows its Markdown, in every mode.
+    // Block syntax shows on the cursor's line, inline syntax only where the cursor is.
     let active = (!s.reading).then_some(s.edit.focus);
     let mut md = styles(src, size, p, active);
     let tone = mode.map_or(p.accent, |m| mode_color(m, p));
     // Normal mode: a solid block over the character under the cursor, like Neovim.
     let normal = matches!(mode, Some(vim::Mode::Normal | vim::Mode::Command));
-    let on_char = normal.then(|| block(src, s.edit.focus)).flatten();
+    let on_char = normal
+        .then(|| md.stand_in.take().or_else(|| block(src, s.edit.focus)))
+        .flatten();
     if let Some(r) = on_char.clone() {
         md.spans.push(
             Span::new(r.start, r.end)
@@ -649,7 +748,11 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
             .on_edit(|s: &mut State| &mut s.edit)
             .on_input_change(|s: &mut State, tx| s.changed(tx))
             .on_input_key(|s: &mut State, e, tx| {
-                workspace::keys(s, e, tx) || s.settings.vim && vim::key(s, e, tx)
+                let typing = !s.settings.vim || s.vim.mode() == vim::Mode::Insert;
+                let plain = !e.mods.shift && !e.mods.cmd && !e.mods.alt && !e.mods.ctrl;
+                workspace::keys(s, e, tx)
+                    || typing && plain && e.key == rune::Key::Enter && next_item(s, tx)
+                    || s.settings.vim && vim::key(s, e, tx)
             })
             .on_input_press(|s: &mut State, hit, tx| hit.offset().is_some_and(|i| toggle(s, i, tx)))
             .on_input_paste(|s: &mut State, c, tx| {
@@ -670,8 +773,10 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
         .conceal(md.hidden)
         .line_fills(md.fills)
         .strikes(md.strikes)
+        .span_families(md.faces)
         .color(p.body)
         .wrap_anywhere()
+        .hanging_indent_leading_whitespace(0)
         .w(width)
         .min_h(h - 200.);
     for cap in IMAGES.captures_iter(src) {

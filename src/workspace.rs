@@ -34,6 +34,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             rune::ColorScheme::Dark
         });
     }
+    // The font picker previews its highlighted row; closing it restores the saved font.
+    let face = (s.panel == "font")
+        .then(|| s.picked())
+        .flatten()
+        .unwrap_or_else(|| s.settings.font.clone());
+    if s.face != face {
+        let (sans, mono) = crate::finder::families(&face);
+        tx.set_font_families(sans, mono);
+        s.face = face;
+        changed = true
+    }
     while let Some((began, data)) = s.monitor.as_ref().and_then(|m| m.rx.try_recv().ok()) {
         if s.last_write.is_some_and(|write| write > began) {
             continue;
@@ -143,8 +154,9 @@ const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
     ("theme", "Change theme"),
+    ("font", "Change font"),
     ("folder", "Folders"),
-    ("banner", "Library banner"),
+    ("banner", "Home banner"),
     ("note-banner", "Note banner"),
     ("larger", "Larger text"),
     ("smaller", "Smaller text"),
@@ -694,9 +706,16 @@ impl State {
                 self.capture = TextEdit::default();
                 self.dispatch("close", tx)?
             }
-            "theme" => self.open_themes(),
+            "theme" | "font" => self.open_picker(cmd),
+            "font-apply" => {
+                if let Some(name) = self.picked() {
+                    self.settings.font = name;
+                    self.persist();
+                    self.dispatch("close", tx)?
+                }
+            }
             "theme-apply" => {
-                if let Some(id) = self.picked_theme() {
+                if let Some(id) = self.picked() {
                     return self.dispatch(&format!("pick:{id}"), tx);
                 }
             }
@@ -934,22 +953,30 @@ fn vertical(e: &KeyEvent, bare_jk: bool) -> Option<isize> {
         _ => None,
     }
 }
-fn theme_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+/// Keys shared by the theme and font pickers.
+fn picker_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    use crate::finder::{font_matches, theme_matches};
+    let font = s.panel == "font";
     if let Some(d) = vertical(e, false) {
-        let len = crate::finder::theme_matches(&s.theme_query.text, &s.settings.theme).len();
+        let q = &s.pick_query.text;
+        let len = if font {
+            font_matches(q, &s.settings.font).len()
+        } else {
+            theme_matches(q, &s.settings.theme).len()
+        };
         if len > 0 {
-            s.theme_pick = (s.theme_pick as isize + d).rem_euclid(len as isize) as usize;
-            s.preview_theme();
+            s.pick = (s.pick as isize + d).rem_euclid(len as isize) as usize;
+            s.preview_pick();
             tx.instant();
-            tx.scroll_into_view(format!("tm-{}", s.theme_pick));
+            tx.scroll_into_view(format!("pk-{}", s.pick));
         }
         return true;
     }
     match e.key {
-        Key::Enter => s.act("theme-apply"),
+        Key::Enter => s.act(if font { "font-apply" } else { "theme-apply" }),
         Key::Escape => s.act("close"),
         _ => {
-            return e.is_command('t') && e.mods.shift && {
+            return e.is_command(if font { 'f' } else { 't' }) && e.mods.shift && {
                 s.act("close");
                 true
             };
@@ -993,7 +1020,8 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(d) = vertical(e, true) {
         s.cursor = (s.cursor as isize + d).rem_euclid(rows.len() as isize) as usize;
         tx.instant();
-        tx.scroll_into_view(rows[s.cursor]);
+        // The home page behind the sheet uses some of the same names.
+        tx.scroll_into_view_in("sheet-more", rows[s.cursor]);
         return true;
     }
     let row = rows.get(s.cursor).copied().unwrap_or("");
@@ -1005,6 +1033,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     if side != 0 {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
+            "font" => s.cycle_font(side),
             "banner" | "note-banner" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
             _ => return false,
@@ -1031,7 +1060,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     match s.panel.as_str() {
         "" => {}
-        "theme" => return theme_keys(s, e, tx),
+        "theme" | "font" => return picker_keys(s, e, tx),
         "more" => return settings_keys(s, e, tx),
         "folder" => return folder_keys(s, e, tx),
         "delete" | "gone" if *key == Key::Enter || text_key(e) == Some("y") => {
@@ -1086,6 +1115,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "save"
     } else if e.is_command('t') && shift {
         "theme"
+    } else if e.is_command('f') && shift {
+        "font"
     } else if e.is_command('a') && shift {
         "all"
     } else if e.is_command('r') && shift && editor {

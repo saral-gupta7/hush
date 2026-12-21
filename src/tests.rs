@@ -9,7 +9,6 @@ impl Window {
         let mut rt = App::new(AppSpec {
             init: || {
                 let mut s = State::demo();
-                s.model.fuji = false;
                 s.model.page = "all".into();
                 s.refresh();
                 s
@@ -76,10 +75,10 @@ fn headless_modal_focus_and_themes() {
     win.click("theme");
     assert!(win.0.find("dialog-theme").is_some());
     // The current theme is listed first and holds the cursor.
-    assert_eq!(win.0.state.theme_pick, 0);
-    assert_eq!(win.0.state.picked_theme().as_deref(), Some("fuji-dusk"));
+    assert_eq!(win.0.state.pick, 0);
+    assert_eq!(win.0.state.picked().as_deref(), Some("fuji-dusk"));
     win.type_keys("tokyo");
-    win.click("tm-0");
+    win.click("pick-0");
     assert!(win.0.state.panel.is_empty());
     assert_eq!(win.0.state.settings.theme, "tokyo-night");
     win.click("more");
@@ -374,7 +373,7 @@ fn unicode_attachments_and_symlinks_cannot_escape_the_vault() {
 }
 
 #[test]
-fn headless_theme_picker_previews_and_reverts() {
+fn headless_picker_previews_and_reverts() {
     let mut win = Window::new();
     win.0.update(|s, tx| {
         s.apply_theme();
@@ -453,16 +452,26 @@ fn headless_settings_keyboard_and_glass() {
     win.send(Key::Command(','));
     assert_eq!(win.0.state.panel, "more");
     assert!(win.0.state.settings.glass);
-    // Theme, theme grid, banner, then Glass.
-    win.type_keys("jjj");
+    // Theme, theme grid, font, banner, then Glass.
+    win.type_keys("jjjj");
     win.send(Key::Enter);
     assert!(!win.0.state.settings.glass);
-    win.click("glass");
+    // Let the sheet finish scrolling to the highlighted row.
+    for i in 1..40 {
+        win.0.frame(i as f64 * 0.05);
+    }
+    win.click("sheet-more/glass");
     assert!(win.0.state.settings.glass);
     win.type_keys("k");
     let banner = win.0.state.settings.banner.clone();
     win.send(Key::Right);
     assert_ne!(win.0.state.settings.banner, banner, "h/l steps the banner");
+    win.type_keys("k");
+    win.send(Key::Right);
+    assert_eq!(
+        win.0.state.settings.font, "Geist Mono",
+        "h/l steps the font"
+    );
     win.type_keys("k");
     let before = win.0.state.settings.theme.clone();
     win.send(Key::Right);
@@ -664,12 +673,11 @@ fn headless_removed_note_goes_home_with_a_notice() {
     assert!(win.0.state.panel.is_empty());
 }
 #[test]
-fn markdown_styles_conceal_syntax_off_the_cursor_line() {
+fn markdown_styles_render_until_the_cursor_touches_them() {
     let p = Model::default().palette(true);
-    let src =
-        "# Title\n> [!warning] Careful\n> body\n- [c] custom\n[link](https://x.y) and `code`\n";
-    let off = editor::styles_for_test(src, 17., p, None);
-    // Heading marker, callout markers, the bullet, link brackets and backticks hide.
+    let src = "# Title\n> [!warning] Careful\n> body\n- [c] custom\n[link](https://x.y) and `code`\n- one\n  - two\n- [ ] open\n- [x] done\n---\n";
+    let (off, faces) = editor::styles_for_test(src, 17., p, None);
+    // Heading marker, callout markers, the task dash, link brackets and backticks hide.
     for hidden in [
         "# ",
         "> ",
@@ -685,8 +693,90 @@ fn markdown_styles_conceal_syntax_off_the_cursor_line() {
             "{hidden:?} should hide"
         );
     }
-    // On the cursor's line the syntax shows again.
-    let at = src.find("[link]").unwrap() + 2;
-    let on = editor::styles_for_test(src, 17., p, Some(at));
-    assert!(!on.iter().any(|r| r.start >= at - 2 && r.end <= at + 20));
+    let face = |at: usize| faces.iter().find(|f| f.0.start == at).map(|f| f.1);
+    let find = |s: &str| src.find(s).unwrap();
+    assert_eq!(face(find("- one")), Some("Hush Disc"));
+    assert_eq!(face(find("- two")), Some("Hush Ring"));
+    assert_eq!(face(find("] open")), Some("Hush Task"));
+    assert_eq!(face(find("x] done")), Some("Hush Task"));
+    assert_eq!(face(find("---")), Some("Hush Rule"));
+    // Only the link under the cursor opens up; the code span beside it stays rendered.
+    let at = find("[link]") + 2;
+    let (on, _) = editor::styles_for_test(src, 17., p, Some(at));
+    assert!(!on.iter().any(|r| r.start >= at - 2 && r.end <= at + 18));
+    assert!(on.iter().any(|r| src[r.clone()] == *"`"));
+    // A bullet never turns back into a dash.
+    let at = find("- one");
+    let (_, on) = editor::styles_for_test(src, 17., p, Some(at));
+    assert!(on.iter().any(|f| f.0.start == at));
+}
+#[test]
+fn headless_return_continues_and_ends_lists() {
+    let mut win = Window::new();
+    let mut go = |text: &str| {
+        win.0.update(|s, tx| {
+            s.demo_editor();
+            s.edit = TextEdit::new(text);
+            s.edit.set_caret(text.len());
+            s.vim.reset(false);
+            tx.focus("editor", false)
+        });
+        win.step();
+        win.send(Key::Enter);
+        win.0.state.edit.text.clone()
+    };
+    assert_eq!(go("- tea"), "- tea\n- ");
+    assert_eq!(go("  - [x] tea"), "  - [x] tea\n  - [ ] ");
+    assert_eq!(go("9. tea"), "9. tea\n10. ");
+    assert_eq!(go("- tea\n- "), "- tea\n");
+    assert_eq!(go("plain"), "plain\n");
+    assert_eq!(go("```\n- x"), "```\n- x\n");
+}
+#[test]
+fn headless_font_picker_previews_applies_and_reverts() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| s.dispatch("font", tx).unwrap());
+    win.step();
+    assert_eq!(win.0.state.picked().as_deref(), Some("Paper Mono"));
+    win.send(Key::Down);
+    assert_eq!(win.0.state.face, "Geist Mono", "arrows preview the font");
+    assert_eq!(win.0.state.settings.font, "Paper Mono");
+    win.send(Key::Escape);
+    assert_eq!(win.0.state.face, "Paper Mono", "escape restores it");
+    win.0.update(|s, tx| s.dispatch("font", tx).unwrap());
+    win.step();
+    win.type_keys("host");
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.settings.font, "Host Grotesk");
+    assert!(win.0.state.panel.is_empty());
+}
+#[test]
+fn every_theme_has_its_own_banner() {
+    for t in finder::THEMES.iter() {
+        assert!(ART.iter().any(|a| a.0 == t.id), "{} has no banner", t.id);
+    }
+    let mut s = State::demo();
+    for (id, _) in ART {
+        s.model.art = (*id).into();
+        assert!(s.banner("auto").is_some(), "{id} should decode");
+    }
+    assert!(s.banner("none").is_none());
+    assert!(s.banner("ink").is_some(), "old settings still resolve");
+}
+
+#[test]
+fn headless_settings_scroll_follows_the_keyboard() {
+    let mut win = Window::new();
+    win.send(Key::Command(','));
+    let mut now = 1.;
+    for _ in 1..panels::setting_rows(&win.0.state).len() {
+        win.type_keys("j");
+        for _ in 0..30 {
+            now += 0.05;
+            win.0.frame(now);
+        }
+        let row = panels::setting_rows(&win.0.state)[win.0.state.cursor];
+        let y = win.0.find(&format!("sheet-more/{row}")).unwrap().1;
+        assert!((70.0..530.).contains(&y), "{row} is off the sheet at {y}");
+    }
 }

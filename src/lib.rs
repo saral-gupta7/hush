@@ -21,7 +21,6 @@ use rune::{
     col, el, hex, icon, rich, row, text, tok,
 };
 use serde::Deserialize;
-use std::cell::OnceCell;
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
@@ -47,7 +46,8 @@ struct Model {
     query: String,
     preview: bool,
     light: bool,
-    fuji: bool,
+    /// Banner id that belongs to the theme on screen.
+    art: String,
     colors: Vec<String>,
     pinned: bool,
 }
@@ -116,9 +116,9 @@ pub struct State {
     search: TextEdit,
     prompt: TextEdit,
     capture: TextEdit,
-    /// Theme picker query, highlighted row, and the theme to restore on Escape.
-    theme_query: TextEdit,
-    theme_pick: usize,
+    /// Query and highlighted row of the theme and font pickers.
+    pick_query: TextEdit,
+    pick: usize,
     /// Keyboard cursor in the settings sheet.
     cursor: usize,
     toast: Option<(String, f64)>,
@@ -133,9 +133,10 @@ pub struct State {
     last_write: Option<std::time::Instant>,
     images: Vec<(String, Pixels)>,
     handle: Option<rune::AppHandle<State>>,
-    art: [OnceCell<Pixels>; 2],
-    /// The theme-tinted banner, keyed by the palette it was drawn from.
-    ink: std::cell::RefCell<Option<(String, Pixels)>>,
+    /// Recently decoded banners.
+    art: std::cell::RefCell<Vec<(&'static str, Pixels)>>,
+    /// The font family now on screen, so a change is only sent once.
+    face: String,
     /// A new note whose file name follows its first line until it is closed.
     auto: Option<String>,
     /// What the delete dialog removes: a note id, or a folder path when the flag is set.
@@ -145,74 +146,69 @@ pub struct State {
     /// The native appearance last requested, so the desktop blur matches the theme.
     scheme: Option<bool>,
 }
-const DUSK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fuji-dusk"));
-const DAWN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fuji-dawn"));
-/// Banner choices: id and name.
-const BANNERS: &[(&str, &str)] = &[
-    ("auto", "Match theme"),
-    ("fuji-dusk", "Fuji Dusk"),
-    ("fuji-dawn", "Fuji Dawn"),
-    ("ink", "Ink wash"),
-    ("none", "None"),
+macro_rules! art {
+    ($($id:literal $name:literal),* $(,)?) => {
+        /// Banner choices: id and name. Every theme has a scene of its own.
+        const BANNERS: &[(&str, &str)] =
+            &[("auto", "Match theme"), $(($id, $name),)* ("none", "None")];
+        const ART: &[(&str, &[u8])] =
+            &[$(($id, include_bytes!(concat!("../assets/art/", $id, ".jpg"))),)*];
+    };
+}
+art! {
+    "fuji-dusk" "Fuji at dusk",
+    "sumi" "Ink mountains",
+    "yoru" "Moon on water",
+    "aizome" "Indigo swell",
+    "matcha" "Tea terraces",
+    "momiji" "Maple valley",
+    "yozakura" "Night cherry",
+    "kintsugi" "Mended gold",
+    "tokyo-night" "Tokyo lights",
+    "vague" "Fog dunes",
+    "rose-pine" "Pine woods",
+    "gruvbox-dark" "Low sun",
+    "fuji-dawn" "Fuji at dawn",
+    "washi" "Torn paper",
+    "rose-pine-dawn" "Still lake",
+    "gruvbox-light" "Raked sand",
+}
+/// Fonts shipped with the app: Paper Mono is the default, the rest are for the picker, and the
+/// last five draw list markers.
+const FACES: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/PaperMono.ttf"),
+    include_bytes!("../assets/fonts/GeistMono.ttf"),
+    include_bytes!("../assets/fonts/Geist.ttf"),
+    include_bytes!("../assets/fonts/HostGrotesk.ttf"),
+    include_bytes!("../assets/fonts/Inter.ttf"),
+    include_bytes!("../assets/fonts/HushDisc.ttf"),
+    include_bytes!("../assets/fonts/HushRing.ttf"),
+    include_bytes!("../assets/fonts/HushSquare.ttf"),
+    include_bytes!("../assets/fonts/HushTask.ttf"),
+    include_bytes!("../assets/fonts/HushRule.ttf"),
 ];
-fn rgb(h: &str) -> [f32; 3] {
-    let v = u32::from_str_radix(h.trim_start_matches('#'), 16).unwrap_or(0);
-    [(v >> 16) as f32, (v >> 8 & 255) as f32, (v & 255) as f32]
-}
-fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
-}
 impl State {
-    fn fuji(&self, dawn: bool) -> Pixels {
-        let i = usize::from(dawn);
-        self.art[i]
-            .get_or_init(|| {
-                let data = if dawn { DAWN } else { DUSK };
-                Pixels::from_rgba(1800, (data.len() / 7200) as u32, data.to_vec())
-            })
-            .clone()
-    }
-    /// The dusk scene redrawn as a duotone in the current theme's colours.
-    fn ink_wash(&self) -> Pixels {
-        let key = self.model.colors.join("");
-        if let Some((k, px)) = &*self.ink.borrow()
-            && *k == key
-        {
-            return px.clone();
-        }
-        let c = |i: usize| rgb(self.model.colors.get(i).map_or("#10121b", String::as_str));
-        let stops = [
-            c(0),
-            blend(c(0), c(5), 0.5),
-            blend(c(5), c(6), 0.55),
-            blend(c(6), c(2), 0.5),
-        ];
-        let mut out = DUSK.to_vec();
-        for px in out.as_chunks_mut::<4>().0 {
-            let l = (0.2126 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.0722 * px[2] as f32) / 255.;
-            // Stretch the art's dark range so the sky carries the accent.
-            let t = ((l - 0.06) / 0.62).clamp(0., 1.) * 3.;
-            let i = (t as usize).min(2);
-            let v = blend(stops[i], stops[i + 1], t - i as f32);
-            px[0] = v[0] as u8;
-            px[1] = v[1] as u8;
-            px[2] = v[2] as u8;
-        }
-        let px = Pixels::from_rgba(1800, (DUSK.len() / 7200) as u32, out);
-        *self.ink.borrow_mut() = Some((key, px.clone()));
-        px
-    }
-    /// Pixels for a banner id. `auto` follows the theme.
+    /// Pixels for a banner id. `auto` follows the theme on screen.
     fn banner(&self, id: &str) -> Option<Pixels> {
-        let fuji = self.model.fuji;
-        match id {
-            "fuji-dusk" => Some(self.fuji(false)),
-            "fuji-dawn" => Some(self.fuji(true)),
-            "ink" => Some(self.ink_wash()),
-            "auto" | "" if fuji => Some(self.fuji(self.model.light)),
-            "auto" | "" => Some(self.ink_wash()),
-            _ => None,
+        let id = match id {
+            "none" => return None,
+            // Anything unknown, such as the old ink wash, follows the theme.
+            id if ART.iter().any(|a| a.0 == id) => id,
+            _ => self.model.art.as_str(),
+        };
+        let (id, bytes) = ART.iter().find(|a| a.0 == id).unwrap_or(&ART[0]);
+        let mut cache = self.art.borrow_mut();
+        if let Some((_, px)) = cache.iter().find(|a| a.0 == *id) {
+            return Some(px.clone());
         }
+        let (w, h, data) = rune::raster_rgba_contain(bytes, 1800, 600, ImageLimits::new()).ok()?;
+        let px = Pixels::from_rgba(w, h, data);
+        // Decoded art is about 4 MB, so only the last few stay in memory.
+        if cache.len() >= 3 {
+            cache.remove(0);
+        }
+        cache.push((id, px.clone()));
+        Some(px)
     }
     /// The open note's banner, `none` unless one was chosen for it.
     fn note_banner(&self) -> &str {
@@ -293,8 +289,11 @@ impl State {
         // Lets the headless CLI render any scene in another palette.
         if let Ok(theme) = std::env::var("HUSH_SCENE_THEME") {
             s.settings.theme = theme;
-            s.apply_theme()
         }
+        if let Ok(font) = std::env::var("HUSH_SCENE_FONT") {
+            s.settings.font = font;
+        }
+        s.apply_theme();
         s
     }
 }
@@ -303,13 +302,7 @@ fn font(size: f32, weight: f32) -> tok::TextStyle {
         size,
         weight: if weight < 500. { 400. } else { weight },
         line_height: size * 1.32,
-        tracking: if size >= 28. {
-            -0.9
-        } else if size >= 20. {
-            -0.55
-        } else {
-            -0.1
-        },
+        tracking: if size >= 20. { -size * 0.03 } else { -0.1 },
         ..tok::type_::BODY
     }
 }
@@ -515,7 +508,7 @@ fn toolbar(s: &State, p: Palette, w: f32) -> El {
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
     let (msg, _) = s.toast.as_ref()?;
-    let width = (msg.chars().count() as f32 * 7.4 + 64.).min(w - 40.);
+    let width = (msg.chars().count() as f32 * 8.2 + 64.).min(w - 40.);
     Some(float(
         glass(
             row()
@@ -610,7 +603,13 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.model.page = "all".into();
                 s.refresh();
-                s.open_themes()
+                s.open_picker("theme")
+            }),
+            ("fonts", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.open_picker("font")
             }),
             ("settings", |s| {
                 *s = State::demo();
@@ -679,13 +678,23 @@ pub fn spec() -> AppSpec<State> {
                 );
                 s.edit.set_caret(s.edit.text.len() - 3);
             }),
+            ("marks", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(
+                    "# Market list\n\nThings for **Sunday**, with `code`, *slant* and ==marks==.\n\n- Tea from Uji\n- Paper\n  - Washi, two sheets that are long enough to wrap onto a second line of text\n    - Cream\n  - Kraft\n1. First stop\n2. Second stop\n\n- [ ] Open\n- [/] Half done\n- [x] Done\n- [-] Dropped\n\n---\n\n> [!warning]\n> Bring cash.\n\n| Stall | Price |\n| --- | --- |\n| Tofu | 300 |\n",
+                );
+                s.edit.set_caret(18)
+            }),
             ("solid-editor", |s| {
                 *s = State::demo();
                 s.settings.glass = false;
                 s.demo_editor()
             }),
         ],
-        ..AppSpec::new("Hush", (940., 680.), State::default, view)
+        fonts: FACES,
+        families: ("Paper Mono", "Paper Mono"),
+        ..AppSpec::new("Hush", (1000., 720.), State::default, view)
     }
 }
 

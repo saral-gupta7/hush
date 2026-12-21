@@ -26,7 +26,9 @@ pub struct Settings {
     pub sync: bool,
     pub nvim: PathBuf,
     pub glass: bool,
-    /// Library banner: auto, fuji-dusk, fuji-dawn, ink, or none.
+    /// Family used for the whole app: a bundled font or any installed one.
+    pub font: String,
+    /// Library banner: auto, a scene id, or none.
     pub banner: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
@@ -48,6 +50,7 @@ impl Default for Settings {
             sync: true,
             nvim: home().join(".config/nvim"),
             glass: true,
+            font: "Paper Mono".into(),
             banner: "auto".into(),
             banners: HashMap::new(),
         }

@@ -9,27 +9,51 @@ impl State {
     }
     fn show_theme(&mut self, id: &str) {
         let t = THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0]);
-        self.model.fuji = t.id.starts_with("fuji-");
+        self.model.art = t.id.clone();
         self.model.light = t.light;
         self.model.colors = t.colors.clone()
     }
-    /// Recolour the app for the highlighted theme without saving it.
-    pub fn preview_theme(&mut self) {
-        let list = finder::theme_matches(&self.theme_query.text, &self.settings.theme);
-        match list.get(self.theme_pick) {
-            Some(&i) => self.show_theme(&THEMES[i].id.clone()),
+    /// Recolour the app for the highlighted theme without saving it. Fonts follow in `poll`.
+    pub fn preview_pick(&mut self) {
+        if self.panel != "theme" {
+            return;
+        }
+        match self.picked() {
+            Some(id) => self.show_theme(&id),
             None => self.apply_theme(),
         }
     }
-    pub fn open_themes(&mut self) {
-        self.panel = "theme".into();
-        self.theme_query = TextEdit::default();
-        // The current theme is listed first, so the cursor starts there.
-        self.theme_pick = 0;
+    /// Open the theme or font picker.
+    pub fn open_picker(&mut self, kind: &str) {
+        self.panel = kind.into();
+        self.pick_query = TextEdit::default();
+        // What is in use now is listed first, so the cursor starts there.
+        self.pick = 0;
     }
-    pub fn picked_theme(&self) -> Option<String> {
-        let list = finder::theme_matches(&self.theme_query.text, &self.settings.theme);
-        list.get(self.theme_pick).map(|&i| THEMES[i].id.clone())
+    /// The highlighted theme id or font family.
+    pub fn picked(&self) -> Option<String> {
+        let q = &self.pick_query.text;
+        if self.panel == "font" {
+            finder::font_matches(q, &self.settings.font)
+                .get(self.pick)
+                .map(|f| f.name.clone())
+        } else {
+            finder::theme_matches(q, &self.settings.theme)
+                .get(self.pick)
+                .map(|&i| THEMES[i].id.clone())
+        }
+    }
+    /// Step through the bundled fonts from settings.
+    pub fn cycle_font(&mut self, delta: isize) {
+        let list: Vec<_> = finder::FONTS.iter().filter(|f| f.bundled).collect();
+        let i = list
+            .iter()
+            .position(|f| f.name == self.settings.font)
+            .unwrap_or(0) as isize;
+        self.settings.font = list[(i + delta).rem_euclid(list.len() as isize) as usize]
+            .name
+            .clone();
+        self.persist()
     }
     /// Step the saved theme forwards or backwards through the curated list.
     pub fn cycle_theme(&mut self, delta: isize) {
@@ -47,7 +71,7 @@ impl State {
 /// Rows the settings sheet's keyboard cursor visits, in order.
 pub fn setting_rows(s: &State) -> Vec<&'static str> {
     let mut rows = vec![
-        "theme", "themes", "banner", "glass", "size", "vim", "sync", "counts", "split",
+        "theme", "themes", "font", "banner", "glass", "size", "vim", "sync", "counts", "split",
     ];
     if s.model.page == "editor" {
         rows.extend(["note-banner", "reading", "rename", "delete"]);
@@ -138,7 +162,7 @@ fn stepper(value: &str, id: &'static str, p: Palette) -> El {
         .items_center()
         .gap(2.)
         .child(arrow("‹", "-1"))
-        .child(code(value, 12., p.body).min_w(88.).center())
+        .child(code(value, 12., p.body).min_w(104.).center())
         .child(arrow("›", "1"))
 }
 fn section(name: &str, p: Palette) -> El {
@@ -153,7 +177,7 @@ fn section(name: &str, p: Palette) -> El {
         .child(el().h(1.).grow(1.).fill(p.line))
 }
 fn theme_grid(s: &State, p: Palette, width: f32) -> El {
-    let cols = 5;
+    let cols = 4;
     let gap = 8.;
     let tile = ((width - 24. - gap * (cols as f32 - 1.)) / cols as f32).floor();
     let focused = setting_rows(s).get(s.cursor) == Some(&"themes");
@@ -222,9 +246,17 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         .child(theme_grid(s, p, width))
         .child(setting(
             s,
+            "font",
+            "Font",
+            &set.font,
+            hint(&["⇧⌘F"], "Search", p),
+            p,
+        ))
+        .child(setting(
+            s,
             "banner",
             "Banner",
-            "Artwork across the top of All notes",
+            "Artwork across the top of the home page",
             stepper(banner_name(&set.banner), "banner", p),
             p,
         ))
@@ -378,6 +410,7 @@ fn keymap(p: Palette) -> El {
                 (&["⇧⌘H"], "Home"),
                 (&["⇧⌘O"], "Open folder"),
                 (&["⇧⌘T"], "Themes"),
+                (&["⇧⌘F"], "Fonts"),
                 (&["⌃=", "⌃−"], "Text size"),
                 (&["⌘,"], "Settings"),
                 (&["⌘/"], "This sheet"),
@@ -482,6 +515,9 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     if kind == "theme" {
         return finder::themes(s, root, p, w, h);
     }
+    if kind == "font" {
+        return finder::fonts(s, root, p, w, h);
+    }
     if kind == "folder" {
         return folders(s, root, p, w, h);
     }
@@ -491,12 +527,12 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             "Settings",
             600.,
             if s.model.page == "editor" {
-                1040.
+                1090.
             } else {
-                900.
+                950.
             },
         ),
-        "keys" => ("Keyboard", 680., 700.),
+        "keys" => ("Keyboard", 720., 690.),
         "gone" => ("Note removed", 440., 156.),
         "rename" => ("Rename file", 460., 178.),
         "mkdir" => ("New folder", 460., 178.),

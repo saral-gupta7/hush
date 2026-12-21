@@ -59,3 +59,8 @@ pub static OPEN: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M3 18V6a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V10"/><path d="M3 18 6 11h16l-3 7Z"/></g>"#,
 };
+pub static TYPE: Icon = Icon {
+    name: "hush-type",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M3 18 8.5 5 14 18M5 13.5h7"/><circle cx="18" cy="15" r="3"/><path d="M21 12v6"/></g>"#,
+};

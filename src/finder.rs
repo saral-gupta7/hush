@@ -148,9 +148,10 @@ fn preview(n: &Note, p: Palette) -> El {
 pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');
-    let width = (w - 48.).min(1000.);
-    let y = (h * 0.09).clamp(48., 84.);
-    let height = (h - y - 64.).clamp(240., 540.);
+    // Centred both ways, keys included.
+    let width = (w - 48.).min(1040.);
+    let height = (h - 170.).clamp(240., 580.);
+    let y = ((h - height - 32.) * 0.5).max(46.);
     let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
     let left = if show { width * 0.46 } else { width };
     let total = s.library.notes.len();
@@ -357,101 +358,185 @@ fn strip(t: &Theme) -> El {
     }
     r
 }
-pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
-    let matches = theme_matches(&s.theme_query.text, &s.settings.theme);
-    let grouped = s.theme_query.text.trim().is_empty();
-    let width = 460f32.min(w - 40.);
-    let y = (h * 0.12).clamp(52., 110.);
-    let rows = matches.len().clamp(1, 10) as f32;
-    let list_h = rows * 34. + if grouped { 3. * 28. } else { 0. } + 12.;
-    let field = text_input(&s.theme_query, font(16., 420.))
-        .label("Search themes")
+/// A font family the picker offers.
+pub struct Face {
+    pub name: String,
+    pub mono: bool,
+    pub bundled: bool,
+}
+/// Bundled families first, then everything installed that can set text.
+pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
+    let mut all: Vec<Face> = [
+        ("Paper Mono", true),
+        ("Geist Mono", true),
+        ("Geist", false),
+        ("Host Grotesk", false),
+        ("Inter", false),
+    ]
+    .map(|(name, mono)| Face {
+        name: name.into(),
+        mono,
+        bundled: true,
+    })
+    .into();
+    const SKIP: &[&str] = &[
+        "emoji",
+        "symbol",
+        "dingbat",
+        "webdings",
+        "wingdings",
+        "ornament",
+        "braille",
+        "resort",
+        "icons",
+    ];
+    for f in rune::text::installed_families() {
+        let name = f.name().to_lowercase();
+        if !SKIP.iter().any(|x| name.contains(x))
+            && !all.iter().any(|x| x.name.to_lowercase() == name)
+        {
+            all.push(Face {
+                name: f.name().into(),
+                mono: f.monospace(),
+                bundled: false,
+            })
+        }
+    }
+    all
+});
+/// The text and code families for a chosen font. Code stays monospaced either way.
+pub fn families(name: &str) -> (String, String) {
+    let list = format!("\"{}\", \"Paper Mono\"", name.replace('"', ""));
+    let mono = FONTS.iter().any(|f| f.name == name && f.mono);
+    let code = if mono {
+        list.clone()
+    } else {
+        "Paper Mono".into()
+    };
+    (list, code)
+}
+/// Fonts for the picker. With no query: the current font, the bundled ones, then installed.
+pub fn font_matches(q: &str, current: &str) -> Vec<&'static Face> {
+    let q = q.trim().to_lowercase();
+    if q.is_empty() {
+        let (now, rest): (Vec<_>, Vec<_>) = FONTS.iter().partition(|f| f.name == current);
+        return now.into_iter().chain(rest).collect();
+    }
+    let mut found: Vec<_> = FONTS
+        .iter()
+        .filter_map(|f| {
+            workspace::fuzzy(&f.name, &q)
+                .map(|x| x.0)
+                .or_else(|| (f.mono && "mono".starts_with(&q)).then_some(1))
+                .map(|score| (score, f))
+        })
+        .collect();
+    found.sort_by_key(|x| std::cmp::Reverse(x.0));
+    found.into_iter().map(|x| x.1).collect()
+}
+/// One picker row: a group heading when it starts a group, then `body`.
+fn choice(
+    s: &State,
+    i: usize,
+    head: Option<&str>,
+    name: &str,
+    saved: bool,
+    body: El,
+    p: Palette,
+) -> El {
+    let chosen = i == s.pick;
+    let mut r = row()
+        .key(format!("pick-{i}"))
+        .h(34.)
+        .w_full()
+        .px(10.)
+        .gap(12.)
+        .radius(4.)
+        .items_center()
+        .role("button")
+        .label(name.to_owned())
+        .on_press(move |s: &mut State| {
+            s.pick = i;
+            let act = format!("{}-apply", s.panel);
+            s.act(&act)
+        });
+    r = if chosen {
+        r.fill(p.accent.alpha(if p.light { 0.12 } else { 0.15 }))
+    } else {
+        r.hover_fill(p.hover)
+    };
+    r = r.child(body.grow(1.).min_w(0.));
+    if saved {
+        r = r.child(icon(&CHECK, 15.).color(p.accent))
+    }
+    let mut block = col().w_full();
+    if let Some(head) = head {
+        block = block.child(
+            row()
+                .h(30.)
+                .w_full()
+                .px(10.)
+                .pt(8.)
+                .items_center()
+                .child(eyebrow(head, p)),
+        )
+    }
+    block.child(r)
+}
+/// The centred sheet both pickers share: a query line, a list, and its keys.
+fn picker(
+    s: &State,
+    base: El,
+    (sym, ask, count): (&'static Icon, &'static str, String),
+    rows: usize,
+    make: impl Fn(&State, usize) -> El + 'static,
+    p: Palette,
+    (w, h): (f32, f32),
+) -> El {
+    let width = 480f32.min(w - 40.);
+    let grouped = s.pick_query.text.trim().is_empty();
+    let natural = rows.clamp(1, 11) as f32 * 34. + if grouped { 90. } else { 0. } + 12.;
+    let list_h = natural.min(h - 200.);
+    let y = ((h - list_h - 94.) * 0.5).max(48.);
+    let field = text_input(&s.pick_query, font(15., 440.))
+        .label(ask)
         .autofocus()
         .single_line()
-        .placeholder("colorscheme…", p.soft)
+        .placeholder(ask, p.soft.alpha(0.8))
         .color(p.ink)
         .caret(p.accent, p.accent.alpha(0.28))
-        .caret_style(rune::CaretStyle::new().width(2.).radius(1.))
-        .on_edit(|s: &mut State| &mut s.theme_query)
+        .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
+        .caret_blink(false)
+        .on_edit(|s: &mut State| &mut s.pick_query)
         .on_input_key(workspace::keys)
         .on_input_change(|s: &mut State, tx| {
-            s.theme_pick = 0;
-            s.preview_theme();
+            s.pick = 0;
+            s.preview_pick();
             tx.instant();
-            tx.scroll_into_view("tm-0")
+            tx.scroll_into_view("pk-0")
         })
-        .on_submit(|s: &mut State, _| s.act("theme-apply"));
-    let mut list = col().w_full().px(6.).py(6.).gap(2.);
-    for (row_i, &ti) in matches.iter().enumerate() {
-        let t = &THEMES[ti];
-        let chosen = row_i == s.theme_pick;
-        let saved = s.settings.theme == t.id;
-        if grouped {
-            let prev = row_i.checked_sub(1).map(|j| THEMES[matches[j]].light);
-            let head = match (row_i, prev) {
-                (0, _) => Some("Current"),
-                (1, _) => Some(if t.light { "Light" } else { "Dark" }),
-                (_, Some(false)) if t.light => Some("Light"),
-                _ => None,
-            };
-            if let Some(head) = head {
-                list = list.child(
-                    row()
-                        .h(28.)
-                        .w_full()
-                        .px(10.)
-                        .pt(8.)
-                        .items_center()
-                        .child(eyebrow(head, p)),
-                )
-            }
-        }
-        let mut r = row()
-            .key(format!("tm-{row_i}"))
-            .h(32.)
+        .on_submit(|s: &mut State, _| {
+            let act = format!("{}-apply", s.panel);
+            s.act(&act)
+        });
+    let list = if rows == 0 {
+        row()
+            .h(46.)
             .w_full()
-            .px(10.)
-            .gap(12.)
-            .radius(3.)
-            .items_center()
-            .role("button")
-            .label(t.name.clone())
-            .on_press(move |s: &mut State| {
-                s.theme_pick = row_i;
-                s.act("theme-apply")
-            });
-        if chosen {
-            r = r.fill(p.accent.alpha(if p.light { 0.12 } else { 0.15 }))
-        } else {
-            r = r.hover_fill(p.hover)
-        }
-        r = r.child(strip(t)).child(
-            label(
-                &t.name,
-                14.,
-                if chosen { 580. } else { 470. },
-                if chosen { p.ink } else { p.body },
-            )
-            .grow(1.)
-            .min_w(0.),
-        );
-        if saved {
-            r = r.child(icon(&CHECK, 15.).color(p.accent))
-        }
-        list = list.child(r)
-    }
-    if matches.is_empty() {
-        list = list.child(row().h(42.).w_full().center().child(label(
-            "No theme by that name",
-            13.5,
-            480.,
-            p.soft,
-        )))
-    }
+            .center()
+            .child(label("Nothing by that name", 13., 460., p.soft))
+    } else {
+        col().w_full().px(6.).py(6.).child(
+            col()
+                .w_full()
+                .growth(rune::GrowthSpec::default())
+                .virtual_rows(rows, 34., |_: &State, i| format!("pk-{i}").into(), make),
+        )
+    };
     let panel = float(
         glass(
             col()
-                .key("dialog-theme")
+                .key(format!("dialog-{}", s.panel))
                 .absolute((w - width) * 0.5, y)
                 .w(width)
                 .radius(6.)
@@ -461,22 +546,18 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                         .h(52.)
                         .w_full()
                         .px(16.)
-                        .gap(10.)
+                        .gap(12.)
                         .items_center()
-                        .child(icon(&THEME, 17.).color(p.accent))
-                        .child(field.key("theme-query").grow(1.).h(26.))
-                        .child(code(
-                            format!("{}/{}", matches.len(), THEMES.len()),
-                            12.,
-                            p.soft,
-                        )),
+                        .child(icon(sym, 17.).color(p.accent))
+                        .child(field.key("pick-query").grow(1.).h(24.))
+                        .child(code(count, 11.5, p.soft)),
                 )
                 .child(el().w_full().h(1.).fill(p.line))
                 .child(
                     col()
-                        .key("theme-list")
+                        .key("pick-list")
                         .w_full()
-                        .h(list_h.min(h - y - 150.))
+                        .h(list_h)
                         .scroll(ScrollSpec::default())
                         .child(list),
                 )
@@ -494,9 +575,68 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                         .child(hint(&["esc"], "Revert", p)),
                 ),
             p,
-            0.8,
+            0.84,
         ),
         p,
     );
     base.child(scrim(p, "close")).child(panel)
+}
+fn pick_label(name: &str, chosen: bool, p: Palette) -> El {
+    label(
+        name,
+        13.5,
+        if chosen { 600. } else { 460. },
+        if chosen { p.ink } else { p.body },
+    )
+}
+pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
+    let list = theme_matches(&s.pick_query.text, &s.settings.theme);
+    let grouped = s.pick_query.text.trim().is_empty();
+    let count = format!("{}/{}", list.len(), THEMES.len());
+    let n = list.len();
+    let make = move |s: &State, i: usize| {
+        let t = &THEMES[list[i]];
+        let kind = |t: &Theme| if t.light { "Light" } else { "Dark" };
+        let head = match i {
+            _ if !grouped => None,
+            0 => Some("Current"),
+            1 => Some(kind(t)),
+            _ => (THEMES[list[i - 1]].light != t.light).then(|| kind(t)),
+        };
+        let body = row()
+            .items_center()
+            .gap(12.)
+            .child(strip(t))
+            .child(pick_label(&t.name, i == s.pick, p).grow(1.).min_w(0.));
+        choice(s, i, head, &t.name, s.settings.theme == t.id, body, p)
+    };
+    picker(s, base, (&THEME, "Theme…", count), n, make, p, (w, h))
+}
+pub fn fonts(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
+    let list = font_matches(&s.pick_query.text, &s.settings.font);
+    let grouped = s.pick_query.text.trim().is_empty();
+    let count = format!("{}/{}", list.len(), FONTS.len());
+    let n = list.len();
+    let make = move |s: &State, i: usize| {
+        let f = list[i];
+        let kind = |f: &Face| if f.bundled { "Bundled" } else { "Installed" };
+        let head = match i {
+            _ if !grouped => None,
+            0 => Some("Current"),
+            1 => Some(kind(f)),
+            _ => (list[i - 1].bundled != f.bundled).then(|| kind(f)),
+        };
+        // Every name is set in its own face.
+        let mut body = row().items_center().gap(12.).child(
+            pick_label(&f.name, i == s.pick, p)
+                .span_family(0..f.name.len(), f.name.as_str())
+                .grow(1.)
+                .min_w(0.),
+        );
+        if f.mono {
+            body = body.child(code("mono", 10.5, p.soft.alpha(0.8)))
+        }
+        choice(s, i, head, &f.name, s.settings.font == f.name, body, p)
+    };
+    picker(s, base, (&TYPE, "Font…", count), n, make, p, (w, h))
 }

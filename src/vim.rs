@@ -375,6 +375,7 @@ impl Vim {
                             ":w" => "save",
                             ":q" | ":wq" => "all",
                             ":theme" => "theme",
+                            ":font" => "font",
                             ":read" => "reading",
                             ":find" => "find",
                             _ => "",
