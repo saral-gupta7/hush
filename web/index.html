@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hush — Calm, Native Markdown Notes for macOS</title>
+  <meta name="description" content="A serene, Mac-native plain Markdown note taker built in pure Swift. Live-styled Markdown, 18 eye-friendly themes, native Vim synced with your Neovim config, and zero Electron bloat." />
+  <meta property="og:title" content="Hush — Calm, Native Markdown Notes for macOS" />
+  <meta property="og:description" content="3.3 MB native Swift app. Live-styled Markdown, 18 curated themes, and native Vim tied to your ~/.config/nvim." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://hush.srlgpta.xyz" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%23FAF8F4' stroke='%23E5DED2' stroke-width='2'/%3E%3Crect x='17' y='19' width='22' height='4.5' rx='2.25' fill='%2325211D'/%3E%3Crect x='17' y='29' width='30' height='3.5' rx='1.75' fill='%23A1978B' opacity='0.55'/%3E%3Crect x='17' y='38' width='20' height='3.5' rx='1.75' fill='%23A1978B' opacity='0.55'/%3E%3Ccircle cx='43' cy='39.75' r='3.5' fill='%23B85C38'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+
+  <!-- Quiet Navigation -->
+  <header class="nav">
+    <div class="nav-inner">
+      <a href="#" class="wordmark" aria-label="Hush home">
+        <span class="wordmark-icon" aria-hidden="true">
+          <span class="w-line w-line-1"></span>
+          <span class="w-line w-line-2"></span>
+          <span class="w-dot"></span>
+        </span>
+        <span class="wordmark-text">hush</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#craft">Craft</a>
+        <a href="#vim">Vim &amp; Neovim</a>
+        <a href="#themes">Themes</a>
+        <a href="#install">Install</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="nav-theme-cycle" class="theme-pill" type="button" title="Switch live theme">
+          <span class="theme-dot"></span>
+          <span id="nav-theme-name">Hush Paper</span>
+        </button>
+        <a href="#install" class="btn-primary btn-sm">Get Hush</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span>macOS Native · Swift 6 · 3.3 MB</span>
+        </div>
+
+        <h1 class="hero-title">
+          A quiet place for your<br />
+          <em>plain Markdown.</em>
+        </h1>
+
+        <p class="hero-subtitle">
+          Everything you need to think clearly, and nothing you don’t. Built natively for Apple Silicon with live-styled Markdown, 18 eye-friendly themes, and Vim keybindings synced straight from your Neovim config.
+        </p>
+
+        <div class="hero-cta">
+          <a href="#install" class="btn-primary">
+            <span>Install for macOS</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3.5 8h9m0 0L9 4.5M12.5 8 9 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </a>
+          <button id="open-palette-btn" class="btn-ghost" type="button">
+            <span>Try Quick Switcher</span>
+            <kbd>⌘K</kbd>
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive Live Hush macOS App Preview -->
+      <div class="stage-wrap">
+        <div class="app-window" id="app-window" role="region" aria-label="Interactive Hush macOS app preview">
+          <!-- Sidebar -->
+          <aside class="app-sidebar" id="app-sidebar">
+            <div class="window-controls">
+              <span class="traffic tl-close"></span>
+              <span class="traffic tl-min"></span>
+              <span class="traffic tl-max"></span>
+              <span class="sidebar-spacer"></span>
+              <button class="icon-btn" id="demo-new-note" title="New Note (⌘N)" type="button">+</button>
+            </div>
+
+            <div class="sidebar-search">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M10.8 10.8 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <input id="sidebar-filter" type="text" placeholder="Filter notes…" aria-label="Filter demo notes" />
+            </div>
+
+            <div class="sidebar-section-label">Pinned</div>
+            <div id="demo-note-list" class="note-list"></div>
+
+            <div class="sidebar-footer">
+              <span class="vault-badge">~/Documents/Hush</span>
+              <button class="mini-theme-trigger" id="demo-theme-btn" type="button" title="Cycle theme">
+                <span class="theme-dot"></span>
+                <span id="demo-theme-label">Hush Paper</span>
+              </button>
+            </div>
+          </aside>
+
+          <!-- Editor Workspace -->
+          <div class="app-main">
+            <div class="app-topbar">
+              <div class="topbar-left">
+                <button class="icon-btn" id="toggle-sidebar-btn" title="Toggle Sidebar (⌘\)" type="button" aria-label="Toggle sidebar">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                    <rect x="2" y="3" width="12" height="10" rx="2" stroke="currentColor" stroke-width="1.3"/>
+                    <path d="M6 3v10" stroke="currentColor" stroke-width="1.3"/>
+                  </svg>
+                </button>
+                <span class="breadcrumb" id="demo-breadcrumb">Welcome to Hush</span>
+              </div>
+
+              <div class="topbar-right">
+                <button class="topbar-pill" id="demo-jump-btn" type="button">
+                  <span>Jump</span>
+                  <kbd>⌘K</kbd>
+                </button>
+                <button class="icon-btn" id="demo-reading-btn" title="Toggle Reading Mode (<leader>mr)" type="button" aria-label="Toggle reading mode">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                    <path d="M3 3.5A1.5 1.5 0 0 1 4.5 2H13v11.5H4.5A1.5 1.5 0 0 1 3 12V3.5Z" stroke="currentColor" stroke-width="1.3"/>
+                    <path d="M3 11.5A1.5 1.5 0 0 1 4.5 10H13" stroke="currentColor" stroke-width="1.3"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="editor-scroll">
+              <article class="editor-canvas" id="demo-editor"></article>
+            </div>
+
+            <!-- Quiet Status Bar -->
+            <div class="app-statusbar">
+              <div class="status-left">
+                <button class="vim-badge" id="demo-vim-badge" type="button" title="Click to toggle Normal / Insert mode">
+                  <span class="vim-dot"></span>
+                  <span id="demo-vim-mode">NORMAL</span>
+                </button>
+                <span class="reading-pill hidden" id="demo-reading-pill">READING</span>
+                <span class="nvim-sync-tag">nvim synced · jk → &lt;Esc&gt;</span>
+              </div>
+              <div class="status-right">
+                <span id="demo-word-count">114 words · 1 min</span>
+                <span class="save-dot" id="demo-save-dot" title="Saved locally"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Cmd+K Quick Switcher Overlay inside Window -->
+          <div class="palette-backdrop hidden" id="demo-palette">
+            <div class="palette-card" role="dialog" aria-label="Quick Switcher">
+              <div class="palette-input-row">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M10.8 10.8 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+                <input id="palette-input" type="text" placeholder="Jump to note or switch theme…" autocomplete="off" />
+                <kbd>ESC</kbd>
+              </div>
+              <div id="palette-results" class="palette-results"></div>
+            </div>
+          </div>
+        </div>
+
+        <p class="stage-caption">
+          Interactive preview — click checkboxes, press <kbd>⌘K</kbd>, toggle Reading Mode, or switch themes live.
+        </p>
+      </div>
+    </section>
+
+    <!-- Weightlessness Metrics -->
+    <section class="metrics" aria-label="Performance metrics">
+      <div class="metric">
+        <div class="metric-value">3.3 <span>MB</span></div>
+        <div class="metric-label">Universal-clean arm64 binary. Zero Electron or Chromium.</div>
+      </div>
+      <div class="metric">
+        <div class="metric-value">&lt;180 <span>ms</span></div>
+        <div class="metric-label">Cold launch straight into your last note.</div>
+      </div>
+      <div class="metric">
+        <div class="metric-value">18</div>
+        <div class="metric-label">Calibrated editorial &amp; Neovim-native color palettes.</div>
+      </div>
+      <div class="metric">
+        <div class="metric-value">.md</div>
+        <div class="metric-label">Plain files on disk. Open any existing Obsidian vault.</div>
+      </div>
+    </section>
+
+    <!-- Craft / Features -->
+    <section id="craft" class="section">
+      <div class="section-head">
+        <span class="section-num">01 / Craft</span>
+        <h2 class="section-title">Everything essential.<br />Nothing in the way.</h2>
+      </div>
+
+      <div class="bento">
+        <article class="card card-wide">
+          <div class="card-kicker">Live-Styled Markdown</div>
+          <h3>Syntax fades out until you need it.</h3>
+          <p>
+            Inspired by Bear, Typora, and <code>render-markdown.nvim</code>. In Normal mode and Reading Mode, headings, bold text, quotes, checklists, and code blocks stay cleanly rendered with zero layout jump. Enter Insert mode and syntax gently reveals on your active line only.
+          </p>
+          <div class="mini-diff">
+            <div class="diff-row">
+              <span class="diff-tag">INSERT</span>
+              <code>## <span class="hl-text">Morning Clarity</span></code>
+            </div>
+            <div class="diff-row">
+              <span class="diff-tag">NORMAL</span>
+              <span class="rendered-h2">Morning Clarity</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-kicker">Plain Files First</div>
+          <h3>Zero lock-in.</h3>
+          <p>
+            Point Hush at any folder or your existing Obsidian vault. Notes save atomically as ordinary <code>.md</code> files, images drop cleanly into <code>attachments/</code>, and live file watching syncs external Git or editor edits automatically.
+          </p>
+        </article>
+
+        <article class="card">
+          <div class="card-kicker">Always One Keystroke Away</div>
+          <h3>Global quick capture.</h3>
+          <p>
+            Hit <kbd>⌘⇧Space</kbd> from any app on macOS — or open the menu bar scratchpad — to append a fleeting thought straight into <code>Inbox.md</code> without breaking flow.
+          </p>
+        </article>
+
+        <article class="card card-wide">
+          <div class="card-kicker">Built on TextKit &amp; AppKit</div>
+          <h3>Native macOS text physics &amp; snappy micro-interactions.</h3>
+          <p>
+            Custom AppKit <code>NSTextView</code> rendering with 120fps scrolling, centered reading measure, interactive vector checkboxes, fenced code block syntax highlighting, inline image previews, and calibrated spring transitions throughout.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Vim & Neovim Section -->
+    <section id="vim" class="section">
+      <div class="vim-layout">
+        <div class="vim-copy">
+          <span class="section-num">02 / Keyboard-First</span>
+          <h2 class="section-title">Native Vim,<br /><em>wired to your Neovim.</em></h2>
+          <p class="section-body">
+            Hush ships with a pure-Swift modal Vim engine — and reads your local <code>~/.config/nvim</code> automatically. Your leader key, insert escape sequences, custom normal remaps, and colorscheme travel effortlessly into your notes.
+          </p>
+
+          <ul class="vim-list">
+            <li><strong>Complete modal fluency</strong> — motions, counts, operators (<code>d</code>, <code>c</code>, <code>y</code>), text objects (<code>iw</code>, <code>i"</code>, <code>i(</code>), Visual mode, <code>/</code> search, and <code>:</code> commands.</li>
+            <li><strong>Zero-lag insert escape</strong> — supports <code>jk</code> / <code>jj</code> with authentic Neovim timeoutlen behavior.</li>
+            <li><strong>Reading Mode built in</strong> — press <code>&lt;leader&gt;mr</code> or <kbd>⌘⇧R</kbd> to freeze concealment across the entire buffer.</li>
+          </ul>
+        </div>
+
+        <div class="nvim-card" aria-label="Neovim configuration sync preview">
+          <div class="nvim-header">
+            <span class="status-live"></span>
+            <span class="nvim-path">~/.config/nvim/lua/config/keymaps.lua</span>
+            <span class="lazyvim-pill">LazyVim</span>
+          </div>
+          <pre class="nvim-code"><code><span class="tok-comment">-- Automatically synced by Hush at launch</span>
+<span class="tok-kw">keymap.set</span>(<span class="tok-str">"i"</span>, <span class="tok-str">"jk"</span>, <span class="tok-str">"&lt;Esc&gt;"</span>)
+<span class="tok-kw">keymap.set</span>(<span class="tok-str">"n"</span>, <span class="tok-str">"cw"</span>, <span class="tok-str">"yiw"</span>)
+<span class="tok-kw">keymap.set</span>(<span class="tok-str">"n"</span>, <span class="tok-str">"cp"</span>, <span class="tok-str">'"_ci"&lt;C-r&gt;"&lt;Esc&gt;'</span>)
+<span class="tok-kw">keymap.set</span>(<span class="tok-str">"n"</span>, <span class="tok-str">"&lt;leader&gt;mr"</span>, toggle_reading_mode)</code></pre>
+
+          <div class="nvim-mapped">
+            <div class="mapped-row">
+              <span class="mode-tag">I</span>
+              <kbd>jk</kbd>
+              <span class="arrow">→</span>
+              <span>Escape to Normal mode</span>
+            </div>
+            <div class="mapped-row">
+              <span class="mode-tag">N</span>
+              <kbd>cw</kbd>
+              <span class="arrow">→</span>
+              <span>Yank inner word (<code>yiw</code>)</span>
+            </div>
+            <div class="mapped-row">
+              <span class="mode-tag">N</span>
+              <kbd>Space m r</kbd>
+              <span class="arrow">→</span>
+              <span>Toggle Markdown Reading Mode</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 18 Curated Themes Gallery -->
+    <section id="themes" class="section">
+      <div class="themes-head">
+        <div>
+          <span class="section-num">03 / Palette Atelier</span>
+          <h2 class="section-title">18 calm themes.<br />Easy on the eye, day or night.</h2>
+        </div>
+
+        <div class="filter-pills" role="tablist" aria-label="Filter themes">
+          <button class="filter-pill active" data-filter="all" type="button">All (18)</button>
+          <button class="filter-pill" data-filter="light" type="button">Light</button>
+          <button class="filter-pill" data-filter="dark" type="button">Dark</button>
+        </div>
+      </div>
+
+      <p class="themes-hint">Click any palette below to repaint this entire page and the live Hush preview.</p>
+
+      <div id="theme-grid" class="theme-grid"></div>
+    </section>
+
+    <!-- Install / Open Source -->
+    <section id="install" class="section install-section">
+      <div class="install-box">
+        <span class="section-num">04 / Install</span>
+        <h2 class="section-title">Build your native <code>Hush.app</code><br />in thirty seconds.</h2>
+        <p class="install-subtitle">
+          Requires macOS 15+ and Apple’s Swift toolchain — no full Xcode IDE or Node runtime needed.
+        </p>
+
+        <div class="terminal-block">
+          <div class="terminal-top">
+            <span>zsh</span>
+            <button id="copy-install-btn" class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code id="install-cmd">git clone https://github.com/saral-gupta7/hush.git
+cd hush
+./Scripts/bundle_app.sh
+open dist/Hush.app</code></pre>
+        </div>
+
+        <div class="install-footnotes">
+          <span>Pure Swift 6 · SwiftUI + AppKit</span>
+          <span>·</span>
+          <span>Zero telemetry</span>
+          <span>·</span>
+          <span>100% local Markdown</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span class="footer-brand">hush<span class="accent-dot">.</span></span>
+      <span class="footer-note">Designed for stillness · hush.srlgpta.xyz</span>
+    </div>
+  </footer>
+
+  <div class="toast hidden" id="site-toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

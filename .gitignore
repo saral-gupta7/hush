@@ -1,0 +1,16 @@
+# Swift / macOS
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+dist/
+Hush.app/
+.DS_Store
+
+# Web
+web/node_modules/
+web/dist/
+web/.vercel/
+.vercel/
+*.log
