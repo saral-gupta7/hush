@@ -1125,19 +1125,169 @@ fn animations_can_be_switched_off() {
     win.type_keys("ferry\n");
     assert!(win.0.find("editor").is_some());
 }
-#[test]
-fn every_scene_renders_at_every_size() {
+/// Every scene at one size and zoom. One test each, so they run side by side.
+fn scenes(size: (f32, f32), zoom: f32) {
     for (name, set) in spec().scenes {
-        for size in [(460., 620.), (1000., 720.)] {
-            for zoom in [0.7, 1., 1.8] {
-                let mut rt = App::new(spec()).headless_runtime(size, Env::new(true, 1.));
-                rt.update(|s, _| {
-                    set(s);
-                    s.settings.zoom = zoom
-                });
-                rt.frame(0.05);
-                assert!(rt.find("toolbar").is_some(), "{name}");
-            }
-        }
+        let mut rt = App::new(spec()).headless_runtime(size, Env::new(true, 1.));
+        rt.update(|s, _| {
+            set(s);
+            s.settings.zoom = zoom
+        });
+        rt.frame(0.05);
+        assert!(
+            rt.find("toolbar").is_some() || rt.find("setup").is_some(),
+            "{name}"
+        );
     }
+}
+macro_rules! scene_tests {
+    ($($name:ident $size:expr, $zoom:expr;)*) => {
+        $(#[test]
+        fn $name() {
+            scenes($size, $zoom)
+        })*
+    };
+}
+scene_tests! {
+    scenes_small (460., 620.), 1.;
+    scenes_small_zoomed_out (460., 620.), 0.7;
+    scenes_small_zoomed_in (460., 620.), 1.8;
+    scenes_wide (1180., 780.), 1.;
+    scenes_wide_zoomed_out (1180., 780.), 0.7;
+    scenes_wide_zoomed_in (1180., 780.), 1.8;
+}
+/// A window wide enough for the sidebar, on a vault in `root`.
+fn wide(set: impl FnOnce(&mut State) + 'static) -> Window {
+    let mut rt = App::new(AppSpec {
+        init: State::default,
+        setup: None,
+        ..spec()
+    })
+    .headless_runtime((1180., 780.), Env::new(true, 1.));
+    rt.update(|s, _| {
+        s.apply_theme();
+        set(s)
+    });
+    rt.frame(0.);
+    Window(rt, 0.)
+}
+#[test]
+fn a_missing_folder_offers_ways_on() {
+    let dir = tempdir().unwrap();
+    let gone = dir.path().join("gone");
+    let old = dir.path().join("old");
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("kept.md"), "# Kept").unwrap();
+    let (g, o) = (gone.clone(), old.clone());
+    let mut win = wide(move |s| {
+        s.settings.root = g.clone();
+        s.settings.welcomed = true;
+        s.known = vec![o];
+        s.wake = Some(Arc::new(|| {}));
+        s.switch_root(g)
+    });
+    assert_eq!(win.0.state.model.page, "missing");
+    assert!(win.0.state.error.is_empty(), "no dead-end dialog");
+    // Shortcuts for pages that need notes do nothing yet.
+    win.send(Key::Command('n'));
+    win.send(Key::Command('k'));
+    assert_eq!(win.0.state.model.page, "missing");
+    // Choose a folder, Look again, then the folder known from before.
+    win.click("place-1");
+    assert_eq!(win.0.state.model.page, "missing");
+    win.type_keys("j\n");
+    win.step();
+    assert_eq!(win.0.state.model.page, "all");
+    assert_eq!(win.0.state.settings.root, old);
+    // A folder that comes back opens on Look again.
+    let g = gone.clone();
+    win.0.update(move |s, _| {
+        s.settings.root = g.clone();
+        s.switch_root(g)
+    });
+    win.step();
+    assert_eq!(win.0.state.model.page, "missing");
+    fs::create_dir(&gone).unwrap();
+    win.click("place-1");
+    assert_eq!(win.0.state.model.page, "all");
+}
+#[test]
+fn the_first_run_sets_up_a_folder_theme_and_keys() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("Notes");
+    let r = root.clone();
+    let mut win = wide(move |s| {
+        s.wake = Some(Arc::new(|| {}));
+        s.known = vec![];
+        s.welcome();
+        // Stands in for the default folder in Documents.
+        s.action = format!("setup-root:{}", r.display())
+    });
+    win.step();
+    win.step();
+    assert_eq!(win.0.state.step, 1);
+    assert!(!root.exists(), "nothing is written before the last step");
+    win.send(Key::Right);
+    assert_eq!(win.0.state.settings.theme, finder::THEMES[1].id);
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.step, 2);
+    win.send(Key::Escape);
+    assert_eq!(win.0.state.step, 1);
+    win.send(Key::Enter);
+    win.click("place-0");
+    win.step();
+    let s = &win.0.state;
+    assert_eq!(s.model.page, "all");
+    assert!(!s.settings.vim && s.settings.welcomed);
+    assert!(root.join("Welcome.md").exists());
+}
+#[test]
+fn an_existing_folder_gets_no_welcome_note() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_owned();
+    let mut win = wide(move |s| {
+        s.wake = Some(Arc::new(|| {}));
+        s.welcome();
+        s.action = format!("setup-root:{}", root.display())
+    });
+    win.step();
+    win.type_keys("\n\n");
+    win.step();
+    assert_eq!(win.0.state.model.page, "all");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+#[test]
+fn the_sidebar_opens_notes_and_keeps_the_keyboard() {
+    let mut win = wide(|s| {
+        *s = State::demo();
+        s.model.page = "all".into();
+        s.refresh()
+    });
+    assert!(win.0.find("sidebar").is_some());
+    let id = win.0.state.recent[1].id.clone();
+    win.click(&format!("recent-{id}"));
+    assert_eq!(win.0.state.current.as_ref().unwrap().id, id);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.click("mode-Read");
+    assert!(win.0.state.reading);
+    win.click("mode-Write");
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.click("side-Travel");
+    assert_eq!(win.0.state.model.folder, "Travel");
+    win.send(Key::Command('\\'));
+    assert!(win.0.find("sidebar").is_none_or(|(x, _)| x > 60.));
+    assert!(!win.0.state.settings.sidebar);
+}
+#[test]
+fn errors_have_buttons() {
+    let mut win = editing("text", 0);
+    win.0
+        .update(|s, _| s.error = "Skipped 2 unreadable files or folders".into());
+    win.step();
+    win.click("dismiss");
+    assert!(win.0.state.error.is_empty());
+    win.0.update(|s, _| s.error = "Again".into());
+    win.step();
+    win.send(Key::Enter);
+    assert!(win.0.state.error.is_empty());
 }

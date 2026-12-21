@@ -130,6 +130,8 @@ if (!still) {
   const caret = document.createElement("span");
   const rest = document.createElement("span");
   caret.className = "caret";
+  // A word joiner gives the cursor a place on the line it follows, even where the line wraps.
+  caret.textContent = "\u2060";
   rest.className = "rest";
   title.setAttribute("aria-label", text);
   title.replaceChildren(typed, caret, rest);

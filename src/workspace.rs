@@ -19,6 +19,10 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.apply_theme();
     s.vim = vim::Vim::load(&s.settings);
     s.model.page = "all".into();
+    s.known = vault::known(&s.settings);
+    if !s.settings.welcomed {
+        return s.welcome();
+    }
     let path = s.settings.root.clone();
     if path == Settings::default().root && !path.exists() {
         let _ = std::fs::create_dir_all(&path);
@@ -90,6 +94,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     s.selected = Some(i)
                 }
             }
+            // Unsaved text stays on screen; otherwise offer another folder.
+            Err(_) if !s.settings.root.is_dir() && s.dirty.is_none() => s.missing(),
             Err(e) => s.error = e.to_string(),
         }
     }
@@ -115,6 +121,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     | "sync"
                     | "counts"
                     | "split"
+                    | "sidebar"
                     | "pick"
                     | "filter"
                     | "larger"
@@ -292,6 +299,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("prev-tab", "Previous tab"),
     ("task", "Toggle task"),
     ("motion", "Toggle animations"),
+    ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
     ("vim", "Toggle Vim"),
@@ -329,12 +337,19 @@ impl State {
         if let Some(h) = &self.handle {
             h.open()
         }
+        if self.setting_up() {
+            return;
+        }
         self.panel = "capture".into();
         tx.focus("capture", false)
     }
-    fn switch_root(&mut self, path: PathBuf) {
+    pub(crate) fn switch_root(&mut self, path: PathBuf) {
         if !path.is_dir() {
-            self.error = "Cannot open vault. Choose an existing folder.".into();
+            if path == self.settings.root {
+                self.missing()
+            } else {
+                self.error = format!("{} isn’t a folder Hush can open.", path.display())
+            }
             return;
         }
         self.last_write = None;
@@ -356,6 +371,7 @@ impl State {
         self.selected.and_then(|i| self.model.notes.get(i))
     }
     pub fn refresh(&mut self) {
+        self.index();
         let m = &mut self.model;
         m.preview = self.settings.preview;
         let pins = self.settings.pins.get(&self.settings.root);
@@ -827,7 +843,14 @@ impl State {
         {
             return Ok(());
         }
+        if self.setup_action(cmd, id, tx) {
+            return Ok(());
+        }
         match cmd {
+            "sidebar" => {
+                self.settings.sidebar = !self.settings.sidebar;
+                self.persist()
+            }
             "all" => self.goto("all", tx),
             "home" => {
                 self.model.folder.clear();
@@ -1095,6 +1118,7 @@ impl State {
             "dismiss" => self.error.clear(),
             "vault" => {
                 self.panel.clear();
+                self.error.clear();
                 if !self.demo {
                     tx.open_folder(
                         rune::FileDialogOptions::default(),
@@ -1499,11 +1523,17 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
     let shift = e.mods.shift;
     if !s.error.is_empty() {
-        if *key == Key::Escape {
-            s.act("dismiss");
-            return true;
+        match key {
+            Key::Escape => s.act("dismiss"),
+            // Return takes the filled button.
+            Key::Enter => s.act(if crate::panels::keepable(s) {
+                "copy"
+            } else {
+                "dismiss"
+            }),
+            _ => return false,
         }
-        return false;
+        return true;
     }
     // ⌘ zooms the whole app, whatever is on screen. ⌃ changes only the note's text.
     if let Key::Command(c) = key
@@ -1517,6 +1547,9 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     {
         s.act(act);
         return true;
+    }
+    if s.setting_up() && s.panel.is_empty() {
+        return crate::welcome::keys(s, e, tx);
     }
     match s.panel.as_str() {
         "" => {}
@@ -1632,6 +1665,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if editor { "pin" } else { "pinNote" }
     } else if finder && e.is_command('\\') {
         "split"
+    } else if e.is_command('\\') {
+        "sidebar"
     } else if finder && *key == Key::Escape {
         "close"
     } else if finding && *key == Key::Escape {

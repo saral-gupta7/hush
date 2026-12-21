@@ -1,87 +1,147 @@
-# Hush
+<p align="center"><img src="web/apple-touch-icon.png" width="88" alt="" /></p>
+<h1 align="center">Hush</h1>
+<p align="center">A quiet, keyboard-first Markdown notebook for Mac.<br />Your notes stay as plain files in your own folder.</p>
+<p align="center"><a href="https://hush.srlgpta.xyz/Hush.dmg"><b>Download for Mac</b></a> · <a href="https://hush.srlgpta.xyz">Website</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#build-from-source">Build</a></p>
 
-A local Markdown notebook for Mac. Open a folder, find a note by a few letters of its name, and write in a single column with visible Vim modes. [Download for Mac](https://hush.srlgpta.xyz/Hush.dmg) · [Website](https://hush.srlgpta.xyz)
+![The Hush home page in Fuji Dusk, with the sidebar on the left](web/shots/home-fuji-dusk.webp)
 
-![All notes in Fuji Dusk](web/shots/home-fuji-dusk.webp)
+- **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
+- **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
+- **Sixteen themes,** each with its own painting.
+- **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
+- **Tabs, a sidebar, pinned notes** and a quick capture shortcut that works from any app.
+- **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
 
 ## Install
 
-Download `Hush.dmg`, open it, and drag Hush to Applications. The build is universal (Apple Silicon and Intel) and needs macOS 15 or later. It is ad-hoc signed, not notarized, so the first launch is blocked: open **System Settings → Privacy & Security** and choose **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Hush.app`.
-
-## Build on macOS
-
-Use Xcode Command Line Tools and stable Rust with Cargo. The first build downloads and compiles Rune and its dependencies.
+1. Download [Hush.dmg](https://hush.srlgpta.xyz/Hush.dmg), open it, and drag Hush to Applications. It runs on Apple Silicon and Intel, on macOS 15 or later.
+2. Open Hush. macOS blocks the first launch because the app is not notarized by Apple.
+3. Go to **System Settings → Privacy & Security** and choose **Open Anyway**. Or run:
 
 ```sh
-./Scripts/bundle_app.sh          # dist/Hush.app
-./Scripts/bundle_app.sh --dmg    # also dist/Hush.dmg
-open dist/Hush.app
+xattr -dr com.apple.quarantine /Applications/Hush.app
 ```
 
-The script builds a universal binary when the `x86_64-apple-darwin` target is installed (`rustup target add x86_64-apple-darwin`) and ad-hoc signs the bundle. For development, run `cargo run --locked`.
+## First run
 
-## Working with notes
+![Choosing a theme during setup](docs/welcome.webp)
 
-Hush opens on a home page with the day, a search line, up to three pinned notes as cards, and every other note on one line each. The strokes beside the date count the notes last edited on each of the past 30 days. Choose a folder with ⇧⌘O or use the default `~/Documents/Hush`. The app reads UTF-8 Markdown files with the extensions `.md` and `.markdown`. Hidden entries, symlinks, and attachment folders are skipped. The app keeps note contents in memory, so memory use depends on the size of your vault. Folders with no Markdown inside are hidden. New notes go into the folder shown in the breadcrumb, and the file is named after the note's first line, or `Untitled.md` until it has one.
+On a new Mac, Hush asks three things: where your notes live, which theme you like, and whether you want Vim keys. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A brand new folder gets one `Welcome.md`; a folder you already have is left as it is.
 
-| Shortcut | Action |
+If your notes folder later goes missing, for example because a drive isn't connected, Hush says so and lets you look again, choose another folder, or start a new one.
+
+## Using Hush
+
+![A note open in the editor](docs/editor.webp)
+
+**Home** shows the day, a search line, your pinned notes and everything else on one line each. The strokes beside the date count the notes last edited on each of the past 30 days.
+
+**The sidebar** holds pinned notes, folders and recent notes. ⌘\ hides it, and it steps aside by itself in a narrow window.
+
+**Files.** Hush reads `.md` and `.markdown` files, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. Pasted and dropped images go into `attachments/`.
+
+**Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
+
+**Settings** (⌘,) cover the theme, font, banner, text size and zoom, plus switches for glass, animations, the sidebar, Vim and more. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+
+### Shortcuts
+
+Press ⌘/ in the app for the full list.
+
+| Notes | |
 | --- | --- |
-| ⌘K | Find a note by name. Home searches in place; over an open note the finder comes up |
-| ⇧⌘K | Also search the text inside notes, or stop |
-| ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
-| ⌘W | Close the tab, or the window from home |
-| ⇧⌘P | Run a command. Typing `>` in the finder does the same |
-| ↑ / ↓ or Ctrl-K / Ctrl-J | Move the finder selection |
-| Return / Escape | Open a match or go back |
-| ⌘N | Create a note using the current search as its title |
-| ⌘P | Pin or unpin a note |
-| ⌘\ | Toggle the finder preview |
-| ⇧⌘H or ⌘[ | Go home to All notes |
-| ⇧⌘O | Open a folder |
-| ⇧⌘B | Change the banner on this note |
-| ⌘= / ⌘− / ⌘0 | Zoom the whole app |
-| ⌃= / ⌃− / ⌃0 | Size of the note's text only |
-| ⌘B / ⌘I | Bold or italic |
+| ⌘K | Find a note by name |
+| ⇧⌘K | Also search the text inside notes |
+| ⌘N | New note |
+| ⌘P | Pin or unpin |
+| ⇧⌘H | Home |
+| ⇧⌘Space | Capture a thought from any app; ⌘Return adds it to `Inbox.md` |
+
+| Writing | |
+| --- | --- |
+| ⌘B / ⌘I | Bold / italic |
 | ⌘Return | Add or tick a checkbox |
-| ⇧⌘R | Toggle reading mode |
-| ⇧⌘T | Theme picker: arrows preview, Return applies, Escape reverts |
-| ⇧⌘F | Font picker, with the same keys |
-| ⌘, | Open settings. j/k move, h/l change, Return toggles |
-| ⌘/ or ? | Show every shortcut |
-| ⇧⌘Space | Capture a thought while Hush is running. ⌘Return appends it to Inbox.md |
+| Tab / ⇧Tab | Nest a list item in or out |
+| ⇧⌘R | Reading mode |
+| ⇧⌘B | Change this note's banner |
 
-Hush saves after a brief pause and flushes edits when you leave a note. If an open note is deleted outside Hush, the app returns home and offers to restore the text as a new note. If the file changed on disk, **Save a copy** keeps your edits in a separate Markdown file. Pasted and dropped images go into `attachments/` with relative links. File rename and Move to Trash are available from the editor’s **…** menu. Pins and preferences live in `~/Library/Application Support/Hush/preferences.json`. The first run can import vault, pin, and editor settings from the previous macOS version.
+| Window | |
+| --- | --- |
+| ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
+| ⌘W | Close the tab |
+| ⌘\ | Show or hide the sidebar (in the finder, its preview) |
+| ⌘= / ⌘− / ⌘0 | Zoom the whole app |
+| ⌃= / ⌃− / ⌃0 | Size of the note's text |
+| ⇧⌘P | Run a command |
+| ⇧⌘T / ⇧⌘F | Choose a theme / font |
+| ⇧⌘O | Open a folder |
 
-On the home page, bare keys navigate: `j`/`k` move, Return opens, `/` finds, `n` creates, `p` pins, `d` moves a note to the Trash, `f` lists folders, `t` opens themes, `g`/`G` jump to the top or bottom, and Tab / Shift-Tab step through folders. In the folder list, `d` moves a folder to the Trash. Both ask first.
-
-Settings hold the theme, the font, the home banner, text size, and app zoom, and toggles for glass, animations, Vim, word counts, the finder preview, and more. Turning **Glass** off makes the window and panels solid.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `d` moves a note to the Trash (it asks first), `f` lists folders and `t` opens themes.
 
 ### Markdown
 
-A note is listed under its file name. An opening `# Title` is centred at the top of the page. Notes render as you type. Dashes become bullets (disc, ring, then square as lists nest), `[ ]`, `[x]`, `[/]` and `[-]` become checkboxes, and `---` becomes a line. Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are styled too. Heading and quote marks return on the cursor's line, and inline marks return when the cursor touches them. The cursor skips bullets, numbers and checkboxes. The file always keeps plain Markdown. Tables stay as text.
-
-Return continues a list, and Return on an empty item ends it. Tab and Shift-Tab nest an item, Backspace after a marker removes it, and numbered lists renumber themselves.
-
-### Themes and icons
-
-There are 16 themes, 12 dark and 4 light, defined in `web/themes.json`. Each has its own banner in `assets/art/`, painted by `Scripts/art/paint.py` except for the two Fuji illustrations. Paper Mono is the default font. Geist Mono, Geist, Host Grotesk and Inter are bundled (all under the SIL Open Font License, in `assets/fonts/`), and the picker lists every installed font. The bullets and checkboxes are small fonts built by `Scripts/fonts/marks.py`. The app icon comes from `Scripts/icons/`, which holds three designs. Run `Scripts/icons/make_icns.sh enso` (or `dusk`, `cursor`) and rebuild to switch. It needs `rsvg-convert`.
+Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are drawn as you type. An opening `# Title` is centred at the top of the page. Marks come back when the cursor touches them. Return continues a list, and Return on an empty item ends it. Tables stay as text.
 
 ### Vim
 
-New notes start in Insert mode. Existing notes open in Normal mode when Vim is enabled. Use `i` to write and Escape to return to Normal mode. Normal mode draws a block cursor, Insert a thin bar, and the status line shows a colored pill for the mode. Hush implements Vim's normal, insert, replace, visual and visual-line modes with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search, `:s`, and `ZZ`, `:w`, `:q`, `:wq`, `gt` for files and tabs. Yanks and deletes use the Mac clipboard, like Neovim with `clipboard=unnamedplus`. Visual block mode, folds, windows and Vimscript are not there. Space followed by `mr` opens reading mode.
+Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured label show the mode.
 
-The optional Neovim setting reads supported literal mappings from `init.lua`, `lua/config/keymaps.lua`, and `lua/keymaps.lua` under the configured Neovim directory. Supported mappings are `jk` to Escape, `cw` to yank the inner word, and `cp` to replace text inside double quotes with the yank register. Hush never runs Lua or loads Neovim plugins.
+Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds, splits and Vimscript are not included.
 
-## Implementation and checks
+Hush can also pick up a few simple mappings from your Neovim config: `jk` for Escape, `cw` to yank the inner word, and `cp` to replace the text inside double quotes. It never runs your Lua or loads plugins.
 
-The desktop app is Rust throughout. It starts from [Rune’s hello example](https://github.com/anomalyco/rune/tree/1e5d03304502a6ab1e0d1896f06fcc160400852f/examples/hello). The native window, text editor, virtual lists, dialogs, tray, shortcuts, and headless test runtime all use Rune. Cargo pins the same Rune revision for the UI and image decoding. The static website under `web/` shares the artwork and theme definitions.
+## Build from source
+
+You need the Xcode Command Line Tools and stable Rust. The first build also compiles Rune.
+
+```sh
+cargo run --locked               # run a development build
+./Scripts/bundle_app.sh          # dist/Hush.app
+./Scripts/bundle_app.sh --dmg    # and dist/Hush.dmg
+```
+
+The script builds for both Apple Silicon and Intel once you have run `rustup target add x86_64-apple-darwin`.
+
+### Try it without touching your settings
+
+`HUSH_VAULT` opens a folder you choose, and neither reads nor writes your preferences. Add `HUSH_WELCOME=1` to see the first run.
+
+```sh
+HUSH_VAULT=/tmp/notes HUSH_WELCOME=1 cargo run --locked
+```
+
+### Checks
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo test --release --locked
-cargo run --locked -- --scene finder --snap target/finder.png --tree target/finder.json
 ```
 
-Use the debug build for Rune’s headless CLI. Available scenes are `finder`, `search`, `home-search`, `inside`, `tabs`, `dawn`, `blank`, `library`, `library-dawn`, `editor`, `insert`, `themes`, `fonts`, `settings`, `keys`, `compact`, `empty`, `solid`, `folders`, `trash`, `gone`, `banner-note`, `long`, `marks`, and `solid-editor`. Set `HUSH_SCENE_THEME` or `HUSH_SCENE_FONT` to render a scene in another theme or font. Scenes use sample notes. To test real file operations separately, set `HUSH_VAULT` to a temporary folder. This bypasses saved preferences and disables preference writes.
+A development build can also draw any screen to a file without opening a window:
+
+```sh
+cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
+```
+
+Scenes include `library`, `editor`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-keys`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+
+### Where things are
+
+| Path | |
+| --- | --- |
+| `src/lib.rs` | App state, palette and shared controls |
+| `src/workspace.rs` | Keys, actions, tabs and saving |
+| `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
+| `src/editor.rs`, `src/vim.rs` | Markdown drawing and Vim |
+| `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |
+| `src/welcome.rs` | First run and the missing-folder page |
+| `src/vault.rs` | Files and preferences |
+| `assets/`, `Scripts/` | Art, fonts, icon and bundling |
+| `web/` | The website; `web/themes.json` defines the themes for both |
+
+## Credits
+
+Built on [Rune](https://github.com/anomalyco/rune). Paper Mono, Geist, Geist Mono, Host Grotesk and Inter are bundled under the SIL Open Font License; see `assets/fonts/`.
+
+Made by [Saral Gupta](https://x.com/srlgpt_a).

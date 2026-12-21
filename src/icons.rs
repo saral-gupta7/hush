@@ -75,3 +75,18 @@ pub static INSIDE: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M3 5h18M3 11h6M3 17h6"/><circle cx="15.5" cy="14.5" r="4"/><path d="m18.5 17.5 3 3"/></g>"#,
 };
+pub static SIDE: Icon = Icon {
+    name: "hush-side",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></g>"#,
+};
+pub static RETRY: Icon = Icon {
+    name: "hush-retry",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.5"/></g>"#,
+};
+pub static KEYS: Icon = Icon {
+    name: "hush-keys",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.1m3.6 0h.1m3.6 0h.1m3.6 0h.1M8 14h8"/></g>"#,
+};

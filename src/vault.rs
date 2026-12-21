@@ -32,6 +32,10 @@ pub struct Settings {
     pub zoom: f32,
     /// Let the finder look inside notes as well as at their names.
     pub inside: bool,
+    /// Folders and recent notes beside the page.
+    pub sidebar: bool,
+    /// The first run is done.
+    pub welcomed: bool,
     /// Family used for the whole app: a bundled font or any installed one.
     pub font: String,
     /// Library banner: auto, a scene id, or none.
@@ -59,6 +63,8 @@ impl Default for Settings {
             motion: true,
             zoom: 1.,
             inside: false,
+            sidebar: true,
+            welcomed: false,
             font: "Paper Mono".into(),
             banner: "auto".into(),
             banners: HashMap::new(),
@@ -73,13 +79,18 @@ impl Settings {
         if let Some(dir) = std::env::var_os("HUSH_VAULT") {
             return Self {
                 root: dir.into(),
+                welcomed: std::env::var_os("HUSH_WELCOME").is_none(),
                 ..Self::default()
             };
         }
         if let Ok(data) = fs::read(prefs())
-            && let Ok(settings) = serde_json::from_slice(&data)
+            && let Ok(settings) = serde_json::from_slice::<Self>(&data)
         {
-            return settings;
+            // Saved settings mean Hush has run here before.
+            return Self {
+                welcomed: true,
+                ..settings
+            };
         }
         let mut settings = Self::default();
         // Import existing Hush preferences once. Never write the original plist.
@@ -91,6 +102,7 @@ impl Settings {
                 .and_then(|v| v.as_data())
             && let Ok(old) = serde_json::from_slice::<serde_json::Value>(b)
         {
+            settings.welcomed = true;
             if let Some(path) = old["vaultPath"].as_str() {
                 settings.root = path.into()
             }
@@ -117,7 +129,8 @@ impl Settings {
         settings
     }
     pub fn persist(&self) -> io::Result<()> {
-        if std::env::var_os("HUSH_VAULT").is_some() {
+        // Tests and trial runs never touch the real settings.
+        if cfg!(test) || std::env::var_os("HUSH_VAULT").is_some() {
             return Ok(());
         }
         let p = prefs();
@@ -130,6 +143,25 @@ impl Settings {
             pins.insert(id.into());
         }
     }
+}
+/// Folders that already hold notes: ones Hush had open before, then Obsidian's vaults.
+pub fn known(settings: &Settings) -> Vec<PathBuf> {
+    let obsidian = fs::read(home().join("Library/Application Support/obsidian/obsidian.json"))
+        .ok()
+        .and_then(|d| serde_json::from_slice::<serde_json::Value>(&d).ok());
+    let vaults = obsidian
+        .as_ref()
+        .and_then(|v| v["vaults"].as_object())
+        .into_iter()
+        .flat_map(|v| v.values())
+        .filter_map(|v| v["path"].as_str().map(PathBuf::from));
+    let mut out: Vec<PathBuf> = vec![];
+    for path in settings.pins.keys().cloned().chain(vaults) {
+        if path != settings.root && path.is_dir() && !out.contains(&path) {
+            out.push(path)
+        }
+    }
+    out
 }
 fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     replace(path, data, None)

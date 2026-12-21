@@ -4,8 +4,10 @@ mod editor;
 mod finder;
 mod library;
 mod panels;
+mod sidebar;
 mod vault;
 mod vim;
+mod welcome;
 mod workspace;
 use rune::{Key, KeyEvent, TextEdit, Tx, text_input};
 use std::{
@@ -86,6 +88,8 @@ struct Palette {
     match_color: Color,
     light: bool,
     glass: bool,
+    /// Drawing on the card beside the sidebar.
+    framed: bool,
 }
 impl Palette {
     /// A third hue between the two accents, used for Visual mode.
@@ -121,6 +125,7 @@ impl Model {
             match_color: c(6, "#ffbd94", "#b44621"),
             light: self.light,
             glass,
+            framed: false,
         }
     }
 }
@@ -170,6 +175,14 @@ pub struct State {
     target: Option<(bool, String)>,
     /// Message for the note-removed dialog.
     notice: String,
+    /// The sidebar's lists: pinned notes, recent notes, and top folders with their counts.
+    shelf: Vec<Note>,
+    recent: Vec<Note>,
+    counts: Vec<(String, usize)>,
+    thumbs: std::cell::RefCell<std::collections::HashMap<&'static str, Pixels>>,
+    /// Where the first run is, and folders it can offer.
+    step: usize,
+    known: Vec<std::path::PathBuf>,
     /// The native appearance last requested, so the desktop blur matches the theme.
     scheme: Option<bool>,
 }
@@ -386,6 +399,9 @@ fn scrim(p: Palette, close: &'static str) -> El {
 }
 /// The window background: theme colour over the desktop blur, or solid with glass off.
 fn backdrop(e: El, p: Palette) -> El {
+    if p.framed {
+        return e.fill(p.bg.alpha(if p.glass { 0.94 } else { 1. }));
+    }
     // Headless renders have no desktop behind them, only the material's flat fallback.
     if p.glass && !rune::is_headless() {
         // The native view replaces its own element's fill, so the tint is a layer above it.
@@ -423,6 +439,45 @@ fn button(content: El, id: &'static str, title: &'static str, p: Palette) -> El 
         .press_scale(0.96)
         .on_press(move |s: &mut State| s.act(id))
         .child(content)
+}
+/// A filled button standing on a hard edge. It goes down when pressed.
+fn solid(title: &str, id: &'static str, key: &str, p: Palette) -> El {
+    let c = raised(title, id, p)
+        .fill(p.accent)
+        .shadow(2., 0., p.accent.mix(p.shade(), 0.55))
+        .child(label(title, 13., 600., p.bg));
+    if key.is_empty() {
+        c
+    } else {
+        c.child(code(key, 11.5, p.bg.alpha(0.7)))
+    }
+}
+/// The quieter button beside it.
+fn outline(title: &str, id: &'static str, key: &str, p: Palette) -> El {
+    let c = raised(title, id, p)
+        .fill(p.pop.mix(p.ink, 0.03))
+        .border(1., p.ink.alpha(0.2))
+        .shadow(2., 0., p.ink.alpha(0.2))
+        .child(label(title, 13., 520., p.ink));
+    if key.is_empty() {
+        c
+    } else {
+        c.child(code(key, 11., p.soft))
+    }
+}
+fn raised(title: &str, id: &'static str, _: Palette) -> El {
+    row()
+        .key(id)
+        .role("button")
+        .label(title.to_owned())
+        .h(32.)
+        .px(14.)
+        .gap(8.)
+        .radius(5.)
+        .items_center()
+        .motion(tok::motion::SNAPPY)
+        .press_scale(0.97)
+        .on_press(move |s: &mut State| s.act(id))
 }
 fn keycap(name: &str, p: Palette) -> El {
     row()
@@ -501,9 +556,9 @@ fn tab(name: &str, on: bool, dirty: bool, i: usize, most: f32, p: Palette) -> El
 /// The bar along the top: open notes as tabs, then tools.
 fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let editor = s.base() == "editor";
-    let slim = w < 680.;
+    let slim = w < if p.framed { 480. } else { 680. };
     // The traffic lights keep their size when the app zooms.
-    let lights = 84. / s.settings.zoom;
+    let lights = if p.framed { 10. } else { 84. / s.settings.zoom };
     let mut bar = row()
         .key("toolbar")
         .absolute(0., 0.)
@@ -513,6 +568,9 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         .pl(lights)
         .pr(12.)
         .gap(2.);
+    if !p.framed && w >= 820. {
+        bar = bar.child(tool(&SIDE, "sidebar", "Show sidebar  ⌘\\", p))
+    }
     // Home never scrolls under the bar, so only the editor frosts it.
     if editor {
         bar = if p.glass {
@@ -531,6 +589,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let tabs = s.tab_names();
     if !tabs.is_empty() {
         let tools = match (editor, slim) {
+            (true, _) if p.framed => 240.,
             (true, true) => 150.,
             (true, false) => 300.,
             _ => 90.,
@@ -561,6 +620,9 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     }
     bar = bar.child(space().h_full().window_drag());
     if editor {
+        if p.framed {
+            bar = bar.child(write_or_read(s, p))
+        }
         let mut find = row()
             .gap(7.)
             .items_center()
@@ -568,7 +630,10 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         if !slim {
             find = find.child(keycap("⌘K", p))
         }
-        bar = bar.child(button(find, "find", "Find a note  ⌘K", p));
+        // The sidebar has its own.
+        if !p.framed {
+            bar = bar.child(button(find, "find", "Find a note  ⌘K", p))
+        }
         if !slim {
             bar = bar
                 .child(button(
@@ -579,12 +644,52 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
                 ))
                 .child(tool(&IMAGE, "note-banner", "Note banner  ⇧⌘B", p))
         }
-        bar = bar.child(tool(&PEN, "new", "New note  ⌘N", p))
+        if !p.framed {
+            bar = bar.child(tool(&PEN, "new", "New note  ⌘N", p))
+        }
+    }
+    if p.framed {
+        return bar;
     }
     if !(editor && slim) {
         bar = bar.child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
     }
     bar.child(tool(&MORE, "more", "Settings  ⌘,", p))
+}
+/// Editing and reading, side by side.
+fn write_or_read(s: &State, p: Palette) -> El {
+    let half = |name: &'static str, on: bool| {
+        let r = row()
+            .key(format!("mode-{name}"))
+            .role("button")
+            .label(name)
+            .help("Reading mode  ⇧⌘R")
+            .h(24.)
+            .px(10.)
+            .radius(4.)
+            .items_center()
+            .motion(tok::motion::SNAPPY)
+            .child(label(
+                name,
+                12.,
+                if on { 560. } else { 440. },
+                if on { p.ink } else { p.soft },
+            ));
+        if on {
+            r.fill(p.ink.alpha(0.1))
+        } else {
+            r.hover_fill(p.hover)
+                .on_press(|s: &mut State| s.act("reading"))
+        }
+    };
+    row()
+        .mr(6.)
+        .padding(2.)
+        .gap(2.)
+        .radius(6.)
+        .border(1., p.ink.alpha(0.13))
+        .child(half("Write", !s.reading))
+        .child(half("Read", s.reading))
 }
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
@@ -618,10 +723,21 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (w, h) = cx.window_size();
     let bar = (50. / zoom).max(36.);
-    let mut root = match s.base() {
-        "editor" => editor::view(s, cx, p, w, h, bar),
-        _ => library::view(s, p, w, h, bar),
+    let framed = s.framed(w);
+    let on = Palette { framed, ..p };
+    let (pw, ph) = if framed {
+        (w - sidebar::WIDE - 8., h - 16.)
+    } else {
+        (w, h)
     };
+    let mut root = match s.base() {
+        "editor" => editor::view(s, cx, on, pw, ph, bar),
+        "welcome" | "missing" => welcome::view(s, p, w, h, bar),
+        _ => library::view(s, on, pw, ph, bar),
+    };
+    if framed {
+        root = sidebar::frame(s, root, p, (w, h), bar)
+    }
     if s.model.page == "finder" {
         root = finder::notes(s, root, p, w, h)
     }
@@ -714,6 +830,32 @@ pub fn spec() -> AppSpec<State> {
                 s.search.set_caret(3);
                 s.model.query = "tea".into();
                 s.refresh()
+            }),
+            ("welcome", |s| {
+                *s = State::demo();
+                s.known = vec!["/Users/you/Documents/Obsidian Vault".into()];
+                s.welcome()
+            }),
+            ("welcome-theme", |s| {
+                *s = State::demo();
+                s.welcome();
+                s.step = 1
+            }),
+            ("welcome-keys", |s| {
+                *s = State::demo();
+                s.welcome();
+                s.step = 2
+            }),
+            ("missing", |s| {
+                *s = State::demo();
+                s.settings.root = "/Volumes/Work/Notes".into();
+                s.missing()
+            }),
+            ("error", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.dirty = Some(9e9);
+                s.error = "Save failed. This note changed on disk since you opened it.".into()
             }),
             ("themes", |s| {
                 *s = State::demo();
@@ -810,7 +952,7 @@ pub fn spec() -> AppSpec<State> {
         ],
         fonts: FACES,
         families: ("Paper Mono", "Paper Mono"),
-        ..AppSpec::new("Hush", (1000., 720.), State::default, view)
+        ..AppSpec::new("Hush", (1180., 780.), State::default, view)
     }
 }
 

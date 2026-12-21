@@ -230,7 +230,7 @@ fn card(s: &State, i: usize, p: Palette) -> El {
             .w_full()
             .items_center()
             .gap(6.)
-            .child(icon(&PIN, 11.).color(p.accent))
+            .child(sidebar::picture(s, &n.folder, 16., p))
             .child(
                 code(
                     if n.folder.is_empty() {
@@ -399,13 +399,17 @@ fn search(s: &State, p: Palette, room: f32) -> El {
             .child(label("Find a note", 13., 450., p.soft).grow(1.).min_w(0.))
             .child(code("⌘K", 11., p.soft))
     };
-    row()
+    let bar = row()
         .key("actions")
         .w_full()
         .items_center()
         .gap(4.)
-        .child(line)
-        .child(act(&PEN, "New note", "⌘N", "new"))
+        .child(line);
+    // The sidebar has these already.
+    if p.framed {
+        return bar;
+    }
+    bar.child(act(&PEN, "New note", "⌘N", "new"))
         .child(act(&OPEN, "Open folder", "⇧⌘O", "vault"))
 }
 pub fn banner(s: &State, id: &str, w: f32, h: f32, p: Palette) -> Option<El> {
@@ -467,16 +471,17 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     if room > 560. {
         head = head.child(strokes(s, p))
     }
-    root = root.child(
-        col()
-            .w_full()
-            .px(pad)
-            .pt(top)
-            .pb(12.)
-            .child(head)
-            .child(search(s, p, room).mt(18.))
-            .child(chips(s, p, room).mt(10.)),
-    );
+    let mut upper = col()
+        .w_full()
+        .px(pad)
+        .pt(top)
+        .pb(if p.framed { 16. } else { 12. })
+        .child(head)
+        .child(search(s, p, room).mt(18.));
+    if !p.framed {
+        upper = upper.child(chips(s, p, room).mt(10.))
+    }
+    root = root.child(upper);
     if s.loading && m.notes.is_empty() {
         return root
             .child(col().w_full().grow(1.).center().child(label(

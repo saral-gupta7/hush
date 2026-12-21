@@ -72,7 +72,7 @@ impl State {
 pub fn setting_rows(s: &State) -> Vec<&'static str> {
     let mut rows = vec![
         "theme", "themes", "font", "banner", "glass", "motion", "zoom", "size", "vim", "sync",
-        "counts", "split", "inside",
+        "counts", "split", "inside", "sidebar",
     ];
     if s.model.page == "editor" {
         rows.extend(["note-banner", "reading", "rename", "delete"]);
@@ -348,6 +348,14 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             "Match text as well as names  ⇧⌘K",
             switch(set.inside, p),
             p,
+        ))
+        .child(setting(
+            s,
+            "sidebar",
+            "Sidebar",
+            "Folders and recent notes in wider windows  ⌘\\",
+            switch(set.sidebar, p),
+            p,
         ));
     if s.model.page == "editor" {
         c = c
@@ -435,6 +443,7 @@ fn keymap(p: Palette) -> El {
                 (&["⇧⌘F"], "Fonts"),
                 (&["⌘=", "⌘−"], "Zoom the app"),
                 (&["⌃=", "⌃−"], "Note text size"),
+                (&["⌘\\"], "Sidebar"),
                 (&["⌘,"], "Settings"),
                 (&["⌘/"], "This sheet"),
                 (&["⇧⌘Space"], "Quick capture"),
@@ -496,36 +505,9 @@ fn keymap(p: Palette) -> El {
         ));
     row().w_full().gap(14.).child(left).child(right)
 }
-fn item(title: &str, id: String, right: &str, p: Palette) -> El {
-    row()
-        .key(id.clone())
-        .w_full()
-        .h(38.)
-        .px(12.)
-        .items_center()
-        .radius(5.)
-        .role("button")
-        .hover_fill(p.hover)
-        .press_scale(0.99)
-        .on_press(move |s: &mut State| s.act(&id))
-        .child(label(title, 14., 500., p.ink).min_w(0.).grow(1.))
-        .child(label(right, 13., 480., p.accent))
-}
-fn primary(title: &str, id: &'static str, key: &str, p: Palette) -> El {
-    row()
-        .key(id)
-        .h(36.)
-        .px(14.)
-        .gap(8.)
-        .radius(5.)
-        .items_center()
-        .role("button")
-        .label(title.to_owned())
-        .fill(p.accent)
-        .press_scale(0.97)
-        .on_press(move |s: &mut State| s.act(id))
-        .child(label(title, 13.5, 600., p.bg))
-        .child(code(key, 11.5, p.bg.alpha(0.75)))
+/// Unsaved text that can still go into a file of its own.
+pub fn keepable(s: &State) -> bool {
+    s.dirty.is_some() || s.error.starts_with("File removed externally")
 }
 fn field(edit: &TextEdit, key: &'static str, p: Palette) -> El {
     text_input(edit, font(16., 420.))
@@ -563,9 +545,9 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             "Settings",
             600.,
             if s.model.page == "editor" {
-                1240.
+                1292.
             } else {
-                1100.
+                1152.
             },
         ),
         "keys" => ("Keyboard", 720., 860.),
@@ -574,7 +556,19 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         "mkdir" => ("New folder", 460., 178.),
         "delete" => ("Move to Trash?", 440., 158.),
         "capture" => ("Quick capture", 520., 290.),
-        _ => ("Something went wrong", 480., 200.),
+        _ => {
+            // As tall as the message needs.
+            let lines = (s.error.chars().count() as f32 / 48.).ceil().max(1.);
+            (
+                if keepable(s) {
+                    "Not saved yet"
+                } else {
+                    "That didn’t work"
+                },
+                460.,
+                126. + lines * 19.,
+            )
+        }
     };
     let width = width.min(w - 32.);
     let height = natural.min(h - 48.);
@@ -608,7 +602,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                             )
                         })
                         .child(space())
-                        .child(primary("OK", "close", "↵", p)),
+                        .child(solid("OK", "close", "↵", p)),
                 )
         }
         "capture" => {
@@ -629,7 +623,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                         .items_center()
                         .child(code("→ Inbox.md", 12., p.soft))
                         .child(space())
-                        .child(primary("Save", "capture-save", "⌘↵", p)),
+                        .child(solid("Save", "capture-save", "⌘↵", p)),
                 )
         }
         "rename" | "mkdir" => {
@@ -647,7 +641,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                     row()
                         .w_full()
                         .child(space())
-                        .child(primary("Save", "confirm", "↵", p)),
+                        .child(solid("Save", "confirm", "↵", p)),
                 )
         }
         "delete" => {
@@ -673,7 +667,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                     .items_center()
                     .child(code("Restore it from the Trash", 11.5, p.soft))
                     .child(space())
-                    .child(primary("Move to Trash", "confirm", "↵", p)),
+                    .child(solid("Move to Trash", "confirm", "↵", p)),
             )
         }
         _ => {
@@ -684,9 +678,15 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                     .font(font(14., 440.))
                     .color(p.body),
             );
-            if s.dirty.is_some() || s.error.starts_with("File removed externally") {
-                content = content.child(item("Save a copy", "copy".into(), "", p))
-            }
+            let mut foot = row().w_full().pt(8.).gap(10.).justify_end();
+            foot = if keepable(s) {
+                foot.child(outline("Keep editing", "dismiss", "esc", p))
+                    .child(solid("Save a copy", "copy", "↵", p))
+            } else {
+                foot.child(outline("Open folder…", "vault", "", p))
+                    .child(solid("OK", "dismiss", "↵", p))
+            };
+            content = content.child(foot)
         }
     }
     let title = row()

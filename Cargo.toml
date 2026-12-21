@@ -1,6 +1,6 @@
 [package]
 name = "hush"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2024"
 
 [dependencies]
@@ -22,3 +22,10 @@ debug = 0
 [profile.release]
 strip = true
 lto = "thin"
+
+[profile.dev.package.rune-image]
+opt-level = 3
+
+# Banners decode in every scene test.
+[profile.dev.package.rune-jpeg]
+opt-level = 3
