@@ -133,20 +133,102 @@ pub struct State {
     last_write: Option<std::time::Instant>,
     images: Vec<(String, Pixels)>,
     handle: Option<rune::AppHandle<State>>,
-    art: [OnceCell<Pixels>; 4],
+    art: [OnceCell<Pixels>; 2],
+    /// The theme-tinted banner, keyed by the palette it was drawn from.
+    ink: std::cell::RefCell<Option<(String, Pixels)>>,
+    /// A new note whose file name follows its first line until it is closed.
+    auto: Option<String>,
+    /// What the delete dialog removes: a note id, or a folder path when the flag is set.
+    target: Option<(bool, String)>,
+    /// Message for the note-removed dialog.
+    notice: String,
+    /// The native appearance last requested, so the desktop blur matches the theme.
+    scheme: Option<bool>,
+}
+const DUSK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fuji-dusk"));
+const DAWN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/fuji-dawn"));
+/// Banner choices: id and name.
+const BANNERS: &[(&str, &str)] = &[
+    ("auto", "Match theme"),
+    ("fuji-dusk", "Fuji Dusk"),
+    ("fuji-dawn", "Fuji Dawn"),
+    ("ink", "Ink wash"),
+    ("none", "None"),
+];
+fn rgb(h: &str) -> [f32; 3] {
+    let v = u32::from_str_radix(h.trim_start_matches('#'), 16).unwrap_or(0);
+    [(v >> 16) as f32, (v >> 8 & 255) as f32, (v & 255) as f32]
+}
+fn blend(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 impl State {
-    fn art(&self, full: bool) -> &Pixels {
-        let i = usize::from(self.model.light) + 2 * usize::from(full);
-        self.art[i].get_or_init(|| {
-            let data: &[u8] = match i {
-                0 => include_bytes!(concat!(env!("OUT_DIR"), "/library-dusk")),
-                1 => include_bytes!(concat!(env!("OUT_DIR"), "/library-dawn")),
-                2 => include_bytes!(concat!(env!("OUT_DIR"), "/fuji-dusk")),
-                _ => include_bytes!(concat!(env!("OUT_DIR"), "/fuji-dawn")),
-            };
-            Pixels::from_rgba(1800, (data.len() / 7200) as u32, data.to_vec())
-        })
+    fn fuji(&self, dawn: bool) -> Pixels {
+        let i = usize::from(dawn);
+        self.art[i]
+            .get_or_init(|| {
+                let data = if dawn { DAWN } else { DUSK };
+                Pixels::from_rgba(1800, (data.len() / 7200) as u32, data.to_vec())
+            })
+            .clone()
+    }
+    /// The dusk scene redrawn as a duotone in the current theme's colours.
+    fn ink_wash(&self) -> Pixels {
+        let key = self.model.colors.join("");
+        if let Some((k, px)) = &*self.ink.borrow()
+            && *k == key
+        {
+            return px.clone();
+        }
+        let c = |i: usize| rgb(self.model.colors.get(i).map_or("#10121b", String::as_str));
+        let stops = [
+            c(0),
+            blend(c(0), c(5), 0.5),
+            blend(c(5), c(6), 0.55),
+            blend(c(6), c(2), 0.5),
+        ];
+        let mut out = DUSK.to_vec();
+        for px in out.as_chunks_mut::<4>().0 {
+            let l = (0.2126 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.0722 * px[2] as f32) / 255.;
+            // Stretch the art's dark range so the sky carries the accent.
+            let t = ((l - 0.06) / 0.62).clamp(0., 1.) * 3.;
+            let i = (t as usize).min(2);
+            let v = blend(stops[i], stops[i + 1], t - i as f32);
+            px[0] = v[0] as u8;
+            px[1] = v[1] as u8;
+            px[2] = v[2] as u8;
+        }
+        let px = Pixels::from_rgba(1800, (DUSK.len() / 7200) as u32, out);
+        *self.ink.borrow_mut() = Some((key, px.clone()));
+        px
+    }
+    /// Pixels for a banner id. `auto` follows the theme.
+    fn banner(&self, id: &str) -> Option<Pixels> {
+        let fuji = self.model.fuji;
+        match id {
+            "fuji-dusk" => Some(self.fuji(false)),
+            "fuji-dawn" => Some(self.fuji(true)),
+            "ink" => Some(self.ink_wash()),
+            "auto" | "" if fuji => Some(self.fuji(self.model.light)),
+            "auto" | "" => Some(self.ink_wash()),
+            _ => None,
+        }
+    }
+    /// The open note's banner, `none` unless one was chosen for it.
+    fn note_banner(&self) -> &str {
+        self.current
+            .as_ref()
+            .and_then(|n| {
+                self.settings.banners.get(
+                    &self
+                        .settings
+                        .root
+                        .join(&n.id)
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+            })
+            .map_or("none", String::as_str)
     }
     fn palette(&self) -> Palette {
         self.model.palette(self.settings.glass)
@@ -282,6 +364,18 @@ fn scrim(p: Palette, close: &'static str) -> El {
         e.fill(p.shade().alpha(if p.light { 0.5 } else { 0.8 }))
     }
 }
+/// The window background: theme colour over the desktop blur, or solid with glass off.
+fn backdrop(e: El, p: Palette) -> El {
+    // Headless renders have no desktop behind them, only the material's flat fallback.
+    if p.glass && !rune::is_headless() {
+        // The native view replaces its own element's fill, so the tint is a layer above it.
+        let layer = |key| el().key(key).absolute(0., 0.).w_full().h_full();
+        e.child(layer("glass").system_material(rune::SystemMaterial::Popover))
+            .child(layer("tint").fill(p.bg.alpha(if p.light { 0.88 } else { 0.84 })))
+    } else {
+        e.fill(p.bg)
+    }
+}
 fn lift(e: El, p: Palette) -> El {
     e.shadow(18., 48., p.shade().alpha(if p.light { 0.14 } else { 0.42 }))
 }
@@ -330,10 +424,10 @@ fn hint(keys: &[&str], what: &str, p: Palette) -> El {
     r.child(label(what, 12., 460., p.soft).ml(3.))
 }
 fn tool(sym: &'static Icon, id: &'static str, title: &'static str, p: Palette) -> El {
-    button(icon(sym, 17.).color(p.body), id, title, p)
+    button(icon(sym, 16.).color(p.soft), id, title, p)
 }
 /// The glass bar along the top of the library and editor.
-fn toolbar(s: &State, p: Palette) -> El {
+fn toolbar(s: &State, p: Palette, w: f32) -> El {
     let editor = s.base() == "editor";
     let mut bar = row()
         .key("toolbar")
@@ -342,8 +436,8 @@ fn toolbar(s: &State, p: Palette) -> El {
         .w_full()
         .items_center()
         .pl(84.)
-        .pr(14.)
-        .gap(3.);
+        .pr(12.)
+        .gap(2.);
     // The library header never scrolls under the bar, so only the editor frosts it.
     if editor {
         bar = if p.glass {
@@ -357,61 +451,66 @@ fn toolbar(s: &State, p: Palette) -> El {
         bar = bar.child(button(
             icon(&BACK, 17.).color(p.body),
             "all",
-            "All notes  ⌘[",
+            "Home  ⇧⌘H",
             p,
         ));
         if let Some(n) = &s.current {
             let file = n.id.rsplit('/').next().unwrap_or(&n.id).to_owned();
-            let mut crumb = row().items_center().gap(6.).ml(4.).min_w(0.);
-            crumb = crumb.child(icon(&FOLDER, 14.).color(p.soft)).child(code(
-                if n.folder.is_empty() {
-                    "Vault".to_owned()
-                } else {
-                    n.folder.clone()
-                },
-                12.,
-                p.soft,
-            ));
-            crumb = crumb
-                .child(code("/", 12., p.soft.alpha(0.6)))
-                .child(code(file, 12., p.body).min_w(0.));
+            // The crumb gives way first when the window is narrow.
+            let mut crumb = row()
+                .items_center()
+                .gap(6.)
+                .ml(4.)
+                .min_w(0.)
+                .shrink()
+                .clip_rounded(0.);
+            if w > 620. {
+                crumb = crumb.child(icon(&FOLDER, 14.).color(p.soft)).child(
+                    code(
+                        if n.folder.is_empty() {
+                            "Vault".to_owned()
+                        } else {
+                            n.folder.clone()
+                        },
+                        12.,
+                        p.soft,
+                    )
+                    .max_w(180.)
+                    .shrink(),
+                );
+                crumb = crumb.child(code("/", 12., p.soft.alpha(0.6)))
+            }
+            crumb = crumb.child(code(file, 12., p.body).min_w(0.).shrink());
             if s.dirty.is_some() {
                 crumb = crumb.child(el().size(6., 6.).radius(3.).fill(p.match_color).ml(2.))
             }
             bar = bar.child(crumb.window_drag())
         }
     }
-    bar = bar.child(space().h_full().window_drag()).child(button(
-        row()
-            .gap(8.)
-            .items_center()
-            .child(icon(&SEARCH, 16.).color(p.body))
-            .child(label("Search", 13., 460., p.body))
-            .child(keycap("⌘K", p)),
-        "find",
-        "Find a note",
-        p,
-    ));
+    bar = bar.child(space().h_full().window_drag());
     if editor {
-        bar = bar.child(button(
-            icon(&PIN, 17.).color(if s.model.pinned { p.accent } else { p.soft }),
-            "pin",
-            "Pin note  ⌘P",
-            p,
-        ))
+        bar = bar
+            .child(button(
+                row()
+                    .gap(7.)
+                    .items_center()
+                    .child(icon(&SEARCH, 15.).color(p.body))
+                    .child(keycap("⌘K", p)),
+                "find",
+                "Find a note  ⌘K",
+                p,
+            ))
+            .child(button(
+                icon(&PIN, 16.).color(if s.model.pinned { p.accent } else { p.soft }),
+                "pin",
+                "Pin note  ⌘P",
+                p,
+            ))
+            .child(tool(&IMAGE, "note-banner", "Note banner  ⇧⌘B", p))
+            .child(tool(&PEN, "new", "New note  ⌘N", p))
     }
-    bar.child(tool(&PEN, "new", "New note  ⌘N", p))
-        .child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
+    bar.child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
         .child(tool(&MORE, "more", "Settings  ⌘,", p))
-}
-fn note_icon(n: &Note) -> &'static Icon {
-    match n.folder.split('/').next().unwrap_or("") {
-        "Travel" => &TRAVEL,
-        "Work" => &WORK,
-        "Reading" => &READING,
-        "Journal" => &JOURNAL,
-        _ => &NOTE,
-    }
 }
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
@@ -446,7 +545,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = finder::notes(s, root, p, w, h)
     }
     let root = panels::overlay(s, root, p, w, h);
-    let lift = if s.base() == "editor" { 34. } else { 74. };
+    let lift = if s.base() == "editor" { 30. } else { 24. };
     match toast(s, p, w, h, lift) {
         Some(t) => root.child(t),
         None => root,
@@ -454,7 +553,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 pub fn spec() -> AppSpec<State> {
     AppSpec {
-        min_size: Some((720., 520.)),
+        // Portrait at its smallest, like a page.
+        min_size: Some((460., 620.)),
         on_key: Some(workspace::keys),
         setup: Some(workspace::setup),
         poll: Some(workspace::poll),
@@ -539,6 +639,50 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.settings.glass = false;
                 s.model.page = "finder".into();
+            }),
+            ("folders", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.panel = "folder".into();
+                s.cursor = 2
+            }),
+            ("trash", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.target = Some((false, s.model.notes[0].id.clone()));
+                s.panel = "delete".into()
+            }),
+            ("gone", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.edit = TextEdit::new("unsaved words");
+                s.notice = "“Kyoto after dark” was deleted or moved outside Hush.".into();
+                s.panel = "gone".into()
+            }),
+            ("banner-note", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                let key = s.settings.root.join(&s.current.as_ref().unwrap().id);
+                s.settings
+                    .banners
+                    .insert(key.to_string_lossy().into_owned(), "fuji-dusk".into());
+                s.vim.reset(false)
+            }),
+            ("long", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(
+                    "[]()A1: https://youtube.com/playlist?list=PLMGkVF6m5JL8&si=la5q1zOqB5t4uPqE\nA2: https://youtube.com/playlist?list=PLlkyGnKCT4uU&si=8sfqJQvCTNlqJwZo\n\n> [!Note]\n> some\n\n- [ ] Stack using Queue\n- [c] Queue using Stack (two stacks required, one input and one output)\n1. [ ] Start docker\n- [ ] \n\n``` this is a code block```\n",
+                );
+                s.edit.set_caret(s.edit.text.len() - 3);
+            }),
+            ("solid-editor", |s| {
+                *s = State::demo();
+                s.settings.glass = false;
+                s.demo_editor()
             }),
         ],
         ..AppSpec::new("Hush", (940., 680.), State::default, view)

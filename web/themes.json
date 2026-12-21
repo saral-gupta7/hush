@@ -14,45 +14,101 @@
     ]
   },
   {
-    "name": "Fuji Dawn",
-    "id": "fuji-dawn",
-    "light": true,
-    "colors": [
-      "#FAF8F6",
-      "#FFFFFF",
-      "#1C1C2A",
-      "#36364A",
-      "#68697E",
-      "#535B9E",
-      "#B44621"
-    ]
-  },
-  {
-    "name": "Hush Paper",
-    "id": "hush-paper",
-    "light": true,
-    "colors": [
-      "#FAF8F4",
-      "#FFFFFF",
-      "#1B1815",
-      "#25211D",
-      "#6E665C",
-      "#B85C38",
-      "#A34832"
-    ]
-  },
-  {
-    "name": "Hush Ink",
-    "id": "hush-ink",
+    "name": "Sumi",
+    "id": "sumi",
     "light": false,
     "colors": [
-      "#191715",
-      "#211E1B",
-      "#F4EFE6",
-      "#E8E2D9",
-      "#9E9589",
-      "#DC8B63",
-      "#E08D6F"
+      "#141414",
+      "#1C1C1C",
+      "#ECE6DA",
+      "#D0CABE",
+      "#8C877E",
+      "#C9A46C",
+      "#D9826B"
+    ]
+  },
+  {
+    "name": "Yoru",
+    "id": "yoru",
+    "light": false,
+    "colors": [
+      "#11131C",
+      "#191C28",
+      "#E4E5F1",
+      "#C4C7D9",
+      "#80859F",
+      "#93A8E6",
+      "#E2B47A"
+    ]
+  },
+  {
+    "name": "Aizome",
+    "id": "aizome",
+    "light": false,
+    "colors": [
+      "#0E161D",
+      "#15212A",
+      "#DCE6EA",
+      "#BBCAD1",
+      "#7A919B",
+      "#6FA5C9",
+      "#DCA76E"
+    ]
+  },
+  {
+    "name": "Matcha",
+    "id": "matcha",
+    "light": false,
+    "colors": [
+      "#141814",
+      "#1B211B",
+      "#E3E7D9",
+      "#C6CCB9",
+      "#858D79",
+      "#9DC07B",
+      "#D9B56B"
+    ]
+  },
+  {
+    "name": "Momiji",
+    "id": "momiji",
+    "light": false,
+    "colors": [
+      "#181312",
+      "#211A18",
+      "#F0E5DC",
+      "#D5C7BC",
+      "#96847A",
+      "#E28C5F",
+      "#E6C27C"
+    ]
+  },
+  {
+    "name": "Yozakura",
+    "id": "yozakura",
+    "light": false,
+    "colors": [
+      "#161319",
+      "#1F1A24",
+      "#F1E7EF",
+      "#D5C9D4",
+      "#948697",
+      "#E8A5C1",
+      "#A9C7E9"
+    ]
+  },
+  {
+    "name": "Kintsugi",
+    "id": "kintsugi",
+    "light": false,
+    "colors": [
+      "#121315",
+      "#1A1B1E",
+      "#E9E6DF",
+      "#CBC8C0",
+      "#86847E",
+      "#D8B45E",
+      "#8FB3C4"
     ]
   },
   {
@@ -70,48 +126,6 @@
     ]
   },
   {
-    "name": "Tokyo Storm",
-    "id": "tokyo-storm",
-    "light": false,
-    "colors": [
-      "#24283B",
-      "#2B3047",
-      "#E0E7FF",
-      "#C0CAF5",
-      "#9AA5CE",
-      "#7AA2F7",
-      "#BB9AF7"
-    ]
-  },
-  {
-    "name": "Tokyo Day",
-    "id": "tokyo-day",
-    "light": true,
-    "colors": [
-      "#E1E2E7",
-      "#ECEEF2",
-      "#253B6E",
-      "#3760BF",
-      "#6172B0",
-      "#2E7DE9",
-      "#9854F1"
-    ]
-  },
-  {
-    "name": "Bamboo",
-    "id": "bamboo",
-    "light": false,
-    "colors": [
-      "#252623",
-      "#2D2F2A",
-      "#F6F0DF",
-      "#F1E9D2",
-      "#A8A695",
-      "#8FB573",
-      "#DB9F9C"
-    ]
-  },
-  {
     "name": "Vague",
     "id": "vague",
     "light": false,
@@ -121,54 +135,12 @@
       "#E4E4E4",
       "#CDCDCD",
       "#878787",
-      "#6E94B2",
-      "#6E94B2"
+      "#7E98E8",
+      "#E8B589"
     ]
   },
   {
-    "name": "Deep Ocean",
-    "id": "deep-ocean",
-    "light": false,
-    "colors": [
-      "#0F111A",
-      "#181B28",
-      "#EEFFFF",
-      "#A6ACCD",
-      "#717CB4",
-      "#82AAFF",
-      "#C792EA"
-    ]
-  },
-  {
-    "name": "Gruvbox Warm",
-    "id": "gruvbox-dark",
-    "light": false,
-    "colors": [
-      "#282828",
-      "#32302F",
-      "#FBF1C7",
-      "#EBDBB2",
-      "#BDAE93",
-      "#FE8019",
-      "#FB4934"
-    ]
-  },
-  {
-    "name": "Gruvbox Paper",
-    "id": "gruvbox-light",
-    "light": true,
-    "colors": [
-      "#FBF1C7",
-      "#FFF9E2",
-      "#282828",
-      "#3C3836",
-      "#665C54",
-      "#AF3A03",
-      "#9D0006"
-    ]
-  },
-  {
-    "name": "Rosé Pine",
+    "name": "Ros\u00e9 Pine",
     "id": "rose-pine",
     "light": false,
     "colors": [
@@ -182,7 +154,49 @@
     ]
   },
   {
-    "name": "Rosé Pine Dawn",
+    "name": "Gruvbox",
+    "id": "gruvbox-dark",
+    "light": false,
+    "colors": [
+      "#282828",
+      "#32302F",
+      "#FBF1C7",
+      "#EBDBB2",
+      "#BDAE93",
+      "#FE8019",
+      "#FB4934"
+    ]
+  },
+  {
+    "name": "Fuji Dawn",
+    "id": "fuji-dawn",
+    "light": true,
+    "colors": [
+      "#FAF8F6",
+      "#FFFFFF",
+      "#1C1C2A",
+      "#36364A",
+      "#68697E",
+      "#535B9E",
+      "#B44621"
+    ]
+  },
+  {
+    "name": "Washi",
+    "id": "washi",
+    "light": true,
+    "colors": [
+      "#F3EEE4",
+      "#FBF8F2",
+      "#2A251F",
+      "#463E35",
+      "#867C6F",
+      "#A24B37",
+      "#476B8C"
+    ]
+  },
+  {
+    "name": "Ros\u00e9 Pine Dawn",
     "id": "rose-pine-dawn",
     "light": true,
     "colors": [
@@ -196,87 +210,17 @@
     ]
   },
   {
-    "name": "Catppuccin Mocha",
-    "id": "catppuccin-mocha",
-    "light": false,
-    "colors": [
-      "#1E1E2E",
-      "#262639",
-      "#E6ECFF",
-      "#CDD6F4",
-      "#A6ADC8",
-      "#CBA6F7",
-      "#CBA6F7"
-    ]
-  },
-  {
-    "name": "Catppuccin Latte",
-    "id": "catppuccin-latte",
+    "name": "Gruvbox Light",
+    "id": "gruvbox-light",
     "light": true,
     "colors": [
-      "#EFF1F5",
-      "#F9FAFC",
-      "#303347",
-      "#4C4F69",
-      "#6C6F85",
-      "#8839EF",
-      "#8839EF"
-    ]
-  },
-  {
-    "name": "Everforest",
-    "id": "everforest",
-    "light": false,
-    "colors": [
-      "#2D353B",
-      "#343F44",
-      "#EAE0C8",
-      "#D3C6AA",
-      "#9DA9A0",
-      "#A7C080",
-      "#E67E80"
-    ]
-  },
-  {
-    "name": "Kanagawa",
-    "id": "kanagawa",
-    "light": false,
-    "colors": [
-      "#1F1F28",
-      "#2A2A37",
-      "#ECE7CC",
-      "#DCD7BA",
-      "#A6A28C",
-      "#7E9CD8",
-      "#957FB8"
-    ]
-  },
-  {
-    "name": "Nord Frost",
-    "id": "nord-frost",
-    "light": false,
-    "colors": [
-      "#2E3440",
-      "#3B4252",
-      "#F5F7FA",
-      "#ECEFF4",
-      "#D8DEE9",
-      "#88C0D0",
-      "#81A1C1"
-    ]
-  },
-  {
-    "name": "Sepia Linen",
-    "id": "sepia-linen",
-    "light": true,
-    "colors": [
-      "#F4ECD8",
-      "#FAF4E6",
-      "#2A2016",
-      "#3B2F22",
-      "#705E4A",
-      "#8C4A27",
-      "#8C4A27"
+      "#FBF1C7",
+      "#FFF9E2",
+      "#282828",
+      "#3C3836",
+      "#665C54",
+      "#AF3A03",
+      "#9D0006"
     ]
   }
 ]

@@ -22,29 +22,40 @@ The script builds a universal binary when the `x86_64-apple-darwin` target is in
 
 ## Working with notes
 
-Hush starts in **All notes**. Choose a folder with ⇧⌘O or use the default `~/Documents/Hush`. The app reads UTF-8 Markdown files with the extensions `.md` and `.markdown`. Hidden entries, symlinks, and attachment folders are skipped. The app keeps note contents in memory, so memory use depends on the size of your vault. New notes go into the folder shown in the breadcrumb, and a short notice confirms where each one was created.
+Hush starts in **All notes**. Choose a folder with ⇧⌘O or use the default `~/Documents/Hush`. The app reads UTF-8 Markdown files with the extensions `.md` and `.markdown`. Hidden entries, symlinks, and attachment folders are skipped. The app keeps note contents in memory, so memory use depends on the size of your vault. Folders with no Markdown inside are hidden. New notes go into the folder shown in the breadcrumb, and the file is named after the note's first line, or `Untitled.md` until it has one.
 
 | Shortcut | Action |
 | --- | --- |
-| ⌘K | Find a note by title. Type `>` for commands |
+| ⌘K | Find a note by title |
+| ⇧⌘P | Run a command. Typing `>` in the finder does the same |
 | ↑ / ↓ or Ctrl-K / Ctrl-J | Move the finder selection |
 | Return / Escape | Open a match or go back |
 | ⌘N | Create a note using the current search as its title |
 | ⌘P | Pin or unpin a note |
 | ⌘\ | Toggle the finder preview |
-| ⇧⌘A | Show all notes |
-| ⌘[ | Go back to All notes |
+| ⇧⌘H or ⌘[ | Go home to All notes |
+| ⇧⌘O | Open a folder |
+| ⇧⌘B | Change the banner on this note |
+| ⌃= / ⌃− / ⌃0 | Larger, smaller, or default text. ⌘ works too |
 | ⇧⌘R | Toggle reading mode |
 | ⇧⌘T | Theme picker: arrows preview, Return applies, Escape reverts |
 | ⌘, | Open settings. j/k move, h/l change, Return toggles |
 | ⌘/ or ? | Show every shortcut |
 | ⇧⌘Space | Capture a thought while Hush is running. ⌘Return appends it to Inbox.md |
 
-Hush saves after a brief pause and flushes edits when you leave a note. If the file changed on disk, **Save a copy** keeps your edits in a separate Markdown file. Pasted and dropped images go into `attachments/` with relative links. File rename and Move to Trash are available from the editor’s **…** menu. Pins and preferences live in `~/Library/Application Support/Hush/preferences.json`. The first run can import vault, pin, and editor settings from the previous macOS version.
+Hush saves after a brief pause and flushes edits when you leave a note. If an open note is deleted outside Hush, the app returns home and offers to restore the text as a new note. If the file changed on disk, **Save a copy** keeps your edits in a separate Markdown file. Pasted and dropped images go into `attachments/` with relative links. File rename and Move to Trash are available from the editor’s **…** menu. Pins and preferences live in `~/Library/Application Support/Hush/preferences.json`. The first run can import vault, pin, and editor settings from the previous macOS version.
 
-In **All notes**, bare keys navigate: `j`/`k` move, Return opens, `/` finds, `n` creates, `p` pins, `t` opens themes, `g`/`G` jump to the top or bottom, and Tab / Shift-Tab step through folders. A dock at the bottom lists the main ones.
+In **All notes**, bare keys navigate: `j`/`k` move, Return opens, `/` finds, `n` creates, `p` pins, `d` moves a note to the Trash, `f` lists folders, `t` opens themes, `g`/`G` jump to the top or bottom, and Tab / Shift-Tab step through folders. In the folder list, `d` moves a folder to the Trash. Both ask first.
 
-Settings hold the theme grid and toggles for glass, Vim, word counts, the finder preview, and more. Turning **Glass** off replaces the frosted surfaces with solid ones.
+Settings hold the theme, the default banner, text size, and toggles for glass, Vim, word counts, the finder preview, and more. Turning **Glass** off makes the window and panels solid.
+
+### Markdown
+
+The editor styles headings, emphasis, highlights, links, wiki links, tags, tasks, quotes, tables, code, front matter, and callouts such as `> [!TIP]`. Syntax is hidden except on the cursor's line.
+
+### Themes and icons
+
+There are 16 themes, 12 dark and 4 light, defined in `web/themes.json`. The app icon comes from `Scripts/icons/`, which holds three designs. Run `Scripts/icons/make_icns.sh enso` (or `dusk`, `cursor`) and rebuild to switch. It needs `rsvg-convert`.
 
 ### Vim
 
@@ -64,4 +75,4 @@ cargo test --release --locked
 cargo run --locked -- --scene finder --snap target/finder.png --tree target/finder.json
 ```
 
-Use the debug build for Rune’s headless CLI. Available scenes are `finder`, `search`, `library`, `library-dawn`, `editor`, `insert`, `themes`, `settings`, `keys`, `compact`, `empty`, `blank`, `solid`, and `dawn`. Set `HUSH_SCENE_THEME` to render a scene in another theme. Scenes use sample notes. To test real file operations separately, set `HUSH_VAULT` to a temporary folder. This bypasses saved preferences and disables preference writes.
+Use the debug build for Rune’s headless CLI. Available scenes are `finder`, `search`, `dawn`, `blank`, `library`, `library-dawn`, `editor`, `insert`, `themes`, `settings`, `keys`, `compact`, `empty`, `solid`, `folders`, `trash`, `gone`, `banner-note`, `long`, and `solid-editor`. Set `HUSH_SCENE_THEME` to render a scene in another theme. Scenes use sample notes. To test real file operations separately, set `HUSH_VAULT` to a temporary folder. This bypasses saved preferences and disables preference writes.

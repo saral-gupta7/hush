@@ -26,6 +26,10 @@ pub struct Settings {
     pub sync: bool,
     pub nvim: PathBuf,
     pub glass: bool,
+    /// Library banner: auto, fuji-dusk, fuji-dawn, ink, or none.
+    pub banner: String,
+    /// Per-note banners, keyed by the note's absolute path.
+    pub banners: HashMap<String, String>,
 }
 fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
@@ -44,6 +48,8 @@ impl Default for Settings {
             sync: true,
             nvim: home().join(".config/nvim"),
             glass: true,
+            banner: "auto".into(),
+            banners: HashMap::new(),
         }
     }
 }
@@ -204,6 +210,31 @@ pub fn rename(root: &Path, id: &str, name: &str) -> io::Result<Note> {
     }
     read(root, &dest)
 }
+/// Rename a note to `name.md`, or `name 2.md` and so on when that file exists.
+pub fn retitle(root: &Path, id: &str, name: &str) -> io::Result<Note> {
+    let src = root.join(id);
+    inside(root, &src)?;
+    let safe = clean(name);
+    for num in 1..1000 {
+        let dest = src.with_file_name(if num == 1 {
+            format!("{safe}.md")
+        } else {
+            format!("{safe} {num}.md")
+        });
+        if dest == src {
+            return read(root, &src);
+        }
+        match fs::hard_link(&src, &dest) {
+            Ok(()) => {
+                fs::remove_file(&src)?;
+                return read(root, &dest);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("Too many files with the same name"))
+}
 pub fn attach(root: &Path, note: &str, bytes: &[u8], extension: &str) -> io::Result<String> {
     if !matches!(extension, "png" | "jpg" | "jpeg" | "webp" | "gif")
         || bytes.len() > 32 * 1024 * 1024
@@ -249,20 +280,37 @@ pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
     n.refresh(content.into(), path.metadata()?.modified()?);
     Ok(n)
 }
+static LIST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"^(?:[-*+]\s+(?:\[.\]\s+)?|(?:\d+[.)]\s+)?\[.\]\s+)").unwrap()
+});
+static LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"!?\[([^\]]*)\]\([^)]*\)|\[\[(?:[^\]|]*\|)?([^\]]*)\]\]").unwrap()
+});
 /// One Markdown line as plain text for titles and excerpts.
 pub fn plain(line: &str) -> String {
+    let heading = line.trim_start().starts_with('#');
     let mut t = line.trim().trim_start_matches('#').trim_start();
-    for marker in [
-        "- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "- ", "* ", "+ ", "> ",
-    ] {
-        if let Some(rest) = t.strip_prefix(marker) {
-            t = rest.trim_start();
-            break;
-        }
+    while let Some(rest) = t.strip_prefix('>') {
+        t = rest.trim_start()
     }
-    t.replace("**", "")
-        .replace("__", "")
-        .replace('`', "")
+    // Callout headers: "[!note]- Title" reads as "Title".
+    if t.starts_with("[!")
+        && let Some(end) = t.find(']')
+    {
+        t = t[end + 1..].trim_start_matches(['-', '+']).trim_start()
+    }
+    // A heading keeps its numbering; a list item loses its marker.
+    let t = if heading {
+        t.into()
+    } else {
+        LIST.replace(t, "")
+    };
+    let t = LINK.replace_all(&t, |c: &regex::Captures| {
+        c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_owned()
+    });
+    ["**", "__", "`", "==", "~~"]
+        .iter()
+        .fold(t.into_owned(), |acc, m| acc.replace(m, ""))
         .trim()
         .to_owned()
 }
@@ -347,10 +395,16 @@ impl Library {
                 if ent.file_name() == "attachments" {
                     continue;
                 }
+                // Only folders that hold Markdown somewhere inside are listed.
+                let notes = self.notes.len();
+                let at = self.folders.len();
                 self.folders
                     .push(path.strip_prefix(root).unwrap().to_string_lossy().into());
                 if self.scan(root, &path, cache).is_err() {
                     self.skipped += 1
+                }
+                if self.notes.len() == notes {
+                    self.folders.truncate(at)
                 }
             } else if ft.is_file() && is_note(&path) {
                 if let Ok(rel) = path.strip_prefix(root)

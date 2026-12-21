@@ -15,7 +15,7 @@ impl State {
     }
     /// Recolour the app for the highlighted theme without saving it.
     pub fn preview_theme(&mut self) {
-        let list = finder::theme_matches(&self.theme_query.text);
+        let list = finder::theme_matches(&self.theme_query.text, &self.settings.theme);
         match list.get(self.theme_pick) {
             Some(&i) => self.show_theme(&THEMES[i].id.clone()),
             None => self.apply_theme(),
@@ -24,14 +24,11 @@ impl State {
     pub fn open_themes(&mut self) {
         self.panel = "theme".into();
         self.theme_query = TextEdit::default();
-        let list = finder::theme_matches("");
-        self.theme_pick = list
-            .iter()
-            .position(|&i| THEMES[i].id == self.settings.theme)
-            .unwrap_or(0);
+        // The current theme is listed first, so the cursor starts there.
+        self.theme_pick = 0;
     }
     pub fn picked_theme(&self) -> Option<String> {
-        let list = finder::theme_matches(&self.theme_query.text);
+        let list = finder::theme_matches(&self.theme_query.text, &self.settings.theme);
         list.get(self.theme_pick).map(|&i| THEMES[i].id.clone())
     }
     /// Step the saved theme forwards or backwards through the curated list.
@@ -50,10 +47,10 @@ impl State {
 /// Rows the settings sheet's keyboard cursor visits, in order.
 pub fn setting_rows(s: &State) -> Vec<&'static str> {
     let mut rows = vec![
-        "theme", "themes", "glass", "size", "vim", "sync", "counts", "split",
+        "theme", "themes", "banner", "glass", "size", "vim", "sync", "counts", "split",
     ];
     if s.model.page == "editor" {
-        rows.extend(["reading", "rename", "delete"]);
+        rows.extend(["note-banner", "reading", "rename", "delete"]);
     }
     rows.extend(["vault", "mkdir", "capture", "keys"]);
     rows
@@ -116,6 +113,33 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
         text_col = text_col.child(label(detail, 12., 440., p.soft))
     }
     r.child(text_col).child(right)
+}
+fn banner_name(id: &str) -> &'static str {
+    crate::BANNERS
+        .iter()
+        .find(|b| b.0 == id)
+        .map_or("Match theme", |b| b.1)
+}
+/// A value with arrows on each side, changed by h/l or ←/→.
+fn stepper(value: &str, id: &'static str, p: Palette) -> El {
+    let arrow = |glyph: &'static str, dir: &'static str| {
+        let act = format!("{id}:{dir}");
+        row()
+            .key(format!("{id}-{dir}"))
+            .size(22., 22.)
+            .center()
+            .radius(3.)
+            .role("button")
+            .hover_fill(p.hover)
+            .on_press(move |s: &mut State| s.act(&act))
+            .child(label(glyph, 14., 500., p.soft))
+    };
+    row()
+        .items_center()
+        .gap(2.)
+        .child(arrow("‹", "-1"))
+        .child(code(value, 12., p.body).min_w(88.).center())
+        .child(arrow("›", "1"))
 }
 fn section(name: &str, p: Palette) -> El {
     row()
@@ -198,9 +222,17 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         .child(theme_grid(s, p, width))
         .child(setting(
             s,
+            "banner",
+            "Banner",
+            "Artwork across the top of All notes",
+            stepper(banner_name(&set.banner), "banner", p),
+            p,
+        ))
+        .child(setting(
+            s,
             "glass",
             "Glass",
-            "Frosted toolbars and panels over a blurred page",
+            "See the desktop through the window, frosted panels",
             switch(set.glass, p),
             p,
         ))
@@ -208,7 +240,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             s,
             "size",
             "Text size",
-            "Editor body size",
+            "⌃= and ⌃− anywhere, ⌃0 resets",
             row()
                 .items_center()
                 .gap(2.)
@@ -269,6 +301,14 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             .child(section("This note", p))
             .child(setting(
                 s,
+                "note-banner",
+                "Banner",
+                "Artwork above this note  ⇧⌘B",
+                stepper(banner_name(s.note_banner()), "note-banner", p),
+                p,
+            ))
+            .child(setting(
+                s,
                 "reading",
                 "Reading mode",
                 "Hide Markdown syntax",
@@ -316,7 +356,7 @@ fn keymap(p: Palette) -> El {
             c = c.child(
                 row()
                     .w_full()
-                    .h(30.)
+                    .h(28.)
                     .px(12.)
                     .items_center()
                     .child(label(*what, 13.5, 460., p.body).grow(1.).min_w(0.))
@@ -333,30 +373,17 @@ fn keymap(p: Palette) -> El {
             "Anywhere",
             &[
                 (&["⌘K"], "Find a note"),
+                (&["⇧⌘P"], "Commands"),
                 (&["⌘N"], "New note"),
-                (&["⇧⌘A"], "All notes"),
+                (&["⇧⌘H"], "Home"),
+                (&["⇧⌘O"], "Open folder"),
                 (&["⇧⌘T"], "Themes"),
+                (&["⌃=", "⌃−"], "Text size"),
                 (&["⌘,"], "Settings"),
                 (&["⌘/"], "This sheet"),
                 (&["⇧⌘Space"], "Quick capture"),
             ],
         ))
-        .child(group(
-            "All notes",
-            &[
-                (&["j", "k"], "Move"),
-                (&["g", "G"], "First, last"),
-                (&["↵"], "Open"),
-                (&["/"], "Find"),
-                (&["n"], "New note"),
-                (&["p"], "Pin"),
-                (&["tab"], "Next folder"),
-            ],
-        ));
-    let right = col()
-        .grow(1.)
-        .flex_basis(0.)
-        .min_w(0.)
         .child(group(
             "Finder",
             &[
@@ -367,12 +394,31 @@ fn keymap(p: Palette) -> El {
                 (&["⌘\\"], "Preview"),
                 (&[">"], "Commands"),
             ],
+        ));
+    let right = col()
+        .grow(1.)
+        .flex_basis(0.)
+        .min_w(0.)
+        .child(group(
+            "All notes",
+            &[
+                (&["j", "k"], "Move"),
+                (&["g", "G"], "First, last"),
+                (&["↵"], "Open"),
+                (&["/"], "Find"),
+                (&["n"], "New note"),
+                (&["p"], "Pin"),
+                (&["d"], "Move to Trash"),
+                (&["f"], "Folders"),
+                (&["tab"], "Next folder"),
+            ],
         ))
         .child(group(
             "Editor",
             &[
                 (&["⌘["], "Back to all notes"),
                 (&["⌘P"], "Pin"),
+                (&["⇧⌘B"], "Note banner"),
                 (&["⇧⌘R"], "Reading mode"),
                 (&["i", "esc"], "Insert, Normal"),
                 (&["v", "V"], "Visual, line"),
@@ -436,6 +482,9 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     if kind == "theme" {
         return finder::themes(s, root, p, w, h);
     }
+    if kind == "folder" {
+        return folders(s, root, p, w, h);
+    }
     let close = if kind == "error" { "dismiss" } else { "close" };
     let (name, width, natural): (&str, f32, f32) = match kind {
         "more" => (
@@ -447,15 +496,11 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 900.
             },
         ),
-        "keys" => ("Keyboard", 680., 610.),
-        "folder" => (
-            "Folders",
-            440.,
-            120. + 38. * (s.library.folders.len() as f32 + 2.),
-        ),
+        "keys" => ("Keyboard", 680., 700.),
+        "gone" => ("Note removed", 440., 156.),
         "rename" => ("Rename file", 460., 178.),
         "mkdir" => ("New folder", 460., 178.),
-        "delete" => ("Move to Trash?", 460., 182.),
+        "delete" => ("Move to Trash?", 440., 158.),
         "capture" => ("Quick capture", 520., 290.),
         _ => ("Something went wrong", 480., 200.),
     };
@@ -465,20 +510,34 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     match kind {
         "more" => content = settings(s, p, width - 24.),
         "keys" => content = keymap(p),
-        "folder" => {
-            for folder in std::iter::once("").chain(s.library.folders.iter().map(String::as_str)) {
-                content = content.child(item(
-                    if folder.is_empty() {
-                        "All folders"
-                    } else {
-                        folder
-                    },
-                    format!("filter:{folder}"),
-                    if folder == s.model.folder { "✓" } else { "" },
-                    p,
-                ))
-            }
-            content = content.child(item("New folder…", "mkdir".into(), "+", p))
+        "gone" => {
+            content = content
+                .gap(14.)
+                .child(
+                    text(s.notice.clone())
+                        .w_full()
+                        .wrap()
+                        .font(font(14., 440.))
+                        .color(p.body),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.)
+                        .items_center()
+                        .child(if s.edit.text.trim().is_empty() {
+                            el()
+                        } else {
+                            button(
+                                label("Restore as a new note", 13., 520., p.accent),
+                                "restore",
+                                "Restore",
+                                p,
+                            )
+                        })
+                        .child(space())
+                        .child(primary("OK", "close", "↵", p)),
+                )
         }
         "capture" => {
             content = content
@@ -520,21 +579,30 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 )
         }
         "delete" => {
-            content = content
-                .gap(14.)
-                .child(label(
-                    s.current.as_ref().map_or("", |n| &n.title),
-                    15.,
-                    480.,
-                    p.body,
-                ))
-                .child(
-                    row()
-                        .w_full()
-                        .child(code("You can restore it from the Trash", 12., p.soft))
-                        .child(space())
-                        .child(primary("Move to Trash", "confirm", "", p)),
-                )
+            let (folder, id) = s.target.clone().unwrap_or_default();
+            let what = if folder {
+                let n = s
+                    .library
+                    .notes
+                    .iter()
+                    .filter(|n| std::path::Path::new(&n.id).starts_with(&id))
+                    .count();
+                format!("{id}/  ·  {n} note{}", if n == 1 { "" } else { "s" })
+            } else {
+                s.library
+                    .notes
+                    .iter()
+                    .find(|n| n.id == id)
+                    .map_or(id.clone(), |n| n.title.clone())
+            };
+            content = content.gap(14.).child(label(what, 15., 520., p.ink)).child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .child(code("Restore it from the Trash", 11.5, p.soft))
+                    .child(space())
+                    .child(primary("Move to Trash", "confirm", "↵", p)),
+            )
         }
         _ => {
             content = content.child(
@@ -560,7 +628,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         })
         .child(label(name, 20., 650., p.ink))
         .child(button(keycap("esc", p), close, "Close", p));
-    let pad = if matches!(kind, "more" | "keys" | "folder") {
+    let pad = if matches!(kind, "more" | "keys") {
         12.
     } else {
         22.
@@ -574,7 +642,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 .padding(pad)
                 .pt(18.)
                 .gap(10.)
-                .radius(10.)
+                .radius(6.)
                 .modal_tx(true, move |s: &mut State, _| s.act(close))
                 .child(title)
                 .child(
@@ -592,4 +660,113 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         p,
     );
     root.child(scrim(p, close)).child(card)
+}
+
+/// The folder picker: small, centred, keyboard first.
+fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
+    let width = 380f32.min(w - 32.);
+    let rows = s.library.folders.len() + 1;
+    let list_h = (rows as f32 * 30. + 8.).min(h * 0.6);
+    let height = list_h + 44. + 34.;
+    let mut list = col().w_full().px(6.).py(4.);
+    for (i, folder) in std::iter::once("")
+        .chain(s.library.folders.iter().map(String::as_str))
+        .enumerate()
+    {
+        let chosen = s.cursor == i;
+        let act = format!("filter:{folder}");
+        let depth = folder.matches('/').count();
+        let name = if folder.is_empty() {
+            "All notes"
+        } else {
+            folder.rsplit('/').next().unwrap_or(folder)
+        };
+        let mut r = row()
+            .key(format!("fd-{i}"))
+            .h(30.)
+            .w_full()
+            .pl(10. + depth as f32 * 14.)
+            .pr(10.)
+            .gap(8.)
+            .radius(3.)
+            .items_center()
+            .role("button")
+            .label(name.to_owned())
+            .hover_fill(p.hover)
+            .on_press(move |s: &mut State| s.act(&act));
+        if chosen {
+            r = r.fill(p.accent.alpha(if p.light { 0.12 } else { 0.15 }))
+        }
+        let current = folder == s.model.folder;
+        r = r
+            .child(icon(&FOLDER, 13.).color(if chosen { p.accent } else { p.soft }))
+            .child(
+                label(
+                    name,
+                    13.,
+                    if chosen { 560. } else { 460. },
+                    if chosen { p.ink } else { p.body },
+                )
+                .grow(1.)
+                .min_w(0.),
+            );
+        if current {
+            r = r.child(icon(&CHECK, 13.).color(p.accent))
+        }
+        list = list.child(r)
+    }
+    let hint = |k: &str, what: &str| {
+        row()
+            .gap(5.)
+            .items_center()
+            .child(code(k, 11., p.accent))
+            .child(code(what, 11., p.soft))
+    };
+    let card = float(
+        glass(
+            col()
+                .key("dialog-folder")
+                .absolute((w - width) * 0.5, (h - height) * 0.5)
+                .size(width, height)
+                .radius(6.)
+                .modal_tx(true, |s: &mut State, _| s.act("close"))
+                .child(
+                    row()
+                        .h(44.)
+                        .w_full()
+                        .px(16.)
+                        .items_center()
+                        .child(label("Folders", 14., 640., p.ink))
+                        .child(space())
+                        .child(code(format!("{}", rows - 1), 11., p.soft)),
+                )
+                .child(el().w_full().h(1.).fill(p.line))
+                .child(
+                    col()
+                        .key("folder-list")
+                        .w_full()
+                        .h(list_h)
+                        .scroll(ScrollSpec::default())
+                        .child(list),
+                )
+                .child(el().w_full().h(1.).fill(p.line))
+                .child(
+                    row()
+                        .h(33.)
+                        .w_full()
+                        .px(14.)
+                        .gap(14.)
+                        .items_center()
+                        .child(hint("↵", "open"))
+                        .child(hint("n", "new"))
+                        .child(hint("d", "trash"))
+                        .child(space())
+                        .child(hint("esc", "close")),
+                ),
+            p,
+            0.86,
+        ),
+        p,
+    );
+    root.child(scrim(p, "close")).child(card)
 }

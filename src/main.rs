@@ -4,7 +4,9 @@ use rune::{
     App, CloseResponse, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec,
 };
 fn main() {
+    // Transparent so glass can show the desktop through the window. Solid themes fill it.
     let app = App::new(spec())
+        .transparent(true)
         .titlebar(Titlebar::new(44.))
         .chrome(rune::Chrome {
             full_size_content: true,

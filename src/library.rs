@@ -1,9 +1,9 @@
-//! All notes: a quiet index that runs to the bottom edge, with a glass dock of key hints.
+//! All notes: a quiet index under a full-width banner.
 use super::*;
 
-/// Folder chips shown under the title. Nested folders stay in the full folder list.
+/// Folder tabs under the title. Nested folders live in the folder picker.
 fn chips(s: &State, p: Palette) -> El {
-    let mut r = row().items_center().gap(6.).key("chips");
+    let mut r = row().items_center().gap(2.).key("chips");
     let tops: Vec<&str> = s
         .library
         .folders
@@ -20,44 +20,54 @@ fn chips(s: &State, p: Palette) -> El {
             .key(id.clone())
             .role("button")
             .label(format!("Show {name}"))
-            .h(28.)
-            .px(11.)
+            .h(26.)
+            .px(9.)
             .radius(4.)
             .items_center()
-            .press_scale(0.96)
+            .hover_fill(p.hover)
             .motion(tok::motion::SNAPPY)
             .on_press(move |s: &mut State| s.act(&id));
-        chip = if on {
-            chip.fill(p.ink)
-                .child(label(name, 12.5, 560., p.bg).max_w(150.))
-        } else {
-            chip.border(1., p.line)
-                .hover_fill(p.hover)
-                .child(label(name, 12.5, 480., p.body).max_w(150.))
-        };
-        r = r.child(chip)
+        if on {
+            chip = chip.fill(p.ink.alpha(0.08))
+        }
+        r = r.child(
+            chip.child(
+                label(
+                    name,
+                    12.5,
+                    if on { 600. } else { 470. },
+                    if on { p.ink } else { p.soft },
+                )
+                .max_w(150.),
+            ),
+        )
     }
     let nested = !s.model.folder.is_empty() && !tops.contains(&s.model.folder.as_str());
-    if tops.len() > shown || nested {
-        r = r.child(button(
-            row()
-                .items_center()
-                .gap(4.)
-                .child(label(
-                    if nested {
-                        s.model.folder.as_str()
-                    } else {
-                        "More"
-                    },
-                    12.5,
-                    480.,
-                    if nested { p.accent } else { p.body },
-                ))
-                .child(icon(&DOWN, 13.).color(p.soft)),
-            "folder",
-            "All folders",
-            p,
-        ))
+    if tops.len() > shown || nested || !s.library.folders.is_empty() {
+        r = r.child(
+            button(
+                row()
+                    .items_center()
+                    .gap(4.)
+                    .child(label(
+                        if nested {
+                            s.model.folder.as_str()
+                        } else if tops.len() > shown {
+                            "More"
+                        } else {
+                            "Folders"
+                        },
+                        12.5,
+                        470.,
+                        if nested { p.accent } else { p.soft },
+                    ))
+                    .child(icon(&DOWN, 12.).color(p.soft)),
+                "folder",
+                "All folders  f",
+                p,
+            )
+            .h(26.),
+        )
     }
     r
 }
@@ -74,11 +84,11 @@ fn entry(s: &State, i: usize, p: Palette) -> El {
             .w_full()
             .items_center()
             .gap(8.)
-            .px(14.)
-            .pt(if i == 0 { 6. } else { 22. })
-            .h(if i == 0 { 30. } else { 46. });
+            .px(12.)
+            .pt(if i == 0 { 4. } else { 18. })
+            .h(if i == 0 { 26. } else { 40. });
         if n.pinned {
-            head = head.child(icon(&PIN, 12.).color(p.accent))
+            head = head.child(icon(&PIN, 11.).color(p.accent))
         }
         block = block.child(
             head.child(eyebrow(&n.group, p))
@@ -86,46 +96,34 @@ fn entry(s: &State, i: usize, p: Palette) -> El {
                 .child(el().h(1.).grow(1.).fill(p.line)),
         );
     }
+    // Hover is a quiet fill. The keyboard cursor adds a thin bar and never follows the pointer.
     let mut line = row()
         .key(format!("row-{i}"))
         .w_full()
-        .h(66.)
+        .h(56.)
         .items_center()
-        .px(14.)
+        .px(12.)
         .gap(16.)
-        .radius(6.)
+        .radius(4.)
         .hover_fill(p.hover)
+        .motion(tok::motion::SNAPPY)
         .role("button")
         .label(n.title.clone())
-        .press_scale(0.99)
-        .on_pointer_move(move |s: &mut State, _| {
-            if s.selected != Some(i) {
-                s.selected = Some(i)
-            }
-        })
         .on_press(move |s: &mut State| {
             s.selected = Some(i);
             s.act("open")
         });
     if chosen {
-        line = line
-            .fill(p.accent.alpha(if p.light { 0.09 } else { 0.11 }))
-            .child(
-                el().absolute(0., 22.)
-                    .size(3., 22.)
-                    .radius(2.)
-                    .fill(p.accent),
-            )
-    }
-    let mut meta = col().items_end().gap(5.).child(code(&n.date, 11.5, p.soft));
-    if !n.folder.is_empty() && s.model.folder.is_empty() {
-        meta = meta.child(
-            row()
-                .items_center()
-                .gap(5.)
-                .child(icon(note_icon(n), 12.).color(p.soft.alpha(0.8)))
-                .child(label(&n.folder, 11.5, 470., p.soft.alpha(0.85)).max_w(130.)),
+        line = line.fill(p.ink.alpha(0.06)).child(
+            el().absolute(0., 18.)
+                .size(2., 20.)
+                .radius(1.)
+                .fill(p.accent),
         )
+    }
+    let mut meta = col().items_end().gap(4.).child(code(&n.date, 11., p.soft));
+    if !n.folder.is_empty() && s.model.folder.is_empty() {
+        meta = meta.child(code(&n.folder, 11., p.soft.alpha(0.75)).max_w(150.))
     }
     let excerpt = if n.excerpt.is_empty() {
         "Empty note"
@@ -137,140 +135,131 @@ fn entry(s: &State, i: usize, p: Palette) -> El {
             col()
                 .grow(1.)
                 .min_w(0.)
-                .gap(5.)
-                .child(
-                    label(
-                        &n.title,
-                        16.,
-                        600.,
-                        if chosen { p.ink } else { p.ink.alpha(0.94) },
-                    )
-                    .w_full(),
-                )
-                .child(label(excerpt, 13.5, 430., p.soft).w_full()),
+                .gap(4.)
+                .child(label(&n.title, 15., 600., p.ink).w_full())
+                .child(label(excerpt, 13., 430., p.soft).w_full()),
         )
         .child(meta),
     )
 }
-fn dock(p: Palette, w: f32, h: f32) -> El {
-    let width = 486f32.min(w - 32.);
-    glass(
+/// A borderless action with its shortcut, for the header and empty states.
+fn action(sym: &'static Icon, what: &'static str, keys: &str, id: &'static str, p: Palette) -> El {
+    button(
         row()
-            .key("dock")
-            .absolute((w - width) * 0.5, h - 58.)
-            .size(width, 40.)
-            .radius(8.)
-            .px(16.)
             .items_center()
-            .justify_between()
-            .shadow(10., 30., p.shade().alpha(if p.light { 0.10 } else { 0.32 }))
-            .child(hint(&["j", "k"], "Move", p))
-            .child(hint(&["↵"], "Open", p))
-            .child(hint(&["/"], "Find", p))
-            .child(hint(&["n"], "New", p))
-            .child(hint(&["?"], "Keys", p)),
+            .gap(7.)
+            .child(icon(sym, 15.).color(p.soft))
+            .child(label(what, 13., 500., p.body))
+            .child(keycap(keys, p).ml(2.)),
+        id,
+        what,
         p,
-        0.7,
+    )
+    .h(30.)
+    .px(9.)
+}
+fn actions(p: Palette) -> El {
+    row()
+        .key("actions")
+        .items_center()
+        .gap(4.)
+        .ml(-9.)
+        .child(action(&SEARCH, "Open note", "⌘K", "find", p))
+        .child(action(&OPEN, "Open folder", "⇧⌘O", "vault", p))
+        .child(action(&PEN, "New note", "⌘N", "new", p))
+}
+pub fn banner(s: &State, id: &str, w: f32, h: f32, p: Palette) -> Option<El> {
+    let px = s.banner(id)?;
+    Some(
+        el().key("banner")
+            .absolute(0., 0.)
+            .size(w, h)
+            .pixels_fit(&px, rune::SurfaceFit::Fill)
+            .mask_fade_y(0., if p.light { 0.5 } else { 0.42 }),
     )
 }
-pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
+pub fn view(s: &State, p: Palette, w: f32, _h: f32) -> El {
     let m = &s.model;
-    let pad = ((w - 780.) * 0.5).max(28.);
-    let mut root = col().key("library").w_full().h_full().fill(p.bg);
-    let art = m.fuji;
-    if art {
-        root = root.child(
-            el().absolute(0., 0.)
-                .w_full()
-                .h(210.)
-                .pixels(s.art(false))
-                .mask_fade_y(0., 0.35),
-        )
+    let pad = ((w - 760.) * 0.5).max(28.);
+    let mut root = backdrop(col().key("library").w_full().h_full(), p);
+    let art = banner(s, &s.settings.banner, w, 210., p);
+    let tall = art.is_some();
+    if let Some(art) = art {
+        root = root.child(art)
     }
-    let pinned = m.notes.iter().filter(|n| n.pinned).count();
     let mut meta = row().items_center().gap(8.).child(code(
         format!(
             "{} {}",
             m.notes.len(),
             if m.notes.len() == 1 { "note" } else { "notes" }
         ),
-        12.,
+        11.5,
         p.soft,
     ));
-    if pinned > 0 {
-        meta =
-            meta.child(code("·", 12., p.soft))
-                .child(code(format!("{pinned} pinned"), 12., p.soft))
-    }
-    meta = meta.child(code("·", 12., p.soft)).child(code(
+    meta = meta.child(code("·", 11.5, p.soft)).child(code(
         s.settings
             .root
             .file_name()
             .map_or("Vault".into(), |x| x.to_string_lossy().into_owned()),
-        12.,
+        11.5,
         p.soft,
     ));
+    let title = if m.folder.is_empty() {
+        "All notes".to_owned()
+    } else {
+        m.folder.rsplit('/').next().unwrap_or(&m.folder).to_owned()
+    };
     let header = col()
         .w_full()
         .px(pad)
-        .pt(if art { 104. } else { 78. })
-        .pb(14.)
-        .gap(8.)
+        .pt(if tall { 112. } else { 72. })
+        .pb(10.)
+        .gap(6.)
         .child(
-            text("All notes")
+            text(title)
                 .font(tok::TextStyle {
-                    tracking: -1.2,
-                    ..font(38., 700.)
+                    tracking: -1.,
+                    ..font(32., 700.)
                 })
-                .color(p.ink),
+                .color(p.ink)
+                .truncate(),
         )
         .child(meta)
-        .child(chips(s, p).mt(10.));
+        .child(actions(p).mt(10.))
+        .child(chips(s, p).mt(6.).ml(-9.));
     root = root.child(header);
     if s.loading && m.notes.is_empty() {
         root = root.child(col().w_full().grow(1.).center().child(label(
             "Opening notes…",
-            15.,
+            14.,
             460.,
             p.soft,
         )));
     } else if m.notes.is_empty() {
         root = root.child(
             col()
+                .key("empty")
                 .w_full()
                 .center()
                 .grow(1.)
-                .gap(10.)
-                .pb(80.)
+                .gap(6.)
+                .pb(60.)
                 .child(label(
                     if m.folder.is_empty() {
-                        "No notes yet"
+                        "Nothing here yet"
                     } else {
                         "This folder is empty"
                     },
-                    20.,
-                    620.,
+                    16.,
+                    600.,
                     p.ink,
                 ))
                 .child(label(
                     "Plain Markdown files, saved as you type.",
-                    14.,
+                    13.,
                     440.,
                     p.soft,
-                ))
-                .child(
-                    button(
-                        row()
-                            .gap(8.)
-                            .items_center()
-                            .child(label("New note", 14., 560., p.accent))
-                            .child(keycap("N", p)),
-                        "create",
-                        "Create a note",
-                        p,
-                    )
-                    .mt(8.),
-                ),
+                )),
         );
     } else {
         root = root.child(
@@ -279,26 +268,23 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32) -> El {
                 .grow(1.)
                 .min_h(0.)
                 .w_full()
-                .px(pad - 14.)
+                .px(pad - 12.)
+                .mb(20.)
                 .scroll(ScrollSpec::default())
-                .mask_fade_y(0.03, 0.)
+                .mask_fade_y(0.02, 0.05)
                 .child(
                     col()
                         .w_full()
-                        .pb(84.)
+                        .pb(28.)
                         .growth(rune::GrowthSpec::default())
                         .virtual_rows(
                             m.notes.len(),
-                            66.,
+                            56.,
                             |_: &State, i| format!("entry-{i}").into(),
                             move |s: &State, i| entry(s, i, p),
                         ),
                 ),
         );
     }
-    root = root.child(toolbar(s, p));
-    if m.page == "all" && s.panel.is_empty() && s.error.is_empty() {
-        root = root.child(dock(p, w, h))
-    }
-    root
+    root.child(toolbar(s, p, w))
 }

@@ -75,7 +75,11 @@ fn headless_modal_focus_and_themes() {
     let mut win = Window::new();
     win.click("theme");
     assert!(win.0.find("dialog-theme").is_some());
-    win.click("tm-4");
+    // The current theme is listed first and holds the cursor.
+    assert_eq!(win.0.state.theme_pick, 0);
+    assert_eq!(win.0.state.picked_theme().as_deref(), Some("fuji-dusk"));
+    win.type_keys("tokyo");
+    win.click("tm-0");
     assert!(win.0.state.panel.is_empty());
     assert_eq!(win.0.state.settings.theme, "tokyo-night");
     win.click("more");
@@ -321,7 +325,7 @@ fn headless_all_palettes_and_long_vault() {
     let mut win = Window::new();
     let list: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("../web/themes.json")).unwrap();
-    assert_eq!(list.len(), 20);
+    assert_eq!(list.len(), 16);
     for t in list {
         let id = t["id"].as_str().unwrap();
         win.0
@@ -393,7 +397,7 @@ fn headless_theme_picker_previews_and_reverts() {
     );
     win.0.update(|s, tx| s.dispatch("theme", tx).unwrap());
     win.step();
-    win.type_keys("gruvbox p");
+    win.type_keys("gruvbox l");
     win.send(Key::Enter);
     assert_eq!(win.0.state.settings.theme, "gruvbox-light");
     assert!(win.0.state.model.light);
@@ -449,12 +453,16 @@ fn headless_settings_keyboard_and_glass() {
     win.send(Key::Command(','));
     assert_eq!(win.0.state.panel, "more");
     assert!(win.0.state.settings.glass);
-    // Theme, theme grid, then Glass.
-    win.type_keys("jj");
+    // Theme, theme grid, banner, then Glass.
+    win.type_keys("jjj");
     win.send(Key::Enter);
     assert!(!win.0.state.settings.glass);
     win.click("glass");
     assert!(win.0.state.settings.glass);
+    win.type_keys("k");
+    let banner = win.0.state.settings.banner.clone();
+    win.send(Key::Right);
+    assert_ne!(win.0.state.settings.banner, banner, "h/l steps the banner");
     win.type_keys("k");
     let before = win.0.state.settings.theme.clone();
     win.send(Key::Right);
@@ -500,4 +508,185 @@ fn markdown_titles_read_as_plain_text() {
         vault::plain("1) Learning fundamentals"),
         "1) Learning fundamentals"
     );
+    assert_eq!(vault::plain("1. [ ] Start docker"), "Start docker");
+    assert_eq!(vault::plain("- [c] Queue using Stack"), "Queue using Stack");
+    assert_eq!(vault::plain("> [!note]- Remember this"), "Remember this");
+    assert_eq!(
+        vault::plain("[]()A1: [playlist](https://youtube.com/x) and [[Kyoto|the trip]]"),
+        "A1: playlist and the trip"
+    );
+}
+#[test]
+fn new_notes_take_their_title_as_file_name() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_owned();
+    fs::write(root.join("Morning walk.md"), "# Morning walk\n\nolder").unwrap();
+    let mut win = Window::new();
+    let r = root.clone();
+    win.0.update(move |s, tx| {
+        s.demo = false;
+        s.settings.root = r;
+        s.library = Library::load(&s.settings.root).unwrap();
+        s.dispatch("new", tx).unwrap()
+    });
+    win.step();
+    assert_eq!(win.0.state.current.as_ref().unwrap().id, "Untitled.md");
+    // Typing the title alone keeps the name until the line is finished.
+    win.type_keys("Morning walk");
+    win.1 += 1.;
+    win.step();
+    assert!(root.join("Untitled.md").exists());
+    win.type_keys("\nFirst light over the river");
+    win.1 += 1.;
+    win.step();
+    assert!(!root.join("Untitled.md").exists());
+    let id = win.0.state.current.as_ref().unwrap().id.clone();
+    assert_eq!(id, "Morning walk 2.md", "never overwrites an existing note");
+    assert!(
+        fs::read_to_string(root.join(&id))
+            .unwrap()
+            .contains("First light")
+    );
+    // An empty note leaving the editor stays Untitled.
+    win.0.update(|s, tx| s.dispatch("new", tx).unwrap());
+    win.step();
+    win.0.update(|s, tx| s.dispatch("all", tx).unwrap());
+    win.step();
+    assert!(root.join("Untitled.md").exists());
+    assert!(win.0.state.auto.is_none());
+}
+#[test]
+fn folders_without_markdown_are_hidden() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("Images/2026")).unwrap();
+    fs::write(root.join("Images/2026/shot.png"), [0u8; 8]).unwrap();
+    fs::create_dir_all(root.join("Empty")).unwrap();
+    fs::create_dir_all(root.join("Notes/Deep")).unwrap();
+    fs::write(root.join("Notes/Deep/a.md"), "# A").unwrap();
+    fs::write(root.join("Notes/b.txt"), "not a note").unwrap();
+    let lib = Library::load(root).unwrap();
+    assert_eq!(lib.folders, vec!["Notes", "Notes/Deep"]);
+    assert_eq!(lib.notes.len(), 1);
+}
+#[test]
+fn headless_shortcuts_for_commands_home_size_and_trash() {
+    let mut win = Window::new();
+    let chord = |win: &mut Window, key: Key, shift: bool, ctrl: bool| {
+        win.0.key(KeyEvent {
+            mods: Mods {
+                cmd: matches!(key, Key::Command(_)),
+                shift,
+                ctrl,
+                ..Default::default()
+            },
+            key,
+        });
+        win.step();
+        win.step()
+    };
+    chord(&mut win, Key::Command('p'), true, false);
+    assert_eq!(win.0.state.model.page, "finder");
+    assert_eq!(win.0.state.model.query, ">");
+    assert!(
+        win.0
+            .state
+            .model
+            .notes
+            .iter()
+            .all(|n| n.folder == "Command")
+    );
+    win.send(Key::Escape);
+    let size = win.0.state.settings.size;
+    chord(&mut win, Key::Text("=".into()), false, true);
+    assert_eq!(win.0.state.settings.size, size + 1.);
+    chord(&mut win, Key::Command('-'), false, false);
+    chord(&mut win, Key::Command('-'), false, false);
+    assert_eq!(win.0.state.settings.size, size - 1.);
+    chord(&mut win, Key::Text("0".into()), false, true);
+    assert_eq!(win.0.state.settings.size, 17.);
+    // Home clears a folder filter.
+    win.0
+        .update(|s, tx| s.dispatch("filter:Travel", tx).unwrap());
+    win.step();
+    chord(&mut win, Key::Command('h'), true, false);
+    assert!(win.0.state.model.folder.is_empty());
+    // d asks before moving the highlighted note to the Trash; Escape keeps it.
+    win.type_keys("j");
+    let id = win.0.state.model.notes[1].id.clone();
+    win.type_keys("d");
+    assert_eq!(win.0.state.panel, "delete");
+    assert_eq!(win.0.state.target, Some((false, id)));
+    win.send(Key::Escape);
+    assert!(win.0.state.panel.is_empty());
+    // The folder picker moves with j and k and filters on Enter.
+    win.type_keys("f");
+    assert_eq!(win.0.state.panel, "folder");
+    win.type_keys("j");
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.model.folder, win.0.state.library.folders[0]);
+    // Notes can carry their own banner.
+    win.0.update(|s, _| s.demo_editor());
+    win.step();
+    chord(&mut win, Key::Command('b'), true, false);
+    assert_eq!(win.0.state.note_banner(), "fuji-dusk");
+}
+#[test]
+fn headless_removed_note_goes_home_with_a_notice() {
+    use std::time::Duration;
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_owned();
+    let n = vault::create(&root, "", "Gone soon", "# Gone soon\n\nwords").unwrap();
+    let mut win = Window::new();
+    let r = root.clone();
+    win.0.update(move |s, tx| {
+        s.demo = false;
+        s.settings.root = r.clone();
+        s.library = Library::load(&r).unwrap();
+        s.monitor = Some(vault::Monitor::start(r, Arc::new(|| {})));
+        s.dispatch("open:Gone soon.md", tx).unwrap()
+    });
+    win.step();
+    assert_eq!(win.0.state.model.page, "editor");
+    std::thread::sleep(Duration::from_millis(400));
+    fs::remove_file(root.join(&n.id)).unwrap();
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        win.step();
+        if win.0.state.panel == "gone" {
+            break;
+        }
+    }
+    assert_eq!(win.0.state.panel, "gone");
+    assert_eq!(win.0.state.model.page, "all");
+    assert!(win.0.state.current.is_none());
+    win.send(Key::Enter);
+    assert!(win.0.state.panel.is_empty());
+}
+#[test]
+fn markdown_styles_conceal_syntax_off_the_cursor_line() {
+    let p = Model::default().palette(true);
+    let src =
+        "# Title\n> [!warning] Careful\n> body\n- [c] custom\n[link](https://x.y) and `code`\n";
+    let off = editor::styles_for_test(src, 17., p, None);
+    // Heading marker, callout markers, the bullet, link brackets and backticks hide.
+    for hidden in [
+        "# ",
+        "> ",
+        "[!",
+        "warning",
+        "- ",
+        "[",
+        "](https://x.y)",
+        "`",
+    ] {
+        assert!(
+            off.iter().any(|r| src[r.clone()] == *hidden),
+            "{hidden:?} should hide"
+        );
+    }
+    // On the cursor's line the syntax shows again.
+    let at = src.find("[link]").unwrap() + 2;
+    let on = editor::styles_for_test(src, 17., p, Some(at));
+    assert!(!on.iter().any(|r| r.start >= at - 2 && r.end <= at + 20));
 }

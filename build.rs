@@ -4,7 +4,7 @@ use rune_codecs::{DecodeLimits, png};
 use std::{env, fs, path::PathBuf};
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for kind in ["library", "fuji"] {
+    for kind in ["fuji"] {
         for light in ["dusk", "dawn"] {
             let name = format!("{kind}-{light}");
             let src = format!("web/{name}.png");

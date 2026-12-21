@@ -12,192 +12,169 @@ pub struct Theme {
 pub static THEMES: LazyLock<Vec<Theme>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../web/themes.json")).unwrap());
 
-/// A bordered box with a small mono title row, Telescope's prompt/results/preview panes.
-fn pane(title: &str, right: El, body: El, p: Palette) -> El {
-    lift(
-        glass(
-            col()
-                .radius(8.)
-                .child(
-                    row()
-                        .h(32.)
-                        .w_full()
-                        .px(14.)
-                        .items_center()
-                        .gap(8.)
-                        .child(eyebrow(title, p))
-                        .child(space())
-                        .child(right),
-                )
-                .child(body),
-            p,
-            0.74,
-        ),
-        p,
-    )
+/// A Telescope pane: a hairline box with its title set into the top border.
+fn pane(title: &str, right: Option<El>, body: El, p: Palette) -> El {
+    let fill = if p.glass { p.pop.alpha(0.9) } else { p.pop };
+    let mut head = row()
+        .absolute(10., -8.)
+        .h(16.)
+        .px(6.)
+        .gap(8.)
+        .items_center()
+        .fill(fill)
+        .child(text(title.to_owned()).font(mono(11., 600.)).color(p.accent));
+    if let Some(r) = right {
+        head = head.child(r)
+    }
+    let mut c = col()
+        .radius(4.)
+        .border(1., p.ink.alpha(if p.light { 0.16 } else { 0.14 }))
+        .fill(fill)
+        .child(col().w_full().h_full().clip_rounded(4.).child(body))
+        .child(head);
+    if p.glass {
+        c = c.backdrop_blur(BackdropBlur::new(24.).saturate(1.5))
+    }
+    lift(c, p)
 }
 fn result(s: &State, i: usize, p: Palette) -> El {
     let n = &s.model.notes[i];
     let chosen = Some(i) == s.selected;
     let mut r = row()
-        .h(38.)
+        .h(26.)
         .w_full()
         .items_center()
-        .px(12.)
-        .gap(11.)
-        .radius(5.)
+        .px(8.)
+        .gap(6.)
         .label(n.title.clone())
         .role("button")
-        .on_pointer_move(move |s: &mut State, _| {
-            if s.selected != Some(i) {
-                s.selected = Some(i)
-            }
-        })
         .on_press(move |s: &mut State| {
             s.selected = Some(i);
             s.act("open")
         });
     if chosen {
-        r = r.fill(p.accent.alpha(0.16)).child(
-            el().absolute(0., 10.)
-                .size(3., 18.)
-                .radius(2.)
-                .fill(p.accent),
-        )
+        r = r.fill(p.accent.alpha(if p.light { 0.12 } else { 0.16 }))
+    } else {
+        r = r.hover_fill(p.hover)
     }
     let spans = n
         .hits
         .iter()
         .filter(|[a, b]| n.title.get(*a..*b).is_some())
-        .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(680.))
+        .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
         .collect();
     let command = n.folder == "Command";
-    r = r
-        .child(
-            icon(if command { &PROMPT } else { note_icon(n) }, 16.).color(if chosen {
-                p.accent
-            } else {
-                p.soft
-            }),
-        )
-        .child(
-            rich(n.title.clone(), spans)
-                .font(font(14.5, if chosen { 560. } else { 430. }))
-                .color(if chosen { p.ink } else { p.body })
-                .truncate()
-                .min_w(0.)
-                .grow(1.),
-        );
-    if n.pinned {
-        r = r.child(icon(&PIN, 12.).color(if chosen { p.accent } else { p.soft }))
+    r = r.child(
+        text(if chosen { "›" } else { " " })
+            .font(mono(13., 700.))
+            .color(p.accent)
+            .w(10.),
+    );
+    if command {
+        r = r.child(code(":", 12., p.soft))
+    } else if !n.folder.is_empty() {
+        r = r.child(code(format!("{}/", n.folder), 11.5, p.soft.alpha(0.75)).max_w(170.))
     }
-    if !n.folder.is_empty() && !command {
-        r = r.child(code(&n.folder, 11., p.soft).max_w(120.))
+    r = r.child(
+        rich(n.title.clone(), spans)
+            .font(font(13.5, if chosen { 560. } else { 440. }))
+            .color(if chosen { p.ink } else { p.body })
+            .truncate()
+            .min_w(0.)
+            .grow(1.),
+    );
+    if n.pinned {
+        r = r.child(icon(&PIN, 11.).color(p.accent))
+    }
+    if !command {
+        r = r.child(code(&n.date, 10.5, p.soft.alpha(0.7)))
     }
     r
 }
+/// The highlighted note as Neovim would show it: numbered lines, lightly coloured, wrapped.
 fn preview(n: &Note, p: Palette) -> El {
-    let file = n.id.rsplit('/').next().unwrap_or(&n.id);
-    let crumb = row()
-        .w_full()
-        .gap(6.)
-        .items_center()
-        .child(code(
-            if n.folder.is_empty() {
-                "Vault"
-            } else {
-                &n.folder
-            },
-            11.5,
-            p.soft,
-        ))
-        .child(code("/", 11.5, p.soft.alpha(0.6)))
-        .child(code(file, 11.5, p.body).min_w(0.).grow(1.))
-        .child(code(&n.date, 11.5, p.soft));
-    let mut content = col()
-        .w_full()
-        .gap(11.)
-        .px(22.)
-        .pt(6.)
-        .pb(24.)
-        .child(crumb)
-        .child(
-            text(n.title.clone())
-                .font(font(24., 680.))
-                .color(p.ink)
-                .wrap()
-                .w_full()
-                .mt(4.),
-        );
-    for line in n
-        .content
-        .lines()
-        .map(str::trim)
-        .filter(|x| !x.is_empty())
-        .take(80)
-    {
-        let clean = line.trim_start_matches('#').trim_start();
-        if clean == n.title {
-            continue;
+    let mut content = col().w_full().pt(14.).pb(14.).pr(14.);
+    let mut fence = false;
+    for (i, line) in n.content.lines().take(240).enumerate() {
+        let t = line.trim_start();
+        if t.starts_with("```") {
+            fence = !fence;
         }
-        let heading = line.starts_with('#');
-        let style = if heading {
-            font(16., 640.)
+        let (c, weight) = if t.starts_with("```") || fence {
+            (p.match_color, 400.)
+        } else if t.starts_with('#') {
+            (p.ink, 650.)
+        } else if t.starts_with('>') {
+            (p.soft, 400.)
         } else {
-            tok::TextStyle {
-                line_height: 22.,
-                ..font(14., 420.)
-            }
+            (p.body, 400.)
         };
         content = content.child(
-            text(clean.to_owned())
+            row()
                 .w_full()
-                .wrap()
-                .font(style)
-                .color(if heading { p.ink } else { p.body }),
+                .gap(12.)
+                .child(
+                    text(format!("{:>3}", i + 1))
+                        .font(mono(11., 400.))
+                        .color(p.soft.alpha(0.55))
+                        .w(26.)
+                        .pt(2.),
+                )
+                .child(
+                    text(if line.is_empty() {
+                        " ".to_owned()
+                    } else {
+                        line.to_owned()
+                    })
+                    .font(tok::TextStyle {
+                        line_height: 20.,
+                        ..font(13., weight)
+                    })
+                    .color(c)
+                    .wrap_anywhere()
+                    .grow(1.)
+                    .min_w(0.),
+                ),
         );
     }
     col()
         .key(format!("preview-{}", n.id))
         .w_full()
-        .grow(1.)
+        .h_full()
         .min_h(0.)
         .child(content)
         .scroll(ScrollSpec::default())
-        .mask_fade_y(0., 0.08)
-}
-fn prompt_icon(p: Palette) -> El {
-    icon(&PROMPT, 18.).color(p.accent)
 }
 pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');
-    let width = (w - 64.).min(980.);
-    let y = (h * 0.11).clamp(56., 96.);
-    let height = (h - y - 64.).min(560.);
+    let width = (w - 48.).min(1000.);
+    let y = (h * 0.09).clamp(48., 84.);
+    let height = (h - y - 64.).clamp(240., 540.);
     let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
-    let left = if show { width * 0.47 } else { width };
+    let left = if show { width * 0.46 } else { width };
     let total = s.library.notes.len();
     let count = if command {
         format!("{}", m.notes.len())
     } else {
         format!("{}/{}", m.notes.len(), total)
     };
-    let field = text_input(&s.search, font(18., 420.))
+    let field = text_input(&s.search, mono(14., 450.))
         .label("Find a note")
         .autofocus()
         .single_line()
         .placeholder(
             if command {
-                "Run a command…"
+                "command…"
             } else {
-                "Find a note by title…"
+                "note title…"
             },
-            p.soft,
+            p.soft.alpha(0.7),
         )
         .color(p.ink)
         .caret(p.accent, p.accent.alpha(0.28))
-        .caret_style(rune::CaretStyle::new().width(2.).radius(1.))
+        .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
+        .caret_blink(false)
         .on_edit(|s: &mut State| &mut s.search)
         .on_input_key(workspace::keys)
         .on_input_change(|s: &mut State, tx| {
@@ -209,29 +186,25 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             }
         })
         .on_submit(|s: &mut State, _| s.act("open"));
-    let prompt = lift(
-        glass(
-            row()
-                .h(54.)
-                .w_full()
-                .radius(8.)
-                .px(16.)
-                .gap(10.)
-                .items_center()
-                .child(prompt_icon(p))
-                .child(field.key("query").grow(1.).h(28.))
-                .child(code(count, 12., p.soft))
-                .child(button(
-                    icon(&SPLIT, 17.).color(if m.preview { p.accent } else { p.soft }),
-                    "split",
-                    "Toggle preview  ⌘\\",
-                    p,
-                )),
-            p,
-            0.8,
-        ),
-        p,
-    );
+    let prompt = row()
+        .h(36.)
+        .w_full()
+        .px(10.)
+        .gap(8.)
+        .items_center()
+        .child(text("❯").font(mono(14., 700.)).color(p.accent))
+        .child(field.key("query").grow(1.).h(22.))
+        .child(code(count, 11.5, p.soft))
+        .child(
+            button(
+                icon(&SPLIT, 15.).color(if m.preview { p.accent } else { p.soft }),
+                "split",
+                "Toggle preview  ⌘\\",
+                p,
+            )
+            .h(24.)
+            .px(4.),
+        );
     let list = if m.notes.is_empty() {
         let q = m.query.trim();
         col()
@@ -240,15 +213,14 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .center()
             .gap(8.)
             .pb(20.)
-            .child(label(
+            .child(code(
                 if command {
-                    "No matching command"
+                    "no matching command"
                 } else {
-                    "No note with that title"
+                    "no note with that title"
                 },
-                15.,
-                560.,
-                p.body,
+                12.5,
+                p.soft,
             ))
             .child(if command || q.is_empty() {
                 el()
@@ -257,7 +229,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                     row()
                         .gap(8.)
                         .items_center()
-                        .child(label(format!("Create “{q}”"), 13.5, 560., p.accent))
+                        .child(label(format!("Create “{q}”"), 13., 560., p.accent))
                         .child(keycap("↵", p)),
                     "new",
                     "Create note",
@@ -270,8 +242,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .w_full()
             .grow(1.)
             .min_h(0.)
-            .px(6.)
-            .pb(6.)
+            .py(4.)
             .scroll(ScrollSpec::default())
             .child(
                 col()
@@ -279,46 +250,38 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                     .growth(rune::GrowthSpec::default())
                     .virtual_rows(
                         m.notes.len(),
-                        38.,
+                        26.,
                         |_: &State, i| format!("match-{i}").into(),
                         move |s: &State, i| result(s, i, p),
                     ),
             )
     };
-    let caption = if command {
-        "Commands"
-    } else if m.query.is_empty() {
-        "Recent"
-    } else {
-        "Matches"
-    };
+    let caption = if command { "Commands" } else { "Notes" };
     let results = pane(
         caption,
-        code(
-            if command { "> " } else { "title" }.to_owned(),
-            10.5,
-            p.soft.alpha(0.7),
-        ),
-        list,
+        None,
+        col()
+            .w_full()
+            .h_full()
+            .pt(4.)
+            .child(prompt)
+            .child(el().w_full().h(1.).fill(p.accent.alpha(0.45)))
+            .child(list),
         p,
     )
-    .w_full()
-    .grow(1.)
-    .min_h(0.);
-    let mut panes = row()
-        .w_full()
-        .h(height)
-        .gap(10.)
-        .child(col().w(left).h_full().gap(10.).child(prompt).child(results));
+    .w(left)
+    .h_full();
+    let mut panes = row().w_full().h(height).gap(10.).child(results);
     if show && let Some(n) = s.selected.and_then(|i| m.notes.get(i)) {
+        let file = n.id.rsplit('/').next().unwrap_or(&n.id).to_owned();
         panes = panes.child(
             pane(
-                "Preview",
-                code(
-                    format!("{} words", n.content.split_whitespace().count()),
+                &file,
+                Some(code(
+                    format!("{}w", n.content.split_whitespace().count()),
                     10.5,
-                    p.soft.alpha(0.7),
-                ),
+                    p.soft,
+                )),
                 preview(n, p),
                 p,
             )
@@ -327,27 +290,34 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .h_full(),
         )
     }
+    let hint = |k: &str, what: &str| {
+        row()
+            .gap(5.)
+            .items_center()
+            .child(code(k, 11., p.accent))
+            .child(code(what, 11., p.soft))
+    };
     let mut keys = row()
         .w_full()
-        .h(30.)
+        .h(22.)
         .items_center()
         .justify_center()
-        .gap(18.)
-        .child(hint(&["↑", "↓"], "Move", p))
-        .child(hint(&["↵"], if command { "Run" } else { "Open" }, p));
+        .gap(16.)
+        .child(hint("↑↓", "move"))
+        .child(hint("↵", if command { "run" } else { "open" }));
     if !command {
         keys = keys
-            .child(hint(&["⌘N"], "Create", p))
-            .child(hint(&["⌘P"], "Pin", p))
-            .child(hint(&[">"], "Commands", p))
+            .child(hint("⌘N", "create"))
+            .child(hint("⌘P", "pin"))
+            .child(hint("⇧⌘P", "commands"))
     }
-    keys = keys.child(hint(&["esc"], "Close", p));
+    keys = keys.child(hint("esc", "close"));
     let panel = appear(
         col()
             .key("finder")
             .absolute((w - width) * 0.5, y)
             .w(width)
-            .gap(12.)
+            .gap(10.)
             .modal_tx(true, |s: &mut State, _| s.act("close"))
             .child(panes)
             .child(keys),
@@ -355,16 +325,21 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     base.child(scrim(p, "close")).child(panel)
 }
 
-/// Fuzzy theme names, keeping the curated order for an empty query.
-pub fn theme_matches(q: &str) -> Vec<usize> {
+/// Themes for the picker. With no query: the current theme, then dark, then light.
+pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
+    if q.is_empty() {
+        let now = THEMES.iter().position(|t| t.id == current);
+        let mut out: Vec<usize> = now.into_iter().collect();
+        for light in [false, true] {
+            out.extend((0..THEMES.len()).filter(|&i| THEMES[i].light == light && Some(i) != now))
+        }
+        return out;
+    }
     let mut found: Vec<(i32, usize)> = THEMES
         .iter()
         .enumerate()
         .filter_map(|(i, t)| {
-            if q.is_empty() {
-                return Some((0, i));
-            }
             let kind = if t.light { "light" } else { "dark" };
             workspace::fuzzy(&t.name, &q)
                 .map(|x| x.0)
@@ -376,18 +351,19 @@ pub fn theme_matches(q: &str) -> Vec<usize> {
     found.into_iter().map(|x| x.1).collect()
 }
 fn strip(t: &Theme) -> El {
-    let mut r = row().h(22.).w(58.).radius(3.).clip_rounded(3.);
+    let mut r = row().h(16.).w(48.).radius(2.).clip_rounded(2.);
     for i in [0, 1, 3, 5, 6] {
         r = r.child(el().h_full().grow(1.).fill(hex(&t.colors[i]).unwrap()))
     }
     r
 }
 pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
-    let matches = theme_matches(&s.theme_query.text);
+    let matches = theme_matches(&s.theme_query.text, &s.settings.theme);
+    let grouped = s.theme_query.text.trim().is_empty();
     let width = 460f32.min(w - 40.);
     let y = (h * 0.12).clamp(52., 110.);
-    let rows = matches.len().clamp(1, 9) as f32;
-    let list_h = rows * 44. + 12.;
+    let rows = matches.len().clamp(1, 10) as f32;
+    let list_h = rows * 34. + if grouped { 3. * 28. } else { 0. } + 12.;
     let field = text_input(&s.theme_query, font(16., 420.))
         .label("Search themes")
         .autofocus()
@@ -410,28 +386,44 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         let t = &THEMES[ti];
         let chosen = row_i == s.theme_pick;
         let saved = s.settings.theme == t.id;
+        if grouped {
+            let prev = row_i.checked_sub(1).map(|j| THEMES[matches[j]].light);
+            let head = match (row_i, prev) {
+                (0, _) => Some("Current"),
+                (1, _) => Some(if t.light { "Light" } else { "Dark" }),
+                (_, Some(false)) if t.light => Some("Light"),
+                _ => None,
+            };
+            if let Some(head) = head {
+                list = list.child(
+                    row()
+                        .h(28.)
+                        .w_full()
+                        .px(10.)
+                        .pt(8.)
+                        .items_center()
+                        .child(eyebrow(head, p)),
+                )
+            }
+        }
         let mut r = row()
             .key(format!("tm-{row_i}"))
-            .h(42.)
+            .h(32.)
             .w_full()
             .px(10.)
             .gap(12.)
-            .radius(5.)
+            .radius(3.)
             .items_center()
             .role("button")
             .label(t.name.clone())
-            .on_pointer_move(move |s: &mut State, _| {
-                if s.theme_pick != row_i {
-                    s.theme_pick = row_i;
-                    s.preview_theme()
-                }
-            })
             .on_press(move |s: &mut State| {
                 s.theme_pick = row_i;
                 s.act("theme-apply")
             });
         if chosen {
-            r = r.fill(p.ink.alpha(0.08)).border(1., p.ink.alpha(0.12))
+            r = r.fill(p.accent.alpha(if p.light { 0.12 } else { 0.15 }))
+        } else {
+            r = r.hover_fill(p.hover)
         }
         r = r.child(strip(t)).child(
             label(
@@ -446,7 +438,7 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         if saved {
             r = r.child(icon(&CHECK, 15.).color(p.accent))
         }
-        list = list.child(r.child(code(if t.light { "light" } else { "dark" }, 11., p.soft)))
+        list = list.child(r)
     }
     if matches.is_empty() {
         list = list.child(row().h(42.).w_full().center().child(label(
@@ -462,7 +454,7 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                 .key("dialog-theme")
                 .absolute((w - width) * 0.5, y)
                 .w(width)
-                .radius(10.)
+                .radius(6.)
                 .modal_tx(true, |s: &mut State, _| s.act("close"))
                 .child(
                     row()
