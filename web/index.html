@@ -20,93 +20,83 @@
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header>
-      <a class="brand" href="/"><img src="hush.svg" width="22" height="22" alt="" />Hush</a>
+      <a class="brand" href="/"><img src="hush.svg" width="20" height="20" alt="" />Hush</a>
       <nav aria-label="Main">
-        <a href="#themes">Themes</a>
-        <a href="#fonts">Fonts</a>
+        <a href="#writing">Writing</a>
         <a href="#keys">Keys</a>
+        <a href="Hush.dmg" download>Download</a>
       </nav>
-      <a class="btn small" href="Hush.dmg" download>Download</a>
     </header>
 
     <main id="main">
       <section class="hero">
-        <h1>A quiet room<br />for your notes.</h1>
-        <p class="lead">Hush is a Markdown notebook for Mac. It opens on a painted landscape, runs from the keyboard, and keeps every note as a plain file in a folder you choose.</p>
-        <div class="cta">
-          <a class="btn" href="Hush.dmg" download>Download for Mac</a>
-          <a class="btn ghost" href="#themes">Choose a scene</a>
-        </div>
-        <p class="note">Free. For macOS 15 or later.</p>
+        <h1>A quiet room for your notes.</h1>
+        <p>Hush is a Markdown notebook for Mac. It opens on a painted landscape, runs from the keyboard, and keeps every note as a plain file in your own folder.</p>
+        <a class="btn" href="Hush.dmg" download>Download for Mac</a>
+        <p class="note">Free, for macOS 15 or later</p>
       </section>
 
-      <div class="stage">
-        <img class="art" data-art src="art/fuji-dusk.webp" width="1800" height="592" alt="" />
-        <div class="window">
+      <div class="window app">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="shots/home-fuji-dawn.webp" />
           <img data-shot="home" src="shots/home-fuji-dusk.webp" width="2240" height="1480" fetchpriority="high" alt="The Hush home page: today's date over a painted landscape, a search line, three pinned notes and a list of recent notes" />
-        </div>
+        </picture>
       </div>
-      <ul class="facts">
-        <li>Plain .md files</li>
-        <li>No account</li>
-        <li>Works offline</li>
-        <li>Vim keys, if you like them</li>
-        <li>Apple silicon and Intel</li>
-      </ul>
+      <div class="scenes" role="radiogroup" aria-label="Theme"></div>
+      <p class="scene-name"><b>Fuji Dusk</b> is one of sixteen themes. Pick another.</p>
 
-      <section>
-        <h2>Three letters, and you’re there.</h2>
-        <p class="lead">Press <kbd>⌘</kbd> <kbd>K</kbd> and type part of a title. The page blurs, the list narrows, and the note you’re on opens beside it.</p>
-        <div class="window wide"><img data-shot="find" src="shots/find-fuji-dusk.webp" width="2240" height="1480" loading="lazy" alt="The note finder, with a list of titles on the left and a preview on the right" /></div>
-        <div class="cols">
-          <div><h3>Titles only</h3><p>Search looks at names, not every word you ever wrote, so the list stays short.</p></div>
-          <div><h3>No match, new note</h3><p>Nothing by that name? Return creates it.</p></div>
-          <div><h3>Commands too</h3><p>Start with <kbd>&gt;</kbd> to run anything in the app.</p></div>
+      <section class="row" id="writing">
+        <div>
+          <h2>Markdown without the marks</h2>
+          <p>Dashes become bullets and brackets become checkboxes as you type. Touch a word with the cursor and its Markdown comes back.</p>
+        </div>
+        <div class="window page" role="img" aria-label="A note being typed. Its heading, bold text, bullets and checkboxes are drawn as they are written."></div>
+      </section>
+
+      <section class="row">
+        <div>
+          <h2>A few letters, and you’re there</h2>
+          <p>Press <kbd>⌘K</kbd> and type part of a title. If no note has that name, Return creates it. Try it here.</p>
+        </div>
+        <div class="window finder">
+          <label><span aria-hidden="true">❯</span><input type="text" placeholder="note title…" aria-label="Find a note in this demo" autocomplete="off" autocapitalize="off" spellcheck="false" /><output></output></label>
+          <ul></ul>
         </div>
       </section>
 
-      <section>
-        <h2>Markdown that looks like the page.</h2>
-        <p class="lead">Dashes become bullets and brackets become checkboxes while you type. Touch a word with the cursor and its Markdown comes back.</p>
-        <div class="window wide"><img data-shot="write" src="shots/write-fuji-dusk.webp" width="2240" height="1480" loading="lazy" alt="A note with nested bullets, checkboxes, a rule and a warning callout" /></div>
-        <div class="cols">
-          <div><h3>Named for you</h3><p>A new note takes its file name from its first line and saves itself.</p></div>
-          <div><h3>Lists keep going</h3><p>Return starts the next bullet, number or task. Return again ends the list.</p></div>
-          <div><h3>Vim, visibly</h3><p>A block cursor in Normal, a bar in Insert, and the mode in the corner.</p></div>
+      <section class="row" id="fonts">
+        <div>
+          <h2>Your words, your font</h2>
+          <p>Paper Mono to begin with. Four more are included, and so is every font on your Mac.</p>
+          <div class="faces" role="group" aria-label="Font"></div>
         </div>
+        <div class="window specimen" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Type to try the font">The river turned into a long ribbon of broken orange light. Click here and write your own line.</div>
       </section>
 
-      <section id="themes">
-        <h2>Sixteen scenes.</h2>
-        <p class="lead">Every theme is painted with its own landscape. Pick one and this page changes with it.</p>
-        <div class="scenes" role="radiogroup" aria-label="Theme"></div>
-      </section>
-
-      <section id="fonts">
-        <h2>Set in the font you like.</h2>
-        <p class="lead">Hush starts in Paper Mono. Switch to another bundled font, or to any font on your Mac. Click the line below to try your own words.</p>
-        <div class="faces" role="group" aria-label="Font"></div>
-        <p class="specimen" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="Type to try the font">The river turned into a long ribbon of broken orange light.</p>
-      </section>
-
-      <section id="keys">
-        <h2>Hands stay on the keys.</h2>
-        <dl class="keys">
-          <div><dt>Find a note</dt><dd><kbd>⌘</kbd> <kbd>K</kbd></dd></div>
-          <div><dt>New note</dt><dd><kbd>⌘</kbd> <kbd>N</kbd></dd></div>
-          <div><dt>Home</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>H</kbd></dd></div>
-          <div><dt>Commands</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd></dd></div>
-          <div><dt>Themes</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd></dd></div>
-          <div><dt>Fonts</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>F</kbd></dd></div>
-          <div><dt>Text size</dt><dd><kbd>⌃</kbd> <kbd>=</kbd> <kbd>−</kbd></dd></div>
-          <div><dt>Everything else</dt><dd><kbd>⌘</kbd> <kbd>/</kbd></dd></div>
+      <section class="row" id="keys">
+        <div>
+          <h2>Hands on the keys</h2>
+          <p>Everything has a shortcut. Vim keys are there too, if you like them.</p>
+        </div>
+        <dl>
+          <div><dt>Find a note</dt><dd><kbd>⌘K</kbd></dd></div>
+          <div><dt>New note</dt><dd><kbd>⌘N</kbd></dd></div>
+          <div><dt>Home</dt><dd><kbd>⇧⌘H</kbd></dd></div>
+          <div><dt>Commands</dt><dd><kbd>⇧⌘P</kbd></dd></div>
+          <div><dt>Themes</dt><dd><kbd>⇧⌘T</kbd></dd></div>
+          <div><dt>Fonts</dt><dd><kbd>⇧⌘F</kbd></dd></div>
+          <div><dt>All shortcuts</dt><dd><kbd>⌘/</kbd></dd></div>
         </dl>
       </section>
 
-      <section class="end" id="download">
-        <img class="art" data-art src="art/fuji-dusk.webp" width="1800" height="592" loading="lazy" alt="" />
-        <h2>Open a blank page.</h2>
-        <div class="cta"><a class="btn" href="Hush.dmg" download>Download for Mac</a></div>
+      <section class="end">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="art/fuji-dawn.webp" />
+          <img data-art src="art/fuji-dusk.webp" width="1800" height="592" loading="lazy" alt="" />
+        </picture>
+        <h2>Your notes stay yours</h2>
+        <p>Plain .md files, no account, and it works offline.</p>
+        <a class="btn" href="Hush.dmg" download>Download for Mac</a>
         <details>
           <summary>If macOS blocks the first launch</summary>
           <p>Apple hasn’t notarized Hush yet. Try to open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
