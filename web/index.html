@@ -32,7 +32,7 @@
     <main id="main">
       <section class="hero">
         <h1>A quiet room for your notes.</h1>
-        <div>
+        <div class="lead">
           <p>Hush is a Markdown notebook for Mac. It opens on a painted landscape, runs from the keyboard, and keeps every note as a plain file in your own folder.</p>
           <a class="btn" href="Hush.dmg" download>Download for Mac</a>
           <span class="note">Free, macOS 15 or later</span>
@@ -54,58 +54,62 @@
       <p class="scene-name"><b>Fuji Dusk</b> is one of sixteen themes. Pick another.</p>
       <div class="scenes" role="radiogroup" aria-label="Theme"></div>
 
-      <div class="panels">
-        <section class="panel wide" id="writing">
+      <section class="row" id="writing">
+        <div class="about">
           <h2>Markdown without the marks</h2>
           <p>Dashes become bullets and brackets become checkboxes as you type. Touch a word with the cursor and its Markdown comes back.</p>
-          <div class="page" role="img" aria-label="A note being typed. Its heading, bold text, bullets and checkboxes are drawn as they are written."></div>
-        </section>
+        </div>
+        <div class="page" role="img" aria-label="A note being typed. Its heading, bold text, bullets and checkboxes are drawn as they are written."></div>
+      </section>
 
-        <section class="panel">
+      <section class="row">
+        <div class="about">
           <h2>A few letters, and you’re there</h2>
           <p>Press <kbd>⌘K</kbd> and type part of a name. If no note has that name, Return creates it. Try it here.</p>
-          <div class="finder">
-            <label><span aria-hidden="true">❯</span><input type="text" placeholder="note name…" aria-label="Find a note in this demo" autocomplete="off" autocapitalize="off" spellcheck="false" /><output></output></label>
-            <ul></ul>
-          </div>
-        </section>
+        </div>
+        <div class="finder">
+          <label><span aria-hidden="true">❯</span><input type="text" placeholder="note name…" aria-label="Find a note in this demo" autocomplete="off" autocapitalize="off" spellcheck="false" /><output></output></label>
+          <ul></ul>
+        </div>
+      </section>
 
-        <section class="panel" id="keys">
+      <section class="row" id="keys">
+        <div class="about">
           <h2>Hands on the keys</h2>
           <p>Vim is built in, from counts and macros to <kbd>ZZ</kbd>, and it shares your clipboard. You can turn it off.</p>
-  <dl>
-            <div><dt>Find a note</dt><dd><kbd>⌘K</kbd></dd></div>
-            <div><dt>New note</dt><dd><kbd>⌘N</kbd></dd></div>
-            <div><dt>Home</dt><dd><kbd>⇧⌘H</kbd></dd></div>
-            <div><dt>Next tab</dt><dd><kbd>⌃⇥</kbd></dd></div>
-            <div><dt>Commands</dt><dd><kbd>⇧⌘P</kbd></dd></div>
-            <div><dt>Themes</dt><dd><kbd>⇧⌘T</kbd></dd></div>
-            <div><dt>Zoom</dt><dd><kbd>⌘=</kbd> <kbd>⌘−</kbd></dd></div>
-            <div><dt>All shortcuts</dt><dd><kbd>⌘/</kbd></dd></div>
-          </dl>
-        </section>
+        </div>
+        <dl>
+          <div><dt>Find a note</dt><dd><kbd>⌘K</kbd></dd></div>
+          <div><dt>New note</dt><dd><kbd>⌘N</kbd></dd></div>
+          <div><dt>Home</dt><dd><kbd>⇧⌘H</kbd></dd></div>
+          <div><dt>Next tab</dt><dd><kbd>⌃⇥</kbd></dd></div>
+          <div><dt>Commands</dt><dd><kbd>⇧⌘P</kbd></dd></div>
+          <div><dt>Themes</dt><dd><kbd>⇧⌘T</kbd></dd></div>
+          <div><dt>Zoom</dt><dd><kbd>⌘=</kbd> <kbd>⌘−</kbd></dd></div>
+          <div><dt>All shortcuts</dt><dd><kbd>⌘/</kbd></dd></div>
+        </dl>
+      </section>
 
-        <section class="panel wide" id="fonts">
+      <section class="row" id="fonts">
+        <div class="about">
           <h2>Your words, your font</h2>
           <p>Paper Mono to begin with. Four more are included, and so is every font on your Mac.</p>
           <div class="faces" role="group" aria-label="Font"></div>
-          <div class="specimen" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Type to try the font">The river turned into a long ribbon of broken orange light. Click here and write your own line.</div>
-        </section>
+        </div>
+        <div class="specimen" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Type to try the font">The river turned into a long ribbon of broken orange light. Click here and write your own line.</div>
+      </section>
 
-        <section class="panel full">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="art/fuji-dawn.webp" />
-            <img data-art src="art/fuji-dusk.webp" width="1800" height="592" loading="lazy" alt="" />
-          </picture>
-          <div class="own">
-            <div>
-              <h2>Your notes stay yours</h2>
-              <p>Point Hush at a folder you already have, such as an Obsidian vault, or start a new one. Plain .md files, no account, and it works offline.</p>
-            </div>
-            <a class="btn" href="Hush.dmg" download>Download for Mac</a>
-          </div>
-        </section>
-      </div>
+      <section class="row">
+        <div class="about">
+          <h2>Your notes stay yours</h2>
+          <p>Point Hush at a folder you already have, such as an Obsidian vault, or start a new one. Plain .md files, no account, and it works offline.</p>
+          <a class="btn" href="Hush.dmg" download>Download for Mac</a>
+        </div>
+        <picture class="view">
+          <source media="(prefers-color-scheme: light)" srcset="art/fuji-dawn.webp" />
+          <img data-art src="art/fuji-dusk.webp" width="1800" height="592" loading="lazy" alt="" />
+        </picture>
+      </section>
 
       <details>
         <summary>If macOS blocks the first launch</summary>
