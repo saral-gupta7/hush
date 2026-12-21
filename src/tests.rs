@@ -898,7 +898,7 @@ fn vim_zz_saves_and_closes_the_tab() {
         s.dispatch("open:two.md", tx).unwrap()
     });
     win.step();
-    assert_eq!(win.0.state.tab_names().len(), 2);
+    assert_eq!(win.0.state.tabs.len(), 2);
     win.type_keys("A!\x1bZZ");
     assert_eq!(
         fs::read_to_string(root.join("two.md")).unwrap(),
@@ -911,7 +911,7 @@ fn vim_zz_saves_and_closes_the_tab() {
         "# one\n\nfirst?"
     );
     assert_eq!(win.0.state.model.page, "all");
-    assert!(win.0.state.tab_names().is_empty());
+    assert!(win.0.state.tabs.is_empty());
 }
 #[test]
 fn tabs_keep_their_text_and_cursor() {
@@ -925,7 +925,7 @@ fn tabs_keep_their_text_and_cursor() {
     let first = win.0.state.current.as_ref().unwrap().id.clone();
     win.send(Key::Command('k'));
     win.type_keys("ferry\n");
-    assert_eq!(win.0.state.tab_names().len(), 2);
+    assert_eq!(win.0.state.tabs.len(), 2);
     assert_ne!(win.0.state.current.as_ref().unwrap().id, first);
     win.type_keys("ggOx\x1bvp");
     assert!(win.text().starts_with("mark\n") || win.text().contains("mark"));
@@ -940,9 +940,9 @@ fn tabs_keep_their_text_and_cursor() {
     // Opening a note that is already open goes to its tab.
     win.send(Key::Command('k'));
     win.type_keys("ferry\n");
-    assert_eq!(win.0.state.tab_names().len(), 2);
+    assert_eq!(win.0.state.tabs.len(), 2);
     win.click("shut-0");
-    assert_eq!(win.0.state.tab_names().len(), 1);
+    assert_eq!(win.0.state.tabs.len(), 1);
     win.send(Key::Command('w'));
     assert_eq!(win.0.state.model.page, "all");
 }
@@ -1290,4 +1290,116 @@ fn errors_have_buttons() {
     win.step();
     win.send(Key::Enter);
     assert!(win.0.state.error.is_empty());
+}
+
+/// A window on a real folder with one note open.
+fn on_disk(root: &std::path::Path, open: &str) -> Window {
+    let (root, open) = (root.canonicalize().unwrap(), open.to_owned());
+    let mut win = Window::new();
+    win.0.update(move |s, tx| {
+        s.demo = false;
+        s.tabs.clear();
+        s.current = None;
+        s.settings.root = root;
+        s.library = Library::load(&s.settings.root).unwrap();
+        s.refresh();
+        s.dispatch(&format!("open:{open}"), tx).unwrap()
+    });
+    win.step();
+    win.step();
+    win
+}
+#[test]
+fn the_header_renames_the_file() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    std::fs::write(r.join("image tests.md"), "First line\nSecond").unwrap();
+    std::fs::write(r.join("Taken.md"), "Other").unwrap();
+    let mut win = on_disk(r, "image tests.md");
+    let names = || {
+        let mut v: Vec<_> = std::fs::read_dir(r)
+            .unwrap()
+            .map(|x| x.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+    let set = |win: &mut Window, name: &str| {
+        win.click("title");
+        assert_eq!(win.focused().as_deref(), Some("title"));
+        let len = win.0.state.title.text.len();
+        win.0.update(move |s, _| s.title.set_selection(0, len));
+        win.type_keys(name)
+    };
+    // Letters go to the header, not to Vim, and Return hands the keyboard back.
+    set(&mut win, "djk notes");
+    assert_eq!(win.text(), "First line\nSecond");
+    win.send(Key::Enter);
+    assert_eq!(names(), ["Taken.md", "djk notes.md"]);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    assert_eq!(win.0.state.tab_name(0).0, "djk notes");
+    // Only the capitals.
+    set(&mut win, "DJK Notes");
+    win.send(Key::Enter);
+    assert_eq!(names(), ["DJK Notes.md", "Taken.md"]);
+    // Escape keeps the old name.
+    set(&mut win, "never");
+    win.send(Key::Escape);
+    assert_eq!(win.0.state.title.text, "DJK Notes");
+    assert_eq!(names(), ["DJK Notes.md", "Taken.md"]);
+    // A name in use is refused, and nothing is lost.
+    set(&mut win, "Taken");
+    win.send(Key::Enter);
+    assert!(win.0.state.error.contains("already a note"));
+    assert_eq!(names(), ["DJK Notes.md", "Taken.md"]);
+    win.send(Key::Escape);
+    // Clicking back into the text keeps the name too.
+    set(&mut win, "Kept");
+    win.click("editor");
+    assert_eq!(names(), ["Kept.md", "Taken.md"]);
+    // Leaving for home by shortcut also does.
+    set(&mut win, "Home");
+    win.0.key(KeyEvent {
+        mods: rune::Mods {
+            cmd: true,
+            shift: true,
+            ..Default::default()
+        },
+        key: Key::Command('h'),
+    });
+    win.step();
+    win.step();
+    assert_eq!(names(), ["Home.md", "Taken.md"]);
+    assert_eq!(
+        std::fs::read_to_string(r.join("Home.md")).unwrap(),
+        "First line\nSecond"
+    );
+}
+#[test]
+fn up_from_the_first_letter_reaches_the_header() {
+    let mut win = editing("alpha", 0);
+    win.send(Key::Up);
+    assert_eq!(win.focused().as_deref(), Some("title"));
+    win.send(Key::Down);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    // A note with a heading of its own is titled in its text.
+    let mut win = editing("# Own\n\ntext", 0);
+    assert!(win.0.find("title").is_none());
+    win.send(Key::Up);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+}
+#[test]
+fn settings_show_one_section_at_a_time() {
+    let mut win = Window::new();
+    win.send(Key::Command(','));
+    assert!(win.0.find("sheet-more/glass").is_some());
+    assert!(win.0.find("sheet-more/vim").is_none());
+    win.click("section-1");
+    assert!(win.0.find("sheet-more/vim").is_some());
+    assert!(win.0.find("sheet-more/glass").is_none());
+    win.send(Key::Tab);
+    assert_eq!(panels::section_at(&win.0.state), 2);
+    // Moving past the last row goes on to the next section.
+    win.type_keys("jjj");
+    assert_eq!(panels::section_at(&win.0.state), 3);
 }

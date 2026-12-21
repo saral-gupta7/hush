@@ -159,8 +159,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             changed = true
         }
     }
+    if !s.titling {
+        s.reset_title()
+    }
     // Buttons and empty margins take the keyboard when clicked. Hand it back to the page.
     match s.wants_focus() {
+        Some("editor") if tx.focused() == Some("title") && s.named_by_file() => {}
         Some(key) if tx.focused() != Some(key) => tx.focus_when_shown(key, false),
         None if s.panel.is_empty() && s.error.is_empty() && tx.focused().is_some() => tx.blur(),
         _ => {}
@@ -599,6 +603,9 @@ impl State {
     }
     /// Put the note on screen back into its tab.
     fn park(&mut self) {
+        if let Err(e) = self.commit_title() {
+            self.error = e.to_string()
+        }
         let Some(note) = self.current.take() else {
             return;
         };
@@ -620,6 +627,7 @@ impl State {
         self.current = Some(t.note.clone());
         self.vim.reset(self.settings.vim);
         self.vim.leave_note();
+        self.reset_title();
         self.load_images()
     }
     fn show_tab(&mut self, i: usize, tx: &mut Tx) {
@@ -696,16 +704,76 @@ impl State {
         }
         self.tab = self.tab.min(self.tabs.len().saturating_sub(1))
     }
-    /// The names on the tab strip, and which one is open.
-    pub fn tab_names(&self) -> Vec<(String, bool)> {
-        self.tabs
-            .iter()
-            .enumerate()
-            .map(|(i, t)| match &self.current {
-                Some(n) if i == self.tab => (n.title.clone(), self.base() == "editor"),
-                _ => (t.note.title.clone(), false),
-            })
-            .collect()
+    /// A tab's name and folder.
+    pub fn tab_name(&self, i: usize) -> (String, String) {
+        let n = match &self.current {
+            Some(n) if i == self.tab => n,
+            _ => &self.tabs[i].note,
+        };
+        (n.title.clone(), n.folder.clone())
+    }
+    /// Whether the header shows the file name, because the text has no heading of its own.
+    pub fn named_by_file(&self) -> bool {
+        self.model.page == "editor" && !self.reading && !self.edit.text.starts_with("# ")
+    }
+    /// Put the open note's name back in the header.
+    fn reset_title(&mut self) {
+        self.titling = false;
+        let name = self.current.as_ref().map_or("", |n| n.title.as_str());
+        if self.title.text != name {
+            self.title = TextEdit::new(name)
+        }
+    }
+    /// Rename the file after what was typed in the header.
+    pub fn commit_title(&mut self) -> std::io::Result<()> {
+        if !std::mem::take(&mut self.titling) {
+            return Ok(());
+        }
+        let name = self.title.text.trim().to_owned();
+        let same = self.current.as_ref().is_none_or(|n| n.title == name);
+        let done = if name.is_empty() || same || !self.flush() {
+            Ok(())
+        } else {
+            self.rename_current(&name)
+        };
+        self.reset_title();
+        done
+    }
+    fn rename_current(&mut self, name: &str) -> std::io::Result<()> {
+        let Some(n) = self.current.clone() else {
+            return Ok(());
+        };
+        if self.demo {
+            if let Some(n) = &mut self.current {
+                n.title = name.into()
+            }
+            return Ok(());
+        }
+        let root = self.settings.root.clone();
+        let renamed = vault::rename(&root, &n.id, name).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                std::io::Error::other(format!("There is already a note called “{name}” here."))
+            } else {
+                e
+            }
+        })?;
+        if let Some(pins) = self.settings.pins.get_mut(&root)
+            && pins.remove(&n.id)
+        {
+            pins.insert(renamed.id.clone());
+        }
+        let key = |id: &str| root.join(id).to_string_lossy().into_owned();
+        if let Some(b) = self.settings.banners.remove(&key(&n.id)) {
+            self.settings.banners.insert(key(&renamed.id), b);
+        }
+        self.persist();
+        self.auto = None;
+        self.library.notes.retain(|x| x.id != n.id);
+        self.library.notes.push(renamed.clone());
+        self.current = Some(renamed);
+        self.last_write = Some(std::time::Instant::now());
+        self.refresh();
+        Ok(())
     }
     /// The field that takes typing on the page as it stands.
     fn wants_focus(&self) -> Option<&'static str> {
@@ -773,6 +841,9 @@ impl State {
         self.refresh()
     }
     fn goto(&mut self, page: &str, tx: &mut Tx) {
+        if let Err(e) = self.commit_title() {
+            self.error = e.to_string()
+        }
         if self.model.page == "editor" && page != "editor" {
             self.retitle();
             self.auto = None;
@@ -1175,6 +1246,7 @@ impl State {
                     return self.dispatch(&format!("pick:{id}"), tx);
                 }
             }
+            "section" => self.cursor = crate::panels::section_start(self, id.parse().unwrap_or(0)),
             "more" | "keys" if self.panel == cmd => self.panel.clear(),
             "more" => {
                 self.panel = cmd.into();
@@ -1233,6 +1305,12 @@ impl State {
                 self.model.folder = all[(i + d).rem_euclid(all.len() as isize) as usize].clone();
                 self.refresh()
             }
+            // The header is the file name, so it is edited right there.
+            "rename" if self.named_by_file() => {
+                self.panel.clear();
+                self.title.set_selection(0, self.title.text.len());
+                tx.focus("title", false)
+            }
             "rename" | "mkdir" => {
                 self.panel = cmd.into();
                 self.prompt = TextEdit::new(if cmd == "rename" {
@@ -1261,21 +1339,9 @@ impl State {
                         self.goto("all", tx)
                     }
                     "rename" if !name.is_empty() => {
-                        if let Some(n) = &self.current {
-                            let old = n.id.clone();
-                            let renamed = vault::rename(&self.settings.root, &old, name)?;
-                            if let Some(pins) = self.settings.pins.get_mut(&self.settings.root)
-                                && pins.remove(&old)
-                            {
-                                pins.insert(renamed.id.clone());
-                                self.persist()
-                            }
-                            self.library.notes.retain(|n| n.id != old);
-                            self.library.notes.push(renamed.clone());
-                            self.current = Some(renamed);
-                            self.last_write = Some(std::time::Instant::now());
-                            self.goto("editor", tx)
-                        }
+                        let name = name.to_owned();
+                        self.rename_current(&name)?;
+                        self.goto("editor", tx)
                     }
                     "delete" => {
                         let Some((folder, id)) = self.target.take() else {
@@ -1390,9 +1456,39 @@ impl State {
         Ok(())
     }
 }
+/// Keys in the header: Return keeps the new name, Escape drops it, and both go to the text.
+pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let held = e.mods.cmd || matches!(e.key, Key::Command(_));
+    match e.key {
+        Key::Escape => s.reset_title(),
+        Key::Enter | Key::Down | Key::Tab if !e.mods.ctrl => {
+            if let Err(e) = s.commit_title() {
+                s.error = e.to_string()
+            }
+        }
+        // Text styles belong to the note.
+        _ if held && ['b', 'i', 'e'].iter().any(|c| e.is_command(*c)) && !e.mods.shift => {
+            return true;
+        }
+        _ if held || e.mods.ctrl => return keys(s, e, tx),
+        _ => return false,
+    }
+    tx.focus("editor", false);
+    true
+}
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     if keys(s, e, tx) {
+        return true;
+    }
+    // Up from the very start of the text goes to the header.
+    if e.key == Key::Up
+        && !e.mods.shift
+        && s.edit.range() == (0, 0)
+        && s.named_by_file()
+        && s.vim.pending().is_empty()
+    {
+        tx.focus("title", false);
         return true;
     }
     if s.settings.vim && vim::key(s, e, tx) {
@@ -1492,6 +1588,12 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         tx.instant();
         // The home page behind the sheet uses some of the same names.
         tx.scroll_into_view_in("sheet-more", rows[s.cursor]);
+        return true;
+    }
+    if e.key == Key::Tab {
+        let n = crate::panels::sections(s).len();
+        let step = if e.mods.shift { n - 1 } else { 1 };
+        s.cursor = crate::panels::section_start(s, (crate::panels::section_at(s) + step) % n);
         return true;
     }
     let row = rows.get(s.cursor).copied().unwrap_or("");
@@ -1727,7 +1829,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     // The note lost the keyboard for a moment: this key still belongs to it.
-    if tx.focused() != Some("editor") && !s.reading && !held {
+    if !matches!(tx.focused(), Some("editor" | "title")) && !s.reading && !held {
         tx.focus_when_shown("editor", false);
         if s.settings.vim && vim::key(s, e, tx) {
             return true;

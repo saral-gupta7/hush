@@ -68,12 +68,12 @@ impl State {
         }
     }
     /// A small copy of a banner, decoded once.
-    fn thumb(&self, id: &'static str) -> Option<Pixels> {
+    pub fn thumb(&self, id: &'static str) -> Option<Pixels> {
         if let Some(px) = self.thumbs.borrow().get(id) {
             return Some(px.clone());
         }
-        let bytes = ART.iter().find(|a| a.0 == id)?.1;
-        let (w, h, data) = rune::raster_rgba_contain(bytes, 540, 180, ImageLimits::new()).ok()?;
+        let bytes = SMALL.iter().find(|a| a.0 == id)?.1;
+        let (w, h, data) = rune::raster_rgba_contain(bytes, 200, 200, ImageLimits::new()).ok()?;
         let px = Pixels::from_rgba(w, h, data);
         self.thumbs.borrow_mut().insert(id, px.clone());
         Some(px)
@@ -83,7 +83,11 @@ impl State {
 pub fn picture(s: &State, folder: &str, size: f32, p: Palette) -> El {
     let e = el()
         .size(size, size)
-        .radius(if size > 30. { 6. } else { 4. })
+        .radius(match size {
+            ..20. => 3.5,
+            ..40. => 6.,
+            _ => 8.,
+        })
         .border(1., p.ink.alpha(0.1));
     match s.thumb(s.scene(folder)) {
         Some(px) => e.pixels_fit(&px, rune::SurfaceFit::Fill),
@@ -93,11 +97,11 @@ pub fn picture(s: &State, folder: &str, size: f32, p: Palette) -> El {
 fn heading(name: &str, p: Palette) -> El {
     row()
         .w_full()
-        .h(30.)
+        .h(28.)
         .px(10.)
-        .mt(10.)
+        .mt(18.)
         .items_center()
-        .child(label(name, 12.5, 600., p.ink))
+        .child(eyebrow(name, p))
 }
 fn tile(s: &State, n: &Note, p: Palette) -> El {
     let on = s.model.page == "editor" && s.current.as_ref().is_some_and(|c| c.id == n.id);
@@ -139,10 +143,10 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
         .role("button")
         .label(format!("Show {shown}"))
         .w_full()
-        .h(28.)
+        .h(30.)
         .px(10.)
-        .gap(9.)
-        .radius(5.)
+        .gap(10.)
+        .radius(6.)
         .items_center()
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
@@ -175,7 +179,7 @@ fn recent(s: &State, n: &Note, p: Palette) -> El {
         .h(46.)
         .px(10.)
         .gap(10.)
-        .radius(5.)
+        .radius(6.)
         .items_center()
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
@@ -249,7 +253,7 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
                 .key("vault-name")
                 .role("button")
                 .label("Open another folder")
-                .help("Open another folder  ⇧⌘O")
+                .help(airy("Open another folder  ⇧⌘O"))
                 .h(30.)
                 .px(10.)
                 .gap(8.)

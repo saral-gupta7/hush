@@ -136,7 +136,7 @@ kbd {
   background: color-mix(in srgb, var(--ink) 9%, transparent);
   color: var(--ink);
   font: 500 13px/1.5 "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.14em;
   white-space: nowrap;
 }
 

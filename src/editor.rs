@@ -151,7 +151,7 @@ fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
 }
 /// The title's size beside the text, before it shrinks to fit one line.
-const TITLE: f32 = 1.9;
+const TITLE: f32 = 1.65;
 fn styles(source: &str, size: f32, p: Palette, active: Option<usize>, fit: f32) -> Styles {
     let mut out = Styles::default();
     let code_bg = p.ink.alpha(if p.light { 0.045 } else { 0.055 });
@@ -899,8 +899,8 @@ fn statusline(s: &State, p: Palette) -> El {
             .child(
                 text(name.to_owned())
                     .font(tok::TextStyle {
-                        tracking: 0.5,
-                        ..mono(10.5, 700.)
+                        tracking: 0.4,
+                        ..font(10.5, 680.)
                     })
                     .color(p.bg),
             )
@@ -951,43 +951,14 @@ fn statusline(s: &State, p: Palette) -> El {
     bar.child(code(format!("{line}:{column}"), 11., p.soft))
         .child(code(pct, 11., p.soft.alpha(0.8)))
 }
-/// Under the title: when it was last saved and how long it is, between two hairlines.
-fn meta(s: &State, p: Palette) -> El {
-    let words = s.edit.text.split_whitespace().count();
-    let when = s.current.as_ref().map_or("", |n| n.date.as_str());
-    let mut parts = vec![];
-    if !when.is_empty() {
-        parts.push(when.to_owned())
-    }
-    if s.settings.counts {
-        parts.push(format!("{} min read", (words / 220).max(1)))
-    }
-    let line = || el().size(34., 1.).fill(p.accent.alpha(0.45));
-    row()
-        .w_full()
-        .h_full()
-        .justify_center()
-        .items_center()
-        .gap(12.)
-        .child(line())
-        .child(code(parts.join("  ·  "), 11., p.soft))
-        .child(line())
-}
 /// The folder a note lives in, set small above its title.
-fn eyebrow_path(s: &State, p: Palette) -> El {
+fn path(s: &State, p: Palette) -> El {
     let folder = s.current.as_ref().map_or("", |n| n.folder.as_str());
-    let name = if folder.is_empty() {
-        s.settings
-            .root
-            .file_name()
-            .map_or("Vault".into(), |x| x.to_string_lossy().into_owned())
-    } else {
-        folder.replace('/', "  /  ")
-    };
     row()
         .w_full()
+        .h(18.)
         .justify_center()
-        .child(code(name, 11., p.accent).max_w_full())
+        .child(code(folder.replace('/', "  /  "), 12., p.soft).max_w_full())
 }
 pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let size = s.settings.size;
@@ -1005,9 +976,7 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
     let name = if own {
         src[2..].lines().next().unwrap_or("").to_owned()
     } else {
-        s.current
-            .as_ref()
-            .map_or(String::new(), |n| n.title.clone())
+        s.title.text.clone()
     };
     let long = cx.layout_size("title-probe").map_or(0., |s| s[0]);
     let fit = if long > 0. {
@@ -1093,7 +1062,7 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
         .wrap_anywhere()
         .hanging_indent_leading_whitespace(0)
         .w(width)
-        .min_h(h - 320.);
+        .min_h(h - 210.);
     if !s.reading {
         // `zz` and its kin scroll to this.
         let at = s.edit.focus.min(src.len());
@@ -1102,7 +1071,7 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
         );
         if let Some(r) = &md.title {
             let room = ((width - long * fit) * 0.5).max(0.5);
-            body = body.text_indent(room).line_widget(r.end, 46., meta(s, p))
+            body = body.text_indent(room).line_widget(r.end, 6., el())
         }
     }
     for cap in IMAGES.captures_iter(src) {
@@ -1132,34 +1101,51 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
         }
     }
     let art = crate::library::banner(s, s.note_banner(), w, 200., p);
-    let top = if art.is_some() { 186. } else { bar + 58. };
+    let top = if art.is_some() { 180. } else { bar + 26. };
     let mut page = col().w_full().items_center();
     if let Some(art) = art {
         page = page.child(art)
     }
-    let mut column = col()
-        .w(width)
-        .pt(top)
-        .pb(h * 0.4)
-        .child(eyebrow_path(s, p).mb(14.));
+    let mut column = col().w(width).pt(top).pb(h * 0.4).child(path(s, p).mb(4.));
     if !own || s.reading {
         let big = size * TITLE * fit;
-        let shown = vault::plain(&name);
-        column = column
-            .child(
-                text(if shown.is_empty() {
-                    name.clone()
-                } else {
-                    shown
-                })
+        let face = font(big, 700.).lh(big * 1.35);
+        let head = if s.reading {
+            let shown = vault::plain(&name);
+            text(if shown.is_empty() {
+                name.clone()
+            } else {
+                shown
+            })
+            .key("title")
+            .font(face)
+            .wrap_anywhere()
+        } else {
+            // The file name, edited where it stands.
+            text_input(&s.title, face)
                 .key("title")
-                .font(font(big, 700.).lh(big * 1.3))
-                .color(p.ink)
+                .label("Note title")
+                .single_line()
+                .placeholder("Untitled", p.soft.alpha(0.6))
+                .caret(p.accent, p.accent.alpha(0.24))
+                .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
+                .caret_blink(false)
+                .on_edit(|s: &mut State| &mut s.title)
+                .on_input_change(|s: &mut State, _| s.titling = true)
+                .on_input_key(workspace::title_key)
+                .on_focus_lost(|s: &mut State, _| {
+                    if let Err(e) = s.commit_title() {
+                        s.error = e.to_string()
+                    }
+                })
+                .h(big * 1.35)
+        };
+        column = column.child(
+            head.color(p.ink)
                 .align(rune::Align::Center)
-                .wrap_anywhere()
-                .w_full(),
-            )
-            .child(row().w_full().h(46.).mb(size).child(meta(s, p)))
+                .w_full()
+                .mb(size * 1.3),
+        )
     }
     let probe = if name.is_empty() { " ".into() } else { name };
     backdrop(col().w_full().h_full(), p)

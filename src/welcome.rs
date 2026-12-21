@@ -281,7 +281,7 @@ fn option(s: &State, i: usize, sym: &'static Icon, title: &str, detail: &str, p:
                 .child(label(detail, 12., 420., p.soft).w_full()),
         );
     let r = if on {
-        r.child(code("↵", 12., p.accent))
+        r.child(chord("↵", 12., p.accent))
     } else {
         r
     };

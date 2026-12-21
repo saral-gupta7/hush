@@ -145,6 +145,9 @@ pub struct State {
     /// Home's search line is taking typing.
     finding: bool,
     edit: TextEdit,
+    /// The open note's name in the page header, and whether it has been typed in.
+    title: TextEdit,
+    titling: bool,
     search: TextEdit,
     prompt: TextEdit,
     capture: TextEdit,
@@ -193,6 +196,9 @@ macro_rules! art {
             &[("auto", "Match theme"), $(($id, $name),)* ("none", "None")];
         const ART: &[(&str, &[u8])] =
             &[$(($id, include_bytes!(concat!("../assets/art/", $id, ".jpg"))),)*];
+        /// The same scenes cropped to small squares.
+        const SMALL: &[(&str, &[u8])] =
+            &[$(($id, include_bytes!(concat!("../assets/art/small/", $id, ".jpg"))),)*];
     };
 }
 art! {
@@ -355,17 +361,41 @@ fn mono(size: f32, weight: f32) -> tok::TextStyle {
 fn label(v: impl Into<String>, size: f32, weight: f32, c: Color) -> El {
     text(v.into()).font(font(size, weight)).color(c).truncate()
 }
+/// Small quiet detail: dates, counts, paths.
 fn code(v: impl Into<String>, size: f32, c: Color) -> El {
-    text(v.into()).font(mono(size, 500.)).color(c).truncate()
+    label(v, size, 450., c)
 }
-/// Small uppercase section label.
+/// The heading of a group.
 fn eyebrow(v: &str, p: Palette) -> El {
-    text(v.to_uppercase())
-        .font(tok::TextStyle {
-            tracking: 0.9,
-            ..mono(10.5, 600.)
-        })
-        .color(p.soft)
+    label(v, 12.5, 500., p.soft)
+}
+fn modifier(c: char) -> bool {
+    matches!(c, '⌘' | '⇧' | '⌃' | '⌥')
+}
+/// A shortcut with air between its keys.
+fn chord(keys: &str, size: f32, c: Color) -> El {
+    let key = |k: &str| text(k.to_owned()).font(font(size, 500.)).color(c);
+    let rest = keys.trim_start_matches(modifier);
+    let mut r = row().items_center().gap((size * 0.32).round());
+    for m in keys[..keys.len() - rest.len()].chars() {
+        r = r.child(key(&m.to_string()))
+    }
+    if rest.is_empty() {
+        r
+    } else {
+        r.child(key(rest))
+    }
+}
+/// The same air inside a line of text.
+fn airy(v: &str) -> String {
+    let mut out = String::new();
+    for c in v.chars() {
+        out.push(c);
+        if modifier(c) {
+            out.push('\u{2009}')
+        }
+    }
+    out
 }
 fn space() -> El {
     el().grow(1.)
@@ -427,7 +457,7 @@ fn button(content: El, id: &'static str, title: &'static str, p: Palette) -> El 
     row()
         .key(id)
         .label(title)
-        .help(title)
+        .help(airy(title))
         .role("button")
         .focusable(true)
         .center()
@@ -449,7 +479,7 @@ fn solid(title: &str, id: &'static str, key: &str, p: Palette) -> El {
     if key.is_empty() {
         c
     } else {
-        c.child(code(key, 11.5, p.bg.alpha(0.7)))
+        c.child(chord(key, 11.5, p.bg.alpha(0.7)))
     }
 }
 /// The quieter button beside it.
@@ -462,7 +492,7 @@ fn outline(title: &str, id: &'static str, key: &str, p: Palette) -> El {
     if key.is_empty() {
         c
     } else {
-        c.child(code(key, 11., p.soft))
+        c.child(chord(key, 11., p.soft))
     }
 }
 fn raised(title: &str, id: &'static str, _: Palette) -> El {
@@ -483,12 +513,11 @@ fn keycap(name: &str, p: Palette) -> El {
     row()
         .center()
         .min_w(20.)
-        .px(5.)
+        .px(6.)
         .h(20.)
-        .radius(3.)
+        .radius(5.)
         .fill(p.ink.alpha(0.07))
-        .border(1., p.ink.alpha(0.11))
-        .child(code(name, 11., p.body))
+        .child(chord(name, 11., p.body))
 }
 /// A row of keycaps followed by what they do.
 fn hint(keys: &[&str], what: &str, p: Palette) -> El {
@@ -501,57 +530,79 @@ fn hint(keys: &[&str], what: &str, p: Palette) -> El {
 fn tool(sym: &'static Icon, id: &'static str, title: &'static str, p: Palette) -> El {
     button(icon(sym, 16.).color(p.soft), id, title, p)
 }
-/// One open note on the strip.
-fn tab(name: &str, on: bool, dirty: bool, i: usize, most: f32, p: Palette) -> El {
+/// One open note on the strip: its folder's picture and its name. The open one is a raised card;
+/// the others show their close button under the pointer.
+fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
+    let (name, folder) = s.tab_name(i);
+    let dirty = on && s.dirty.is_some();
     let (show, close) = (format!("tab:{i}"), format!("close-tab:{i}"));
     let gone = close.clone();
-    let mut t = row()
-        .key(format!("tab-{i}"))
-        .role("tab")
-        .label(name.to_owned())
-        .h(28.)
-        .w((name.chars().count() as f32 * 8.2 + 40.).min(most))
-        .pl(10.)
-        .pr(4.)
-        .gap(4.)
-        .radius(5.)
-        .items_center()
-        .motion(tok::motion::SNAPPY)
-        .on_press(move |s: &mut State| s.act(&show))
-        .on_middle_press(move |s: &mut State| s.act(&gone))
-        .child(
-            label(
-                name,
-                12.5,
-                if on { 560. } else { 440. },
-                if on { p.ink } else { p.soft },
-            )
-            .grow(1.)
-            .min_w(0.),
-        );
-    t = if on {
-        t.fill(p.ink.alpha(0.09))
-    } else {
-        t.hover_fill(p.hover)
-    };
     let mark = if dirty {
         el().size(6., 6.).radius(3.).fill(p.match_color)
     } else {
-        icon(&CLOSE, 11.).color(p.soft.alpha(if on { 1. } else { 0.6 }))
+        icon(&CLOSE, 9.5).color(if on { p.soft } else { p.ink })
     };
-    t.child(
-        row()
-            .key(format!("shut-{i}"))
-            .role("button")
-            .label(format!("Close {name}"))
-            .help("Close tab  ⌘W")
-            .size(20., 20.)
-            .radius(4.)
-            .center()
-            .hover_fill(p.ink.alpha(0.1))
-            .on_press(move |s: &mut State| s.act(&close))
-            .child(mark),
-    )
+    let mut shut = row()
+        .key(format!("shut-{i}"))
+        .role("button")
+        .label(format!("Close {name}"))
+        .help(airy("Close tab  ⌘W"))
+        .size(18., 18.)
+        .radius(5.)
+        .center()
+        .on_press(move |s: &mut State| s.act(&close))
+        .child(mark);
+    let mut pic = sidebar::picture(s, &folder, 14., p);
+    if !on {
+        // It lies over the end of the name, so the name keeps the whole tab.
+        shut = shut.fill(p.bg.mix(p.pop, 0.8)).group_opacity(0., 1.);
+        pic = pic.group_opacity(0.55, 1.)
+    }
+    let t = row()
+        .key(format!("tab-{i}"))
+        .role("tab")
+        .label(name.clone())
+        .help(name.clone())
+        .h(28.)
+        .max_w(if on { most + 36. } else { most })
+        .shrink()
+        .min_w(0.)
+        .pl(9.)
+        .pr(if on { 5. } else { 11. })
+        .gap(8.)
+        .radius(8.)
+        .items_center()
+        .hover_group()
+        .motion(tok::motion::SNAPPY)
+        .on_press(move |s: &mut State| s.act(&show))
+        .on_middle_press(move |s: &mut State| s.act(&gone))
+        .child(pic)
+        .child(
+            label(
+                &name,
+                12.5,
+                if on { 540. } else { 440. },
+                if on { p.ink } else { p.soft },
+            )
+            .shrink()
+            .min_w(0.),
+        );
+    if on {
+        t.child(shut.hover_fill(p.ink.alpha(0.1)))
+            .fill(if p.light { p.pop } else { p.ink.alpha(0.09) })
+            .border(1., p.ink.alpha(if p.light { 0.1 } else { 0.05 }))
+    } else {
+        t.hover_fill(p.hover).child(
+            row()
+                .absolute(0., 0.)
+                .w_full()
+                .h_full()
+                .pr(5.)
+                .items_center()
+                .justify_end()
+                .child(shut),
+        )
+    }
 }
 /// The bar along the top: open notes as tabs, then tools.
 fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
@@ -586,37 +637,40 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
             p,
         ));
     }
-    let tabs = s.tab_names();
-    if !tabs.is_empty() {
+    if !s.tabs.is_empty() {
+        let count = s.tabs.len();
         let tools = match (editor, slim) {
-            (true, _) if p.framed => 240.,
+            (true, _) if p.framed => 232.,
             (true, true) => 150.,
-            (true, false) => 300.,
+            (true, false) => 280.,
             _ => 90.,
         };
         // As many as stay readable, keeping the open one in view.
         let left = w - lights - tools;
-        let fit = ((left / 96.) as usize).max(1);
-        let most = (left / tabs.len().min(fit) as f32 - 2.).clamp(80., 190.);
+        let fit = ((left / 118.) as usize).max(1);
+        let most = (left / count.min(fit) as f32 - 4.).clamp(90., 210.);
         let from = (s.tab + 1)
             .saturating_sub(fit)
-            .min(tabs.len().saturating_sub(fit));
+            .min(count.saturating_sub(fit));
         let mut strip = row()
             .key("tabs")
             .role("tablist")
             .items_center()
-            .gap(2.)
-            .ml(if editor { 2. } else { 0. })
+            .gap(4.)
+            .ml(if editor { 4. } else { 0. })
             .min_w(0.)
             .shrink();
-        for (i, (name, on)) in tabs.iter().enumerate().skip(from).take(fit) {
-            strip = strip.child(tab(name, *on, *on && s.dirty.is_some(), i, most, p))
+        for i in (from..count).take(fit) {
+            strip = strip.child(tab(s, i, editor && i == s.tab, most, p))
         }
-        let rest = tabs.len() - tabs.len().min(fit);
+        let rest = count - count.min(fit);
         if rest > 0 {
             strip = strip.child(code(format!("+{rest}"), 11., p.soft).px(6.))
         }
-        bar = bar.child(strip)
+        bar = bar.child(strip);
+        if editor {
+            bar = bar.child(tool(&PLUS, "new", "New note  ⌘N", p))
+        }
     }
     bar = bar.child(space().h_full().window_drag());
     if editor {
@@ -644,9 +698,6 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
                 ))
                 .child(tool(&IMAGE, "note-banner", "Note banner  ⇧⌘B", p))
         }
-        if !p.framed {
-            bar = bar.child(tool(&PEN, "new", "New note  ⌘N", p))
-        }
     }
     if p.framed {
         return bar;
@@ -663,10 +714,10 @@ fn write_or_read(s: &State, p: Palette) -> El {
             .key(format!("mode-{name}"))
             .role("button")
             .label(name)
-            .help("Reading mode  ⇧⌘R")
+            .help(airy("Reading mode  ⇧⌘R"))
             .h(24.)
             .px(10.)
-            .radius(4.)
+            .radius(6.)
             .items_center()
             .motion(tok::motion::SNAPPY)
             .child(label(
@@ -686,8 +737,8 @@ fn write_or_read(s: &State, p: Palette) -> El {
         .mr(6.)
         .padding(2.)
         .gap(2.)
-        .radius(6.)
-        .border(1., p.ink.alpha(0.13))
+        .radius(8.)
+        .fill(p.ink.alpha(0.05))
         .child(half("Write", !s.reading))
         .child(half("Read", s.reading))
 }
@@ -797,6 +848,37 @@ pub fn spec() -> AppSpec<State> {
             ("editor", |s| {
                 *s = State::demo();
                 s.demo_editor()
+            }),
+            // A note without a heading of its own: the header is its file name.
+            ("titled", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                let from = s.edit.text.find("We").unwrap_or(0);
+                s.edit = TextEdit::new(&s.edit.text[from..]);
+            }),
+            // Three-digit line numbers beside a match far down a note.
+            ("deep", |s| {
+                *s = State::demo();
+                s.settings.inside = true;
+                let mut n = s.library.notes[1].clone();
+                let lines: Vec<String> = (1..240)
+                    .map(|i| match i {
+                        214 => {
+                            "- [ ] Optimised for occasional writes, or keys that never meet".into()
+                        }
+                        i if i % 9 == 0 => format!("### Part {i}"),
+                        i => format!(
+                            "- [ ] Step {i}, written out so that it runs on for a while and wraps"
+                        ),
+                    })
+                    .collect();
+                n.refresh(lines.join("\n").into(), SystemTime::now());
+                s.library.notes[1] = n;
+                s.model.page = "finder".into();
+                s.previous = "all".into();
+                s.search = TextEdit::new("casio");
+                s.model.query = "casio".into();
+                s.refresh()
             }),
             ("insert", |s| {
                 *s = State::demo();

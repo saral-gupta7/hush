@@ -247,7 +247,15 @@ pub fn rename(root: &Path, id: &str, name: &str) -> io::Result<Note> {
     let src = root.join(id);
     inside(root, &src)?;
     let dest = src.with_file_name(format!("{}.md", clean(name)));
-    if src != dest {
+    let same = |a: &Path, b: &Path| {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
+    };
+    let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    if src != dest && lower(&src) == lower(&dest) && same(&src, &dest) {
+        // Only the capitals change, so the "other" file is this one.
+        fs::rename(&src, &dest)?;
+    } else if src != dest {
         // Refuse collisions, including case-insensitive aliases.
         fs::hard_link(&src, &dest)?;
         fs::remove_file(&src)?;

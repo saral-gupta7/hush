@@ -90,3 +90,8 @@ pub static KEYS: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.1m3.6 0h.1m3.6 0h.1m3.6 0h.1M8 14h8"/></g>"#,
 };
+pub static PLUS: Icon = Icon {
+    name: "hush-plus",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="M12 5.5v13M5.5 12h13"/></g>"#,
+};

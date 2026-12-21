@@ -68,17 +68,45 @@ impl State {
     }
 }
 
-/// Rows the settings sheet's keyboard cursor visits, in order.
-pub fn setting_rows(s: &State) -> Vec<&'static str> {
-    let mut rows = vec![
-        "theme", "themes", "font", "banner", "glass", "motion", "zoom", "size", "vim", "sync",
-        "counts", "split", "inside", "sidebar",
+/// The settings sheet's side headers and the rows under each.
+pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut out = vec![
+        (
+            "Appearance",
+            vec![
+                "theme", "themes", "font", "banner", "glass", "motion", "zoom",
+            ],
+        ),
+        ("Writing", vec!["size", "vim", "sync", "counts"]),
+        ("Finding", vec!["inside", "split", "sidebar"]),
+        ("Folder", vec!["vault", "mkdir", "capture", "keys"]),
     ];
     if s.model.page == "editor" {
-        rows.extend(["note-banner", "reading", "rename", "delete"]);
+        out.push((
+            "This note",
+            vec!["note-banner", "reading", "rename", "delete"],
+        ))
     }
-    rows.extend(["vault", "mkdir", "capture", "keys"]);
-    rows
+    out
+}
+/// Every row the keyboard cursor visits, in order.
+pub fn setting_rows(s: &State) -> Vec<&'static str> {
+    sections(s).into_iter().flat_map(|x| x.1).collect()
+}
+/// The section the cursor is in.
+pub fn section_at(s: &State) -> usize {
+    let mut left = s.cursor;
+    for (i, (_, rows)) in sections(s).iter().enumerate() {
+        if left < rows.len() {
+            return i;
+        }
+        left -= rows.len()
+    }
+    0
+}
+/// The first row of a section.
+pub fn section_start(s: &State, i: usize) -> usize {
+    sections(s).iter().take(i).map(|x| x.1.len()).sum()
 }
 fn switch(on: bool, p: Palette) -> El {
     let knob = el()
@@ -108,11 +136,10 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
     let mut r = row()
         .key(id)
         .w_full()
-        .min_h(46.)
+        .h(38.)
         .px(12.)
-        .py(6.)
-        .gap(14.)
-        .radius(5.)
+        .gap(12.)
+        .radius(6.)
         .items_center()
         .role("button")
         .label(title.to_owned())
@@ -129,15 +156,9 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
     if focused {
         r = r.fill(p.ink.alpha(0.07))
     }
-    let mut text_col = col()
-        .grow(1.)
-        .min_w(0.)
-        .gap(3.)
-        .child(label(title, 14., 540., p.ink));
-    if !detail.is_empty() {
-        text_col = text_col.child(label(detail, 12., 440., p.soft))
-    }
-    r.child(text_col).child(right)
+    r = r.child(label(title, 13.5, 500., p.ink));
+    r.child(label(detail, 13., 400., p.soft).grow(1.).min_w(0.))
+        .child(right)
 }
 fn banner_name(id: &str) -> &'static str {
     crate::BANNERS
@@ -164,7 +185,7 @@ fn stepper(value: &str, id: &'static str, p: Palette) -> El {
         .gap(2.)
         .mr(-7.)
         .child(arrow("‹", "-1"))
-        .child(row().w(118.).center().child(code(value, 12., p.body)))
+        .child(row().w(104.).center().child(code(value, 12.5, p.body)))
         .child(arrow("›", "1"))
 }
 /// A size with minus and plus beside it.
@@ -174,237 +195,231 @@ fn amount(value: String, [less, more]: [&'static str; 2], p: Palette) -> El {
         .gap(2.)
         .mr(-8.)
         .child(button(label("−", 17., 500., p.accent), less, "Smaller", p))
-        .child(row().w(46.).center().child(code(value, 12., p.body)))
+        .child(row().w(42.).center().child(code(value, 12.5, p.body)))
         .child(button(label("+", 17., 500., p.accent), more, "Larger", p))
 }
 fn section(name: &str, p: Palette) -> El {
     row()
         .w_full()
+        .h(30.)
         .px(12.)
-        .pt(18.)
-        .pb(6.)
-        .gap(10.)
+        .mt(12.)
         .items_center()
         .child(eyebrow(name, p))
-        .child(el().h(1.).grow(1.).fill(p.line))
 }
+/// Every theme as its painting.
 fn theme_grid(s: &State, p: Palette, width: f32) -> El {
-    let cols = 4;
-    let gap = 8.;
-    let tile = ((width - 24. - gap * (cols as f32 - 1.)) / cols as f32).floor();
+    const GAP: f32 = 8.;
+    let cols = if width > 380. { 8 } else { 6 };
+    let tile = ((width - 24. - GAP * (cols as f32 - 1.)) / cols as f32).floor();
     let focused = setting_rows(s).get(s.cursor) == Some(&"themes");
-    let mut grid = col().gap(gap).px(12.).pt(4.).pb(4.).key("themes");
+    let mut grid = col()
+        .key("themes")
+        .w_full()
+        .gap(GAP)
+        .px(12.)
+        .py(8.)
+        .radius(6.);
+    if focused {
+        grid = grid.fill(p.ink.alpha(0.05))
+    }
     for chunk in THEMES.chunks(cols) {
-        let mut line = row().gap(gap);
+        let mut line = row().gap(GAP);
         for t in chunk {
-            let c = |i: usize| hex(&t.colors[i]).unwrap();
             let on = s.settings.theme == t.id;
             let id = format!("pick:{}", t.id);
-            let mut b = col()
+            let mut b = el()
                 .key(id.clone())
-                .w(tile)
-                .h(54.)
-                .radius(5.)
-                .px(10.)
-                .py(8.)
-                .justify_between()
-                .fill(c(0))
+                .size(tile, 40.)
+                .radius(6.)
                 .role("button")
                 .label(t.name.clone())
-                .press_scale(0.96)
+                .help(t.name.clone())
+                .press_scale(0.95)
                 .motion(tok::motion::SNAPPY)
                 .on_press(move |s: &mut State| s.act(&id));
             b = if on {
                 b.border(2., p.accent)
             } else {
-                b.border(1., c(2).alpha(0.12))
+                b.border(1., p.ink.alpha(0.12))
             };
-            let dots = row()
-                .gap(4.)
-                .child(el().size(8., 8.).radius(4.).fill(c(5)))
-                .child(el().size(8., 8.).radius(4.).fill(c(6)))
-                .child(el().size(8., 8.).radius(4.).fill(c(3).alpha(0.6)));
-            line = line.child(
-                b.child(label(&t.name, 11.5, 600., c(2)).w_full())
-                    .child(dots),
-            )
+            let art = ART.iter().find(|a| a.0 == t.id).map_or(ART[0].0, |a| a.0);
+            line = line.child(match s.thumb(art) {
+                Some(px) => b.pixels_fit(&px, rune::SurfaceFit::Fill),
+                None => b.fill(hex(&t.colors[0]).unwrap()),
+            })
         }
         grid = grid.child(line)
     }
-    let mut wrap = col().w_full().radius(6.).py(4.);
-    if focused {
-        wrap = wrap.fill(p.ink.alpha(0.05))
-    }
-    wrap.child(grid)
+    grid
 }
+/// The rows of the section on show.
 fn settings(s: &State, p: Palette, width: f32) -> El {
     let set = &s.settings;
+    let key = |k: &str| chord(k, 12., p.soft);
     let current = THEMES
         .iter()
         .find(|t| t.id == set.theme)
         .map_or("", |t| t.name.as_str());
-    let mut c = col()
-        .w_full()
-        .gap(2.)
-        .child(section("Appearance", p))
-        .child(setting(
-            s,
-            "theme",
-            "Theme",
-            current,
-            hint(&["⇧⌘T"], "Search", p),
-            p,
-        ))
-        .child(theme_grid(s, p, width))
-        .child(setting(
-            s,
-            "font",
-            "Font",
-            &set.font,
-            hint(&["⇧⌘F"], "Search", p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "banner",
-            "Banner",
-            "Artwork across the top of the home page",
-            stepper(banner_name(&set.banner), "banner", p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "glass",
-            "Glass",
-            "See the desktop through the window, frosted panels",
-            switch(set.glass, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "motion",
-            "Animations",
-            "Springs, fades and glides across the app",
-            switch(set.motion, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "zoom",
-            "Zoom",
-            "The whole app: ⌘= and ⌘−, ⌘0 resets",
-            amount(
-                format!("{}%", (set.zoom * 100.).round()),
-                ["zoom-out", "zoom-in"],
-                p,
-            ),
-            p,
-        ))
-        .child(setting(
-            s,
-            "size",
-            "Note text",
-            "Only the note: ⌃= and ⌃−, ⌃0 resets",
-            amount(format!("{} pt", set.size), ["smaller", "larger"], p),
-            p,
-        ))
-        .child(section("Editor", p))
-        .child(setting(
-            s,
-            "vim",
-            "Vim mode",
-            "Modal editing with a block cursor in Normal",
-            switch(set.vim, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "sync",
-            "Neovim mappings",
-            "Reads jk, cw and cp from ~/.config/nvim",
-            switch(set.sync, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "counts",
-            "Word count",
-            "Shown in the status line",
-            switch(set.counts, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "split",
-            "Finder preview",
-            "Show the highlighted note beside results",
-            switch(set.preview, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "inside",
-            "Search inside notes",
-            "Match text as well as names  ⇧⌘K",
-            switch(set.inside, p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "sidebar",
-            "Sidebar",
-            "Folders and recent notes in wider windows  ⌘\\",
-            switch(set.sidebar, p),
-            p,
-        ));
-    if s.model.page == "editor" {
-        c = c
-            .child(section("This note", p))
-            .child(setting(
-                s,
-                "note-banner",
+    let root = match set
+        .root
+        .strip_prefix(std::env::home_dir().unwrap_or_default())
+    {
+        Ok(inside) => format!("~/{}", inside.display()),
+        _ => set.root.display().to_string(),
+    };
+    let mut c = col().w_full().gap(2.);
+    for id in sections(s).swap_remove(section_at(s)).1 {
+        if id == "themes" {
+            c = c.child(theme_grid(s, p, width));
+            continue;
+        }
+        let (title, detail, right) = match id {
+            "theme" => ("Theme", current, key("⇧⌘T")),
+            "font" => ("Font", set.font.as_str(), key("⇧⌘F")),
+            "banner" => (
                 "Banner",
-                "Artwork above this note  ⇧⌘B",
+                "on the home page",
+                stepper(banner_name(&set.banner), "banner", p),
+            ),
+            "glass" => ("Glass", "the desktop shows through", switch(set.glass, p)),
+            "motion" => ("Animations", "springs and fades", switch(set.motion, p)),
+            "zoom" => (
+                "Zoom",
+                "the whole app",
+                amount(
+                    format!("{}%", (set.zoom * 100.).round()),
+                    ["zoom-out", "zoom-in"],
+                    p,
+                ),
+            ),
+            "size" => (
+                "Text size",
+                "only the note",
+                amount(format!("{} pt", set.size), ["smaller", "larger"], p),
+            ),
+            "vim" => ("Vim keys", "modes, motions and macros", switch(set.vim, p)),
+            "sync" => (
+                "Neovim mappings",
+                "jk, cw and cp from your config",
+                switch(set.sync, p),
+            ),
+            "counts" => ("Word count", "in the status line", switch(set.counts, p)),
+            "inside" => (
+                "Search inside notes",
+                "not only their names",
+                switch(set.inside, p),
+            ),
+            "split" => (
+                "Preview",
+                "beside the finder’s results",
+                switch(set.preview, p),
+            ),
+            "sidebar" => ("Sidebar", "in wider windows", switch(set.sidebar, p)),
+            "vault" => ("Notes folder", root.as_str(), key("⇧⌘O")),
+            "mkdir" => ("New folder", "", el()),
+            "capture" => ("Quick capture", "from any app to Inbox.md", key("⇧⌘Space")),
+            "keys" => ("Keyboard shortcuts", "", key("⌘/")),
+            "note-banner" => (
+                "Banner",
+                "above this note",
                 stepper(banner_name(s.note_banner()), "note-banner", p),
-                p,
-            ))
-            .child(setting(
-                s,
-                "reading",
-                "Reading mode",
-                "Hide Markdown syntax",
-                hint(&["⇧⌘R"], "", p),
-                p,
-            ))
-            .child(setting(s, "rename", "Rename file", "", el(), p))
-            .child(setting(s, "delete", "Move to Trash…", "", el(), p));
+            ),
+            "reading" => ("Reading mode", "", key("⇧⌘R")),
+            "rename" => ("Rename file", "", el()),
+            _ => ("Move to Trash…", "", el()),
+        };
+        c = c.child(setting(s, id, title, detail, right, p))
     }
-    c.child(section("Vault", p))
-        .child(setting(
-            s,
-            "vault",
-            "Vault folder",
-            &set.root.display().to_string(),
-            hint(&["⇧⌘O"], "Change", p),
-            p,
-        ))
-        .child(setting(s, "mkdir", "New folder", "", el(), p))
-        .child(setting(
-            s,
-            "capture",
-            "Quick capture",
-            "Append a thought to Inbox.md from anywhere",
-            hint(&["⇧⌘Space"], "", p),
-            p,
-        ))
-        .child(setting(
-            s,
-            "keys",
-            "Keyboard shortcuts",
-            "",
-            hint(&["⌘/"], "", p),
-            p,
-        ))
+    c
+}
+/// Settings: headers down the side, the chosen section's rows beside them.
+fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
+    let slim = w < 620.;
+    let width = 660f32.min(w - 32.);
+    let height = (if slim { 452f32 } else { 396. }).min(h - 48.);
+    let side = if slim { 0. } else { 164. };
+    let at = section_at(s);
+    let mut nav = if slim {
+        row().w_full().px(10.).pt(10.).gap(2.)
+    } else {
+        col().w(side).h_full().px(10.).py(14.).gap(2.).child(
+            row()
+                .h(34.)
+                .px(10.)
+                .mb(6.)
+                .items_center()
+                .child(label("Settings", 15., 600., p.ink)),
+        )
+    };
+    for (i, (name, _)) in sections(s).into_iter().enumerate() {
+        let on = i == at;
+        let act = format!("section:{i}");
+        let mut r = row()
+            .key(format!("section-{i}"))
+            .role("tab")
+            .label(name)
+            .h(32.)
+            .px(10.)
+            .radius(6.)
+            .items_center()
+            .motion(tok::motion::SNAPPY)
+            .on_press(move |s: &mut State| s.act(&act))
+            .child(label(
+                name,
+                if slim { 12.5 } else { 13.5 },
+                if on { 540. } else { 440. },
+                if on { p.ink } else { p.soft },
+            ));
+        r = if on {
+            r.fill(p.ink.alpha(0.08))
+        } else {
+            r.hover_fill(p.hover)
+        };
+        nav = nav.child(if slim { r } else { r.w_full() })
+    }
+    if !slim {
+        nav = nav.child(space()).child(
+            row()
+                .key("close-settings")
+                .role("button")
+                .label("Close settings")
+                .h(28.)
+                .px(10.)
+                .gap(8.)
+                .items_center()
+                .on_press(|s: &mut State| s.act("close"))
+                .child(chord("esc", 12., p.body))
+                .child(label("close", 12., 440., p.soft)),
+        )
+    }
+    let body = col()
+        .key("sheet-more")
+        .grow(1.)
+        .min_w(0.)
+        .min_h(0.)
+        .px(10.)
+        .py(14.)
+        .scroll(ScrollSpec::default())
+        .child(settings(s, p, width - side - 22.));
+    let mut frame = if slim { col() } else { row() }
+        .key("dialog-more")
+        // Tab moves between the side headers, not between controls.
+        .on_key_preview(|s: &mut State, e, tx| e.key == Key::Tab && workspace::keys(s, e, tx))
+        .absolute((w - width) * 0.5, (h - height) * 0.5)
+        .size(width, height)
+        .radius(12.)
+        .modal_tx(true, |s: &mut State, _| s.act("close"))
+        .child(nav);
+    frame = if slim {
+        frame.child(body.w_full())
+    } else {
+        frame
+            .child(el().w(1.).h_full().fill(p.line))
+            .child(body.h_full())
+    };
+    root.child(scrim(p, "close"))
+        .child(float(glass(frame, p, 0.88), p))
 }
 fn keymap(p: Palette) -> El {
     let group = |title: &str, items: &[(&[&str], &str)]| {
@@ -536,20 +551,14 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     if kind == "font" {
         return finder::fonts(s, root, p, w, h);
     }
+    if kind == "more" {
+        return sheet(s, root, p, w, h);
+    }
     if kind == "folder" {
         return folders(s, root, p, w, h);
     }
     let close = if kind == "error" { "dismiss" } else { "close" };
     let (name, width, natural): (&str, f32, f32) = match kind {
-        "more" => (
-            "Settings",
-            600.,
-            if s.model.page == "editor" {
-                1292.
-            } else {
-                1152.
-            },
-        ),
         "keys" => ("Keyboard", 720., 860.),
         "gone" => ("Note removed", 440., 156.),
         "rename" => ("Rename file", 460., 178.),
@@ -574,7 +583,6 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let height = natural.min(h - 48.);
     let mut content = col().w_full().gap(6.);
     match kind {
-        "more" => content = settings(s, p, width - 24.),
         "keys" => content = keymap(p),
         "gone" => {
             content = content
@@ -693,18 +701,10 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         .w_full()
         .items_center()
         .justify_between()
-        .px(if matches!(kind, "more" | "keys") {
-            12.
-        } else {
-            0.
-        })
+        .px(if kind == "keys" { 12. } else { 0. })
         .child(label(name, 20., 650., p.ink))
         .child(button(keycap("esc", p), close, "Close", p).mr(-8.));
-    let pad = if matches!(kind, "more" | "keys") {
-        12.
-    } else {
-        22.
-    };
+    let pad = if kind == "keys" { 12. } else { 22. };
     let card = float(
         glass(
             col()
@@ -714,7 +714,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 .padding(pad)
                 .pt(18.)
                 .gap(10.)
-                .radius(6.)
+                .radius(10.)
                 .modal_tx(true, move |s: &mut State, _| s.act(close))
                 .child(title)
                 .child(
@@ -789,9 +789,9 @@ fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     }
     let hint = |k: &str, what: &str| {
         row()
-            .gap(5.)
+            .gap(7.)
             .items_center()
-            .child(code(k, 11., p.accent))
+            .child(chord(k, 11.5, p.body))
             .child(code(what, 11., p.soft))
     };
     let card = float(
@@ -800,7 +800,7 @@ fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 .key("dialog-folder")
                 .absolute((w - width) * 0.5, (h - height) * 0.5)
                 .size(width, height)
-                .radius(6.)
+                .radius(10.)
                 .modal_tx(true, |s: &mut State, _| s.act("close"))
                 .child(
                     row()

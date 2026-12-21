@@ -38,11 +38,11 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 **The sidebar** holds pinned notes, folders and recent notes. ⌘\ hides it, and it steps aside by itself in a narrow window.
 
-**Files.** Hush reads `.md` and `.markdown` files, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. Pasted and dropped images go into `attachments/`.
+**Files.** Hush reads `.md` and `.markdown` files, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
 
 **Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
 
-**Settings** (⌘,) cover the theme, font, banner, text size and zoom, plus switches for glass, animations, the sidebar, Vim and more. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Folder, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
 
 ### Shortcuts
 
@@ -124,7 +124,7 @@ A development build can also draw any screen to a file without opening a window:
 cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `editor`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-keys`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `editor`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-keys`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 ### Where things are
 
