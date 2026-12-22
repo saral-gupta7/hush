@@ -8,19 +8,17 @@
   <img src="web/app/gargantua-home.webp" alt="The Hush home page: a painted sky, a search field, folders and a list of notes" />
 </picture>
 
-Your notes stay as plain files in a folder you choose. There is no account, and everything works offline.
+Your notes stay as plain files in a folder you choose. There is no account, and everything works offline. The only thing Hush asks the internet for is whether there is a newer version, and you can turn that off.
 
 - **Find.** ⌘K and a few letters open any note. ⇧⌘K looks inside all of them. If nothing matches, Return creates the note.
 - **Write.** Markdown is drawn as you type, and the file stays plain Markdown.
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
+- **Pictures.** Size, crop, turn and mark them up, set them side by side, or see one across the window. Your file is never changed.
 - **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six.
 - **Capture.** A small sheet over any app takes a thought and puts it away.
 - **Vim, built in.** Counts, macros, text objects and the Mac clipboard, plus your `jk`, `cw` and `cp` mappings from Neovim. Or turn it off and just type.
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-note.webp" />
-  <img src="web/app/gargantua-note.webp" alt="A note open in Hush, with a trace of the painting above it" />
-</picture>
+<img src="web/clips/large.webp" alt="A note open in Hush with two pictures side by side" />
 
 ## Install
 
@@ -57,6 +55,7 @@ Press ⌘/ in the app for the full list.
 | --- | --- |
 | ⌘K | Find a note by name |
 | ⇧⌘K | Search the text inside notes |
+| ⌘O | Open a note in this tab |
 | ⌘N | New note |
 | ⌘P | Pin or unpin |
 | ⇧⌘H | Home |
@@ -71,6 +70,8 @@ Press ⌘/ in the app for the full list.
 | ⇧⌘R | Reading mode |
 | ⇧⌘B | Picture over this note |
 | ⇧⌘L | Headings in this note |
+| ⇧⌘C | Copy the block of code |
+| ⌘Y | Enlarge the picture |
 
 | Window | |
 | --- | --- |
@@ -86,8 +87,9 @@ Press ⌘/ in the app for the full list.
 | ⇧⌘P | Run a command |
 | ⇧⌘T / ⇧⌘F | Choose a theme / font |
 | ⇧⌘O | Open a folder |
+| ⇧⌘U | Look for a new version, or install it |
 
-On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` switches to the compact list, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
 
 ## Guide
 
@@ -99,7 +101,9 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 **Picking several notes.** On home, `v` starts Visual mode. Move as usual, Space picks a note and goes to the next, `a` picks all of them, and `d` moves what you picked to the Trash after asking once. Escape leaves. If any of the notes changed on disk, none are moved.
 
-**The compact list.** The button beside *New note*, or `c`, turns home into a tight column of names with the groups at the side.
+**The compact page.** The *Compact* button at the top right, or `c`, turns home into a tight column of names with the groups at the side, and draws in the search field, the painting and the sidebar with it.
+
+**In the same tab.** ⌘O opens a small search over the note, with the ones you were in last at the top. Return puts the chosen note in this tab, and ⌘Return opens it in a new one.
 
 **Signs.** The small sign before a note says what is in it: a page, a picture, code, or a ring that fills as its checkboxes are ticked.
 
@@ -107,7 +111,28 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 **Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
 
-**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Click it, or point at it, and drag any corner to resize it; double-click a corner for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. The button in its corner, or `c`, crops it: drag the handles or the frame, or use the arrows, and ⇧ with an arrow to size it. The file is never changed. The part to show is written into the note, as in `moon.png#xywh=percent:10,0,50,50`, and other apps show the whole picture. They are read in the background, so a long note opens at once.
+**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Everything below is written into the note beside its name, so the file is never changed. With the cursor on a picture in Normal mode:
+
+| Key | | Or |
+| --- | --- | --- |
+| Space | See it across the window. ← and → go to the next one, Escape closes | Click it, or ⌘Y |
+| `+` `-` `=` | Larger, smaller, its usual size | Drag any corner; double-click one for the usual size |
+| `c` | Crop: arrows move the frame, ⇧ with an arrow sizes it | The first button in its corner |
+| `r` `f` | Rotate, flip | |
+| `<` `>` | To the left, centre or right | Drag it sideways |
+| `J` `K` | Put the next picture beside it, or give it its own line | Drag it onto another; drag the gap to change the split |
+| `h` `l` | Along a row | |
+| `m` | Mark it up | The second button |
+| `y` or ⌘C | Copy it as it is shown | |
+| Return, `x` | Show its text, remove it | |
+
+With Vim off, ⌘Y opens the picture and the same letters work there, along with `s` to save a copy as it is shown. ⇧⌘P lists all of these by name.
+
+**Marking up.** `1` to `4` put down an arrow, a box, a highlight or a blur. The arrows move it, ⇧ with an arrow sizes it, `c` changes its colour, Tab picks the next, `x` removes it and `u` undoes. Or choose a tool and drag. Return saves the result as a new picture beside the original, such as `photo-marked.png`, and shows that one. Mark it again later and the marks are still separate. A blur is an average of what was under it, so the detail isn’t in the new file. It is still in the original.
+
+**How it is written.** A crop is `photo.png#xywh=percent:10,0,50,50`, and a turn adds `&rotate=90`. Pictures in a row are on one line of the note. Other apps show the whole picture.
+
+**Code.** The button in the corner of a code block copies what is in it, as does ⇧⌘C with the cursor inside.
 
 **Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
 
@@ -123,7 +148,9 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 **Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
 
-**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, Updates, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+
+**Updates.** About once a day Hush reads the number of the latest version from hush.srlgpta.xyz. It sends nothing about you or your notes. When there is a new one a small card says so, once. ⇧⌘U downloads it, checks that it is the file that was published, and puts it in place of the old one; it starts the next time you open Hush, or right away if you choose Restart. If you leave the card, Hush doesn’t bring that version up again, and the update waits in Settings → Updates. The same place turns the check off.
 
 If your notes folder goes missing, for example because a drive isn’t connected, Hush says so and lets you look again, choose another folder, or start a new one.
 
@@ -180,7 +207,7 @@ A development build can also draw any screen to a file without opening a window:
 cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `code`, `here`, `update` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 <details>
 <summary><b>Where things are</b></summary>
@@ -194,7 +221,9 @@ Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `edi
 | `src/quiet.rs` | The hush |
 | `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
 | `src/panes.rs` | Splits |
-| `src/pictures.rs` | Pictures in notes, and your own banners |
+| `src/pictures.rs`, `src/rows.rs` | Pictures in notes, rows of them, and your own banners |
+| `src/studio.rs`, `sky/src/marks.rs` | Large pictures, marking up, copying and saving them |
+| `src/update.rs` | New versions |
 | `src/jot.rs` | Quick capture and its window |
 | `src/lists.rs` | Headings, links, today's note and empty folders |
 | `src/editor.rs`, `src/vim.rs` | Markdown drawing and Vim |
@@ -202,7 +231,7 @@ Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `edi
 | `src/welcome.rs` | First run and the missing-folder page |
 | `src/vault.rs` | Files and preferences |
 | `assets/`, `Scripts/` | Themes, paintings, fonts, icon and bundling |
-| `web/`, `Scripts/site.py` | The website, and the pictures it shows |
+| `web/`, `Scripts/site.py`, `Scripts/clips.py` | The website, and the pictures and short films it shows |
 
 </details>
 

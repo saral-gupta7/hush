@@ -118,16 +118,66 @@ pub static ROWS: Icon = Icon {
     view: 24.,
     body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></g>"##,
 };
-/// A roomy list.
-pub static CARDS: Icon = Icon {
-    name: "hush-cards",
-    view: 24.,
-    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/></g>"##,
-};
 pub static CROP: Icon = Icon {
     name: "hush-crop",
     view: 24.,
     body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M7 2.5V15a2 2 0 0 0 2 2h12.5M2.5 7H15a2 2 0 0 1 2 2v12.5"/></g>"##,
+};
+/// Draw on a picture.
+pub static PENCIL: Icon = Icon {
+    name: "hush-pencil",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="m4 20 1.2-4.6L16.4 4.2a1.7 1.7 0 0 1 2.4 0l1 1a1.7 1.7 0 0 1 0 2.4L8.6 18.8ZM14.2 6.4l3.4 3.4"/></g>"##,
+};
+/// As large as the window.
+pub static LARGE: Icon = Icon {
+    name: "hush-large",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></g>"##,
+};
+/// Two sheets.
+pub static COPY: Icon = Icon {
+    name: "hush-copy",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="8.5" y="8.5" width="12" height="12" rx="2.6"/><path d="M15.5 5.5V5A1.8 1.8 0 0 0 13.7 3.300H5.200A1.800 1.800 0 0 0 3.400 5.1v8.500A1.800 1.800 0 0 0 5.200 15.400h.4"/></g>"##,
+};
+/// A quarter turn.
+pub static TURN: Icon = Icon {
+    name: "hush-turn",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.400M20 4.500v4.900h-4.900"/></g>"##,
+};
+/// Left to right.
+pub static FLIP: Icon = Icon {
+    name: "hush-flip",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M12 3.500v17" stroke-dasharray="2.500 3"/><path d="M8.500 7v10L3.500 17ZM15.500 7v10l5 0Z"/></g>"##,
+};
+/// Keep a copy.
+pub static SAVE: Icon = Icon {
+    name: "hush-save",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M12 4v11M7.500 10.800 12 15.300l4.500-4.500M4.500 19.500h15"/></g>"##,
+};
+pub static ARROW: Icon = Icon {
+    name: "hush-arrow",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M5 19 19 5M9.500 5H19v9.500"/></g>"##,
+};
+pub static FRAME: Icon = Icon {
+    name: "hush-frame",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="5.500" width="16" height="13" rx="1.500"/></g>"##,
+};
+pub static LIGHT: Icon = Icon {
+    name: "hush-light",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 9.500h16M4 14.500h16" stroke-width="4.400" stroke-opacity=".55" stroke-linecap="butt"/></g>"##,
+};
+pub static SMEAR: Icon = Icon {
+    name: "hush-smear",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1" stroke-width="3.400"/></g>"##,
 };
 pub static WARN: Icon = Icon {
     name: "hush-warn",

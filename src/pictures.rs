@@ -24,7 +24,7 @@ pub const CLOSE: f32 = 4.;
 
 static EMBED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"!\[([^\]\n]*)\]\(([^)\n]+)\)|!\[\[([^\]\n|#]+(?:#xywh=[^\]\n|]*)?)(?:\|([^\]\n]*))?\]\]",
+        r"!\[([^\]\n]*)\]\(([^)\n]+)\)|!\[\[([^\]\n|#]+(?:#(?:xywh|rotate|flip|align)=[^\]\n|]*)?)(?:\|([^\]\n]*))?\]\]",
     )
     .unwrap()
 });
@@ -43,49 +43,180 @@ pub struct Embed {
     pub wide: Option<f32>,
     /// The part of it to show, as shares of its width and height.
     pub crop: Option<Part>,
+    pub pose: Pose,
+}
+/// How a picture is turned, and where in the column it stands.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Pose {
+    /// Quarter turns clockwise, after it is mirrored.
+    pub turn: u8,
+    pub flip: bool,
+    pub side: Side,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Side {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+impl Pose {
+    pub fn plain(self) -> bool {
+        self.turn == 0 && !self.flip
+    }
+    pub fn turned(self) -> Self {
+        Self {
+            turn: (self.turn + 1) % 4,
+            ..self
+        }
+    }
+    /// Mirrored left to right the way it is seen now.
+    pub fn mirrored(self) -> Self {
+        Self {
+            turn: (4 - self.turn) % 4,
+            flip: !self.flip,
+            ..self
+        }
+    }
+    /// Where a part of the picture is once it is turned.
+    pub fn seen(self, [x, y, w, h]: Part) -> Part {
+        let x = if self.flip { 1. - x - w } else { x };
+        (0..self.turn).fold([x, y, w, h], |[x, y, w, h], _| [1. - y - h, x, h, w])
+    }
+    /// The other way round: from what is seen to the picture itself.
+    pub fn source(self, part: Part) -> Part {
+        let [x, y, w, h] = (0..self.turn).fold(part, |[x, y, w, h], _| [y, 1. - x - w, h, w]);
+        [if self.flip { 1. - x - w } else { x }, y, w, h]
+    }
+    pub fn size<T>(self, (w, h): (T, T)) -> (T, T) {
+        if self.turn % 2 == 1 { (h, w) } else { (w, h) }
+    }
 }
 /// A part of a picture: left, top, width and height, each from 0 to 1.
 pub type Part = [f32; 4];
 pub const WHOLE: Part = [0., 0., 1., 1.];
-/// How a crop is written after a file's name. It is the web's own way to name a part of a picture, so
-/// an app that doesn't know it shows the whole one.
-const PART: &str = "#xywh=percent:";
-/// A file's name and the part of it that was asked for.
-fn part(file: &str) -> (&str, Option<Part>) {
-    let Some((name, spec)) = file.split_once(PART) else {
-        return (file, None);
+/// How a crop is written after a file's name. It is the web's own way to name a part of a picture, and
+/// the rest is written in the same manner, so an app that doesn't know them shows the picture whole.
+const PART: &str = "xywh=percent:";
+const TAGS: [&str; 4] = ["#xywh=", "#rotate=", "#flip=", "#align="];
+/// A file's name, the part of it that was asked for, and how it is turned.
+fn part(file: &str) -> (&str, Option<Part>, Pose) {
+    let Some(at) = TAGS.iter().filter_map(|t| file.find(t)).min() else {
+        return (file, None, Pose::default());
     };
-    let n: Vec<f32> = spec
-        .split(',')
-        .filter_map(|v| v.trim().parse::<f32>().ok())
-        .map(|v| v / 100.)
-        .collect();
-    let [x, y, w, h] = n[..] else {
-        return (name, None);
+    let (mut crop, mut pose) = (None, Pose::default());
+    for spec in file[at + 1..].split('&') {
+        if let Some(spec) = spec.strip_prefix(PART) {
+            let n: Vec<f32> = spec
+                .split(',')
+                .filter_map(|v| v.trim().parse::<f32>().ok())
+                .map(|v| v / 100.)
+                .collect();
+            if let [x, y, w, h] = n[..] {
+                let fits = x >= 0.
+                    && y >= 0.
+                    && w >= 0.01
+                    && h >= 0.01
+                    && x + w <= 1.002
+                    && y + h <= 1.002;
+                crop = fits.then_some([x, y, w, h])
+            }
+        } else if let Some((key, v)) = spec.split_once('=') {
+            match (key, v.trim()) {
+                ("rotate", v) => {
+                    pose.turn = v
+                        .parse::<i32>()
+                        .map_or(0, |d| (d.div_euclid(90)).rem_euclid(4) as u8)
+                }
+                ("flip", "x") => pose.flip = true,
+                ("align", "center") => pose.side = Side::Center,
+                ("align", "right") => pose.side = Side::Right,
+                _ => {}
+            }
+        }
+    }
+    (&file[..at], crop, pose)
+}
+/// Where the file's address is in a picture's text, with what follows its name.
+fn address(md: &str) -> Range<usize> {
+    if md.starts_with("![[") {
+        return 3..md.find(['|', ']']).unwrap_or(md.len());
+    }
+    let from = md.find("](").map_or(md.len(), |x| x + 2);
+    let rest = &md[from..];
+    // An address in angle brackets ends with one. Another ends at its title, or with the link.
+    let end = match rest.starts_with('<') {
+        true => rest.find('>'),
+        false => rest.find(" \"").or_else(|| rest.rfind(')')),
     };
-    let fits = x >= 0. && y >= 0. && w >= 0.01 && h >= 0.01 && x + w <= 1.002 && y + h <= 1.002;
-    (name, fits.then_some([x, y, w, h]))
+    from..from + end.unwrap_or(rest.len())
 }
 /// A picture's text showing another part of it, or all of it.
+#[cfg(test)]
 pub fn with_crop(md: &str, crop: Option<Part>) -> String {
-    let spec = crop.map_or(String::new(), |c| {
+    let pose = embeds(md).next().map_or(Pose::default(), |e| e.pose);
+    with_shape(md, crop, pose)
+}
+/// A picture's text with another part of it on show, and turned another way.
+pub fn with_shape(md: &str, crop: Option<Part>, pose: Pose) -> String {
+    let mut spec = vec![];
+    if let Some(c) = crop {
         let n = c.map(|v| ((v * 1000.).round() / 10.).to_string());
-        format!("{PART}{}", n.join(","))
-    });
-    let (from, end) = if md.starts_with("![[") {
-        (3, md.find(['|', ']']).unwrap_or(md.len()))
+        spec.push(format!("{PART}{}", n.join(",")))
+    }
+    if pose.turn > 0 {
+        spec.push(format!("rotate={}", pose.turn as u32 * 90))
+    }
+    if pose.flip {
+        spec.push("flip=x".into())
+    }
+    match pose.side {
+        Side::Left => {}
+        Side::Center => spec.push("align=center".into()),
+        Side::Right => spec.push("align=right".into()),
+    }
+    let spec = if spec.is_empty() {
+        String::new()
     } else {
-        let from = md.find("](").map_or(md.len(), |x| x + 2);
-        let rest = &md[from..];
-        // An address in angle brackets ends with one. Another ends at its title, or with the link.
-        let end = match rest.starts_with('<') {
-            true => rest.find('>'),
-            false => rest.find(" \"").or_else(|| rest.rfind(')')),
-        };
-        (from, from + end.unwrap_or(rest.len()))
+        format!("#{}", spec.join("&"))
     };
-    let name = md[from..end].split("#xywh=").next().unwrap_or("");
-    format!("{}{name}{spec}{}", &md[..from], &md[end..])
+    let at = address(md);
+    let old = &md[at.clone()];
+    let name = &old[..TAGS
+        .iter()
+        .filter_map(|t| old.find(t))
+        .min()
+        .unwrap_or(old.len())];
+    format!("{}{name}{spec}{}", &md[..at.start], &md[at.end..])
+}
+/// A picture's text naming another file in the same folder.
+pub fn with_file(md: &str, file: &str) -> String {
+    let at = address(md);
+    let old = &md[at.clone()];
+    let end = TAGS
+        .iter()
+        .filter_map(|t| old.find(t))
+        .min()
+        .unwrap_or(old.len());
+    let from = old[..end].rfind('/').map_or(0, |x| x + 1);
+    let bracket = old.starts_with('<');
+    let mut name = String::new();
+    for c in file.chars() {
+        match c {
+            ' ' | '(' | ')' | '%' if !md.starts_with("![[") && !bracket => {
+                name += &format!("%{:02X}", c as u32)
+            }
+            c => name.push(c),
+        }
+    }
+    let open = if bracket && from == 0 { "<" } else { "" };
+    format!(
+        "{}{}{open}{name}{}{}",
+        &md[..at.start],
+        &old[..from],
+        &old[end..],
+        &md[at.end..]
+    )
 }
 /// Every picture in a piece of text, in Markdown's form and in Obsidian's.
 pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
@@ -95,7 +226,7 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
             let file = file.as_str().trim();
             // A title can follow the address, and angle brackets can hold it.
             let file = file.split(" \"").next().unwrap_or(file);
-            let (file, crop) = part(file.trim_matches(['<', '>']));
+            let (file, crop, pose) = part(file.trim_matches(['<', '>']));
             let file = decode(file);
             if file.contains("://") {
                 return None;
@@ -110,9 +241,10 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
                 alt: alt.into(),
                 wide,
                 crop,
+                pose,
             });
         }
-        let (file, crop) = part(c[3].trim());
+        let (file, crop, pose) = part(c[3].trim());
         let file = file.to_owned();
         is_picture(&file).then(|| Embed {
             at,
@@ -122,6 +254,7 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
                 .get(4)
                 .and_then(|w| w.as_str().rsplit('|').next()?.trim().parse().ok()),
             crop,
+            pose,
             file,
         })
     })
@@ -153,13 +286,27 @@ pub fn fit((x, y): (f32, f32), wide: Option<f32>, column: f32) -> (f32, f32) {
     (x * k, y * k)
 }
 /// How large a picture, or the part of it on show, is by itself.
-pub fn shape(px: &Pixels, crop: Option<Part>) -> (f32, f32) {
+pub fn shape(px: &Pixels, crop: Option<Part>, pose: Pose) -> (f32, f32) {
     let (w, h) = px.size();
     let c = crop.unwrap_or(WHOLE);
-    (w as f32 * c[2], h as f32 * c[3])
+    pose.size((w as f32 * c[2], h as f32 * c[3]))
 }
 /// A picture filling `x` by `y` with the part of it on show.
-pub fn show(px: &Pixels, crop: Option<Part>, (x, y): (f32, f32)) -> El {
+pub fn show(px: &Pixels, crop: Option<Part>, pose: Pose, (x, y): (f32, f32)) -> El {
+    if !pose.plain() {
+        // Drawn the way it is, then mirrored and turned about its middle.
+        let (w, h) = pose.size((x, y));
+        let mut pic = show(px, crop, Pose::default(), (w, h));
+        if pose.flip {
+            pic = pic.scale_xy(-1., 1.)
+        }
+        return el().size(x, y).child(
+            el().absolute((x - w) * 0.5, (y - h) * 0.5)
+                .size(w, h)
+                .rotate(pose.turn as f32 * std::f32::consts::FRAC_PI_2)
+                .child(pic),
+        );
+    }
     let e = el().size(x, y);
     let Some([left, top, w, h]) = crop else {
         return e.radius(6.).pixels_fit(px, rune::SurfaceFit::Fill);
@@ -185,10 +332,18 @@ pub struct Sizing {
     top: bool,
 }
 impl Sizing {
-    /// How far the picture moves so that the corner opposite the held one stays put.
-    fn shift(&self, (x, y): (f32, f32)) -> (f32, f32) {
+    /// How far the picture moves so that the corner opposite the held one stays put, for one that
+    /// stands on that side of the column.
+    fn shift(&self, (x, y): (f32, f32), side: Side) -> (f32, f32) {
+        let by = self.was.0 - x;
         (
-            if self.left { self.was.0 - x } else { 0. },
+            match (side, self.left) {
+                (Side::Left, true) => by,
+                (Side::Right, false) => -by,
+                (Side::Center, true) => by * 0.5,
+                (Side::Center, false) => -by * 0.5,
+                _ => 0.,
+            },
             if self.top { self.was.1 - y } else { 0. },
         )
     }
@@ -206,27 +361,37 @@ pub fn framed(
     (x, y): (f32, f32),
     column: f32,
     pic: El,
+    // The side it stands on, unless it shares its row.
+    side: Option<Side>,
     (on, tone, p): (bool, Color, Palette),
 ) -> (El, f32) {
     const HIT: f32 = 22.;
     const DOT: f32 = 10.;
     let held = s.sizing.filter(|z| z.at == at);
-    let (ox, oy) = held.map_or((0., 0.), |z| z.shift((x, y)));
+    let (ox, oy) = held
+        .zip(side)
+        .map_or((0., 0.), |(z, side)| z.shift((x, y), side));
     // A picture held by its top grows upwards, so what is under it waits.
-    let tall = held.filter(|z| z.top).map_or(y, |z| z.was.1);
+    let tall = held
+        .filter(|z| z.top && side.is_some())
+        .map_or(y, |z| z.was.1);
     let mut e = el()
         .key(format!("frame-{at}"))
         .size(x, tall)
         .hover_group()
         .child(pic.absolute(ox, oy));
     if on || held.is_some() {
-        e = e.child(el().absolute(ox, oy).size(x, y).border(1.5, tone))
+        let ring = el().key("ring").absolute(ox, oy).size(x, y).inert();
+        e = e.child(ring.border(1.5, tone))
     }
     if held.is_none() && x > 90. && y > 60. {
+        let many = if x > 150. { 3 } else { 1 };
+        let wide = many as f32 * 28. + 4.;
         e = e.child(
-            el().absolute(x - 28. - 10., 10.)
-                .size(28., 28.)
-                .child(crop_button(at, on, p)),
+            el().key("tools")
+                .absolute(x - wide - 8., 8.)
+                .size(wide, 32.)
+                .child(tools(at, on, many, p)),
         )
     }
     for (n, (left, top)) in [(true, true), (false, true), (true, false), (false, false)]
@@ -257,6 +422,7 @@ pub fn framed(
                 })
                 .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
                     if d.phase == rune::Phase::Down {
+                        s.hold_row(at);
                         s.sizing = Some(Sizing {
                             at,
                             was: (x, y),
@@ -271,15 +437,24 @@ pub fn framed(
                     }
                     if d.phase == rune::Phase::Up
                         && let Some(z) = s.sizing.take()
-                        && (z.now - z.was.0).abs() >= 1.
                     {
-                        s.resize_picture(at, Some(z.now), tx)
+                        let mut row = std::mem::take(&mut s.row);
+                        if (z.now - z.was.0).abs() >= 1. && !d.cancelled {
+                            match row.iter_mut().find(|r| r.0 == at) {
+                                Some(r) => {
+                                    r.1 = z.now;
+                                    s.size_row(&row, tx)
+                                }
+                                None => s.resize_picture(at, Some(z.now), tx),
+                            }
+                        }
                     }
                     tx.instant()
                 })
                 .on_double_press(move |s: &mut State, tx: &mut Tx| {
                     s.sizing = None;
-                    s.resize_picture(at, None, tx)
+                    s.row.clear();
+                    s.unsize(at, tx)
                 })
                 .child(dot),
         )
@@ -349,7 +524,7 @@ pub struct Shelf {
 }
 impl Shelf {
     /// Have a picture ready soon. One that changed on disk is read again.
-    fn want(&mut self, path: &Path, wide: bool, wake: Option<&rune::Waker>) {
+    pub fn want(&mut self, path: &Path, wide: bool, wake: Option<&rune::Waker>) {
         let key = (path.to_owned(), wide);
         let stamp = path.metadata().and_then(|m| m.modified()).ok();
         self.clock += 1;
@@ -446,6 +621,15 @@ impl Shelf {
         self.kept
             .insert((path.to_owned(), wide), (Slot::Ready(px), None, 0));
     }
+    /// A picture that has been read, the larger copy of it first.
+    pub fn ready(&self, path: &Path) -> Option<Pixels> {
+        [true, false]
+            .iter()
+            .find_map(|big| match self.get(path, *big) {
+                Some(Slot::Ready(px)) => Some(px.clone()),
+                _ => None,
+            })
+    }
     fn get(&self, path: &Path, wide: bool) -> Option<&Slot> {
         self.kept.get(&(path.to_owned(), wide)).map(|s| &s.0)
     }
@@ -518,8 +702,8 @@ impl State {
                     }
                 }
                 // A part of a picture is taken from a larger copy, so it stays sharp.
-                self.pics
-                    .want(&self.found[&key], e.crop.is_some(), self.wake.as_ref())
+                let large = e.crop.is_some() || self.viewing.is_some();
+                self.pics.want(&self.found[&key], large, self.wake.as_ref())
             }
         }
         self.load_banners();
@@ -573,7 +757,12 @@ impl State {
     }
     /// The width to draw the picture at this place in the text: the one being dragged, or its own.
     pub fn width_of(&self, at: usize, own: Option<f32>) -> Option<f32> {
-        self.sizing.filter(|z| z.at == at).map(|z| z.now).or(own)
+        let held = self.row.iter().find(|r| r.0 == at).map(|r| r.1);
+        self.sizing
+            .filter(|z| z.at == at)
+            .map(|z| z.now)
+            .or(held)
+            .or(own)
     }
     /// Write a picture's width into its text, or take it out.
     pub fn resize_picture(&mut self, at: usize, wide: Option<f32>, tx: &mut Tx) {
@@ -591,7 +780,7 @@ impl State {
         self.replace_picture(r, &new, tx)
     }
     /// Put other text where a picture's was, and keep the cursor where it is.
-    fn replace_picture(&mut self, r: Range<usize>, new: &str, tx: &mut Tx) {
+    pub fn replace_picture(&mut self, r: Range<usize>, new: &str, tx: &mut Tx) {
         let caret = self.edit.focus;
         self.edit.set_selection(r.start, r.end);
         self.edit.insert(new);
@@ -603,52 +792,63 @@ impl State {
         });
         self.changed(tx)
     }
-    /// Make the picture under the cursor a step larger or smaller.
-    fn step_picture(&mut self, r: Range<usize>, k: f32, tx: &mut Tx) {
-        let Some(folder) = self.current.as_ref().map(|n| n.folder.clone()) else {
+    /// Make the picture under the cursor a step larger or smaller. In a row the next one gives way.
+    fn step_picture(&mut self, at: usize, k: f32, tx: &mut Tx) {
+        let mut row = self.row_at(at);
+        let Some(i) = row.iter().position(|r| r.0 == at) else {
             return;
         };
-        let Some(e) = embeds(&self.edit.text[r.clone()]).next() else {
-            return;
-        };
-        if let Some(Look::Ready(px)) = self.look(&folder, &e.file) {
-            let column = self.settings.width;
-            let (x, _) = fit(shape(&px, e.crop), e.wide, column);
-            self.resize_picture(r.start, Some((x * k).clamp(SMALL, column)), tx)
+        let x = row[i].1;
+        if row.len() == 1 {
+            let column = self.column();
+            return self.resize_picture(at, Some((x * k).clamp(SMALL, column)), tx);
         }
+        let other = if i + 1 < row.len() { i + 1 } else { i - 1 };
+        let by = (x * (k - 1.)).clamp(SMALL - x, row[other].1 - SMALL);
+        row[i].1 += by;
+        row[other].1 -= by;
+        self.size_row(&row, tx)
     }
-    /// Keys on a picture: it is erased whole, Return shows its text, and `+`, `-` and `=` size it.
+    /// Keys on a picture: each letter does one thing to it, and it is erased whole.
     pub fn picture_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.edit.anchor != self.edit.focus || e.mods.cmd || e.mods.ctrl || e.mods.alt {
+        if self.edit.anchor != self.edit.focus || e.mods.ctrl || e.mods.alt {
             return false;
         }
         let at = self.edit.focus;
         let Some(r) = self.picture_at(at) else {
             return false;
         };
+        // With nothing selected, copying is about the picture.
+        if e.is_command('c') && !e.mods.shift {
+            self.copy_picture(r.start, tx);
+            return true;
+        }
+        if e.mods.cmd || matches!(e.key, Key::Command(_)) {
+            return false;
+        }
         let typing = !self.settings.vim || self.vim.mode().typing();
-        let idle = self.vim.pending().is_empty();
         let erase = match &e.key {
             Key::Backspace => typing && at == r.end,
             Key::Delete => at == r.start,
-            Key::Text(t) if !typing && idle && matches!(t.as_str(), "+" | "-") => {
-                self.step_picture(r, if t == "+" { 1.15 } else { 1. / 1.15 }, tx);
-                return true;
-            }
-            Key::Text(t) if !typing && idle && t == "=" => {
-                self.resize_picture(r.start, None, tx);
-                return true;
-            }
-            Key::Text(t) if !typing && idle && t == "c" => {
-                self.begin_crop(r.start);
-                tx.scroll_into_view("crop-foot");
-                return true;
-            }
-            Key::Enter if !typing && idle => {
+            _ if typing || !self.vim.pending().is_empty() => false,
+            Key::Enter => {
                 self.raw = Some(r.start);
                 return true;
             }
-            Key::Text(t) => !typing && idle && t == "x",
+            Key::Left | Key::Right => return self.along_row(r.start, e.key == Key::Right),
+            Key::Text(t) => match t.as_str() {
+                "x" => true,
+                "+" | "-" => {
+                    self.step_picture(r.start, if t == "+" { 1.15 } else { 1. / 1.15 }, tx);
+                    return true;
+                }
+                "=" => {
+                    self.unsize(r.start, tx);
+                    return true;
+                }
+                "h" | "l" => return self.along_row(r.start, t == "l"),
+                key => return self.picture_do(key, r.start, tx),
+            },
             _ => false,
         };
         if erase {
@@ -657,6 +857,54 @@ impl State {
             self.changed(tx)
         }
         erase
+    }
+    /// What a letter does to a picture, on the page and while it is large.
+    pub fn picture_do(&mut self, key: &str, at: usize, tx: &mut Tx) -> bool {
+        tx.instant();
+        match key {
+            " " => self.enlarge(at),
+            "r" => self.pose_picture(at, Pose::turned, tx),
+            "f" => self.pose_picture(at, Pose::mirrored, tx),
+            "m" => self.begin_marks(at),
+            "y" => self.copy_picture(at, tx),
+            "c" => {
+                self.begin_crop(at);
+                tx.scroll_into_view("crop-foot")
+            }
+            "<" | ">" => self.align_picture(at, key == ">", tx),
+            "J" => self.join_picture(at, tx),
+            "K" => self.part_picture(at, tx),
+            _ => return false,
+        }
+        true
+    }
+    /// Turn or mirror a picture as it is seen. One with a width of its own stays as large as it was.
+    pub fn pose_picture(&mut self, at: usize, how: fn(Pose) -> Pose, tx: &mut Tx) {
+        let Some(e) = self.embed_at(at) else { return };
+        let pose = how(e.pose);
+        let r = at..at + e.at.end;
+        let mut md = with_shape(&self.edit.text[r.clone()], e.crop, pose);
+        if pose.turn % 2 != e.pose.turn % 2
+            && let Some(w) = e.wide
+            && let Some(Look::Ready(px)) = self.look_here(&e.file)
+        {
+            let (x, y) = shape(&px, e.crop, e.pose);
+            md = with_width(&md, Some((w * y / x).max(SMALL).round() as u32))
+        }
+        self.replace_picture(r, &md, tx)
+    }
+    /// What to draw for a picture of the open note.
+    pub fn look_here(&self, file: &str) -> Option<Look> {
+        self.look(&self.current.as_ref()?.folder, file)
+    }
+    /// The picture that is meant: the one under the cursor, or else the only one there is.
+    pub fn meant(&self) -> Option<usize> {
+        self.picture_at(self.edit.focus)
+            .map(|r| r.start)
+            .or(match self.gallery()[..] {
+                [only] => Some(only),
+                _ => None,
+            })
     }
     /// Keep the cursor out of text that a picture stands for.
     pub fn off_picture(&self, i: usize) -> usize {
@@ -948,6 +1196,7 @@ pub struct Cropping {
     pub now: Part,
     from: Part,
     pub size: (f32, f32),
+    pub pose: Pose,
 }
 /// The least of a picture that can be kept, as a share of it.
 const LEAST: f32 = 0.05;
@@ -976,7 +1225,7 @@ pub fn trim(from: Part, (hx, hy): (i8, i8), (dx, dy): (f32, f32)) -> Part {
 }
 impl State {
     /// The picture that starts at this place in the open note.
-    fn embed_at(&self, at: usize) -> Option<Embed> {
+    pub fn embed_at(&self, at: usize) -> Option<Embed> {
         embeds(self.edit.text.get(at..)?)
             .next()
             .filter(|e| e.at.start == 0)
@@ -984,21 +1233,22 @@ impl State {
     /// Show all of a picture, with a frame around the part to keep.
     pub fn begin_crop(&mut self, at: usize) {
         let Some(e) = self.embed_at(at) else { return };
-        let Some(folder) = self.current.as_ref().map(|n| n.folder.clone()) else {
+        let Some(Look::Ready(px)) = self.look_here(&e.file) else {
             return;
         };
-        let Some(Look::Ready(px)) = self.look(&folder, &e.file) else {
-            return;
-        };
-        let column = self.settings.width.min(self.size.get().0 - 56.);
-        let now = e.crop.unwrap_or(WHOLE);
+        let column = self.column();
+        // What is seen is cropped, however it is turned.
+        let now = e.pose.seen(e.crop.unwrap_or(WHOLE));
         // As large as it is on the page now, so nothing jumps, unless the whole wouldn't fit.
-        let (shown, _) = fit(shape(&px, e.crop), e.wide, column);
-        let (w, h) = shape(&px, None);
+        let drawn = self.row_at(at).into_iter().find(|r| r.0 == at);
+        let shown = drawn.map_or(column, |r| r.1);
+        let (w, h) = shape(&px, None, e.pose);
         let k = (shown / now[2] / w).min(column / w).min(560. / h);
         self.raw = None;
         self.sizing = None;
+        self.viewing = None;
         self.cropping = Some(Cropping {
+            pose: e.pose,
             at,
             now,
             from: now,
@@ -1007,13 +1257,7 @@ impl State {
     }
     /// Crop the picture under the cursor, or else the only one there is.
     pub fn crop_picture(&mut self, tx: &mut Tx) {
-        let here = self.picture_at(self.edit.focus).map(|r| r.start);
-        let all: Vec<usize> = embeds(&self.edit.text).map(|e| e.at.start).collect();
-        let at = here.or(match all[..] {
-            [only] => Some(only),
-            _ => None,
-        });
-        match at {
+        match self.meant() {
             Some(at) => {
                 self.begin_crop(at);
                 tx.scroll_into_view("crop-foot")
@@ -1028,15 +1272,17 @@ impl State {
         };
         let Some(e) = self.embed_at(c.at) else { return };
         let whole = c.now[2] > 0.995 && c.now[3] > 0.995;
-        let crop = (!whole).then_some(c.now);
-        if crop == e.crop {
+        let crop = (!whole).then(|| c.pose.source(c.now));
+        if crop.is_none() && e.crop.is_none() {
             return;
         }
         let r = c.at..c.at + e.at.end;
-        let md = with_crop(&self.edit.text[r.clone()], crop);
+        let md = with_shape(&self.edit.text[r.clone()], crop, c.pose);
         // What is kept stays as large as it was in the frame.
         let wide = (c.size.0 * c.now[2]).max(SMALL).round() as u32;
-        let md = with_width(&md, (!whole || e.wide.is_some()).then_some(wide));
+        // In a row it takes what room there is.
+        let alone = self.row_at(c.at).len() < 2;
+        let md = with_width(&md, (alone && (!whole || e.wide.is_some())).then_some(wide));
         self.replace_picture(r, &md, tx);
         self.load_images()
     }
@@ -1078,25 +1324,39 @@ fn text_of(e: &KeyEvent) -> &str {
         _ => "",
     }
 }
-/// The way into cropping, in the corner of a picture under the pointer or the cursor.
-fn crop_button(at: usize, on: bool, p: Palette) -> El {
-    let b = row()
-        .key(format!("crop-{at}"))
-        .role("button")
-        .label("Crop picture")
-        .size(28., 28.)
-        .radius(7.)
-        .center()
-        .fill(p.bg.alpha(0.86))
-        .hover_fill(p.bg)
-        .press_scale(0.96)
-        .motion(tok::motion::SNAPPY)
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            s.begin_crop(at);
-            tx.scroll_into_view("crop-foot")
-        })
-        .child(icon(&CROP, 15.).color(p.ink));
-    if on { b } else { b.group_opacity(0., 1.) }
+/// What can be done to a picture under the pointer or the cursor, in its corner.
+fn tools(at: usize, on: bool, many: usize, p: Palette) -> El {
+    let all: [(&'static Icon, &str, &str, &str); 3] = [
+        (&CROP, "crop", "Crop  c", "c"),
+        (&PENCIL, "mark", "Mark up  m", "m"),
+        (&LARGE, "view", "Enlarge  space", " "),
+    ];
+    let mut bar = row()
+        .h(32.)
+        .padding(2.)
+        .radius(8.)
+        .backdrop_blur(BackdropBlur::new(14.).saturate(1.4))
+        .fill(p.bg.alpha(0.78));
+    for (sign, id, title, key) in all.into_iter().take(many) {
+        bar = bar.child(
+            row()
+                .key(format!("{id}-{at}"))
+                .role("button")
+                .label(title.split("  ").next().unwrap_or("").to_owned())
+                .help(airy(title))
+                .size(28., 28.)
+                .radius(6.)
+                .center()
+                .hover_fill(p.ink.alpha(0.1))
+                .press_scale(0.96)
+                .motion(tok::motion::SNAPPY)
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    s.picture_do(key, at, tx);
+                })
+                .child(icon(sign, 15.).color(p.ink)),
+        )
+    }
+    if on { bar } else { bar.group_opacity(0., 1.) }
 }
 /// The whole picture with what will go dimmed, the frame around the rest, and its handles.
 pub fn cropper(c: Cropping, px: &Pixels, p: Palette) -> El {
@@ -1114,7 +1374,7 @@ pub fn cropper(c: Cropping, px: &Pixels, p: Palette) -> El {
     let mut e = el()
         .key(format!("cropping-{}", c.at))
         .size(x, y)
-        .child(el().size(x, y).pixels_fit(px, rune::SurfaceFit::Fill))
+        .child(show(px, None, c.pose, (x, y)))
         .child(shade(0., 0., x, t))
         .child(shade(0., t + h, x, y - t - h))
         .child(shade(0., t, l, h))

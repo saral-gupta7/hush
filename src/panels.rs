@@ -86,6 +86,7 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Capture", vec!["capture", "jot-to", "record"]),
         ("Folder", vec!["vault", "mkdir", "keys"]),
+        ("Updates", vec!["update", "updates"]),
     ];
     if s.home_banner().is_some() {
         out[1].1.insert(5, "no-banner")
@@ -127,6 +128,7 @@ fn section_icon(name: &str) -> &'static Icon {
         "Finding" => &FIND,
         "Capture" => &TRAY,
         "Folder" => &FOLDER,
+        "Updates" => &SAVE,
         _ => &PAGE,
     }
 }
@@ -283,6 +285,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
     };
     let shortcut = crate::jot::glyphs(&set.shortcut);
     let place = s.jot_place();
+    let (state, step) = s.update_words();
     let mut c = col().w_full().gap(2.);
     for id in sections(s).swap_remove(section_at(s)).1 {
         if id == "themes" {
@@ -335,8 +338,8 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 amount(format!("{} pt", set.size), ["smaller", "larger"], p),
             ),
             "compact" => (
-                "Compact list",
-                "names in a tight column on home",
+                "Compact page",
+                "home and the sidebar, smaller and closer",
                 switch(set.compact, p),
             ),
             "soften" => (
@@ -362,6 +365,12 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 switch(set.preview, p),
             ),
             "sidebar" => ("Sidebar", "⌘\\  or  ⌃⌘S", switch(set.sidebar, p)),
+            "update" => (step, state.as_str(), key("⇧⌘U")),
+            "updates" => (
+                "Look for new versions",
+                "you’re told once about each",
+                switch(set.updates, p),
+            ),
             "vault" => ("Notes folder", root.as_str(), key("⇧⌘O")),
             "mkdir" => ("New folder", "", el()),
             "capture" => ("Quick capture", "try it now", key(&shortcut)),
@@ -519,6 +528,7 @@ fn keymap(s: &State, p: Palette) -> El {
             "Anywhere",
             &[
                 (&["⌘K"], "Find a note"),
+                (&["⌘O"], "Open in this tab"),
                 (&["⇧⌘K"], "Search inside notes"),
                 (&["⇧⌘P"], "Commands"),
                 (&["⌘N"], "New note"),
@@ -530,6 +540,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["⌃=", "⌃−"], "Note text size"),
                 (&["⌘\\", "⌃⌘S"], "Sidebar"),
                 (&["⌘,"], "Settings"),
+                (&["⇧⌘U"], "Update Hush"),
                 (&["⌘/"], "This sheet"),
                 (&[&capture], "Quick capture"),
             ],
@@ -582,7 +593,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["d"], "Move to Trash"),
                 (&["v"], "Pick several"),
                 (&["space"], "Pick, then d"),
-                (&["c"], "Compact list"),
+                (&["c"], "Compact page"),
                 (&["r"], "Rename"),
                 (&["f"], "Folders"),
                 (&["1", "9"], "Go to a folder"),
@@ -599,8 +610,6 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["⇧⌘B"], "Note picture"),
                 (&["⇧⌘R"], "Reading mode"),
                 (&["⌘."], "Only the page"),
-                (&["+", "−", "="], "Size a picture"),
-                (&["c"], "Crop a picture"),
                 (&["i", "esc"], "Insert, Normal"),
                 (&["v", "V"], "Visual, line"),
                 (&["/", ":"], "Search, command"),
@@ -612,6 +621,21 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["space t", "space x"], "The same in Normal"),
                 (&["⇧⌘L"], "Headings"),
                 (&["tab", "⇧tab"], "Nest list item"),
+                (&["⇧⌘C"], "Copy code block"),
+            ],
+        ))
+        .child(group(
+            "On a picture",
+            &[
+                (&["space", "⌘Y"], "Enlarge"),
+                (&["+", "−", "="], "Size"),
+                (&["c"], "Crop"),
+                (&["r", "f"], "Rotate, flip"),
+                (&["m"], "Mark up"),
+                (&["y", "⌘C"], "Copy as shown"),
+                (&["J", "K"], "Join a row, leave it"),
+                (&["h", "l"], "Along a row"),
+                (&["<", ">"], "Left, centre, right"),
             ],
         ));
     row().w_full().gap(14.).child(left).child(right)

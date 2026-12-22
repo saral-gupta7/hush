@@ -60,6 +60,10 @@ pub struct Settings {
     pub weather: bool,
     /// The cursor blinks while it waits.
     pub blink: bool,
+    /// Look for new versions, when that was last done, and the one that was already told about.
+    pub updates: bool,
+    pub looked: u64,
+    pub asked: String,
     /// Saved by a version that has themes with pictures.
     #[serde(default)]
     pub arty: bool,
@@ -98,6 +102,9 @@ impl Default for Settings {
             art: true,
             weather: true,
             blink: true,
+            updates: true,
+            looked: 0,
+            asked: String::new(),
             arty: true,
         }
     }
@@ -406,6 +413,48 @@ pub fn attach(root: &Path, note: &str, bytes: &[u8], extension: &str) -> io::Res
         "![]({}attachments/{name})",
         "../".repeat(note.matches('/').count())
     ))
+}
+/// Write a picture to a file, in place of the one there only when that was meant.
+pub fn keep_picture(path: &Path, data: &[u8], over: bool) -> io::Result<()> {
+    if over && path.exists() {
+        return atomic(path, data);
+    }
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut tmp = NamedTempFile::new_in(dir)?;
+    tmp.write_all(data)?;
+    // Temporary files are private. A picture is as readable as its neighbours.
+    use std::os::unix::fs::PermissionsExt;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(0o644))?;
+    tmp.persist_noclobber(path)?;
+    Ok(())
+}
+/// Keep a marked picture beside its original: over the marked one it changes, or as a new file.
+pub fn keep_marked(
+    root: &Path,
+    base: &Path,
+    over: Option<&Path>,
+    data: &[u8],
+) -> io::Result<PathBuf> {
+    if let Some(over) = over {
+        inside(root, over)?;
+        keep_picture(over, data, true)?;
+        return Ok(over.into());
+    }
+    inside(root, base)?;
+    let stem = base.file_stem().unwrap_or_default().to_string_lossy();
+    for num in 1..1000 {
+        let path = base.with_file_name(match num {
+            1 => format!("{stem}-marked.png"),
+            n => format!("{stem}-marked-{n}.png"),
+        });
+        match keep_picture(&path, data, false) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("Too many files with the same name"))
 }
 pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
     inside(root, path)?;

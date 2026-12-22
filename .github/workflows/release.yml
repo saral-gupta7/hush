@@ -1,5 +1,7 @@
 # Puts the tested disk image on GitHub when a version is tagged, so GitHub can count its downloads.
 # First deploy the site with the new image at web/release.dmg and its hash in web/Hush.dmg.sha256.
+# Put the new version in web/latest.json and deploy again only once this has run: installed copies of Hush
+# read it, and fetch the image from the release made here.
 name: Release
 on:
   push:

@@ -9,10 +9,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 THEMES = ["gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
           "undercity", "wisteria", "offworld", "winter", "bebop", "construct"]
-# What is photographed. "page" is "note" with everything but the words gone, so the two line up.
-SHOTS = {"home": "library", "compact": "compact-list", "pick": "visual", "note": "editor", "page": "alone",
-         "crop": "cropping", "find": "home-search", "inside": "inside", "half": "carry", "quarter": "carry-quarter",
-         "folders": "library-sidebar"}
+# What is photographed. Scripts/clips.py films the rest.
+SHOTS = {"home": "shot-home", "page": "shot-page"}
 
 
 def paint(name):
@@ -36,7 +34,7 @@ def shoot(name):
     with tempfile.TemporaryDirectory() as d:
         for shot, scene in SHOTS.items():
             png = f"{d}/{shot}.png"
-            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "840x560", "--scale", "2",
+            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "960x640", "--scale", "1.75",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
             Image.open(png).convert("RGB").save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)
 

@@ -42,6 +42,10 @@ impl State {
         self.count_days()
     }
 }
+/// How tall a line is. A compact page has a compact sidebar.
+fn tall(s: &State) -> f32 {
+    if s.settings.compact { 26. } else { 30. }
+}
 fn heading(name: &str, p: Palette) -> El {
     row()
         .w_full()
@@ -65,7 +69,7 @@ fn folder(s: &State, name: &str, count: usize, key: Option<usize>, p: Palette) -
         .role("button")
         .label(format!("Show {shown}"))
         .w_full()
-        .h(30.)
+        .h(tall(s))
         .pl(12. + deep * 14.)
         .pr(12.)
         .gap(10.)
@@ -115,7 +119,7 @@ fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
         .role("button")
         .label(n.title.clone())
         .w_full()
-        .h(30.)
+        .h(tall(s))
         .px(12.)
         .gap(10.)
         .radius(6.)

@@ -289,6 +289,172 @@ pub fn chooser(s: &State, p: Palette, w: f32, h: f32) -> El {
             .child(keys),
     )
 }
+/// A line of the small window, set like one on home: what it is, its name, and where or when.
+fn glance(s: &State, i: usize, room: f32, p: Palette) -> El {
+    let n = &s.model.notes[i];
+    let chosen = Some(i) == s.selected;
+    let command = n.folder == "Command";
+    let mark = |text: &str, at: &[[usize; 2]]| {
+        at.iter()
+            .filter(|[a, b]| text.get(*a..*b).is_some())
+            .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
+            .collect::<Vec<_>>()
+    };
+    let mut r = row()
+        .h(TALL)
+        .w_full()
+        .items_center()
+        .px(10.)
+        .gap(10.)
+        .radius(6.)
+        .label(n.title.clone())
+        .role("button")
+        .hover_fill(p.hover)
+        .on_press(move |s: &mut State| {
+            s.selected = Some(i);
+            s.act("open")
+        });
+    if chosen {
+        r = r.fill(p.accent.alpha(if p.light { 0.13 } else { 0.17 }))
+    }
+    if !command {
+        let tone = if chosen { p.accent } else { p.soft.alpha(0.75) };
+        r = r.child(icon(if n.pinned { &PIN } else { n.kind.icon() }, 13.).color(tone))
+    }
+    let title = rich(n.title.clone(), mark(&n.title, &n.hits))
+        .font(font(13.5, if chosen { 540. } else { 460. }))
+        .color(if chosen { p.ink } else { p.body })
+        .truncate();
+    if !n.line.is_empty() {
+        return r.child(title.max_w(room * 0.45).shrink()).child(
+            rich(n.line.clone(), mark(&n.line, &n.marks))
+                .font(font(12.5, 400.))
+                .color(p.soft)
+                .truncate()
+                .min_w(0.)
+                .flex_basis(0.)
+                .grow(1.),
+        );
+    }
+    r = r.child(title.min_w(0.).grow(1.));
+    let place = n.folder.rsplit('/').next().unwrap_or("");
+    if command || place.is_empty() {
+        return r;
+    }
+    r.child(code(place, 12., p.soft).max_w(120.))
+}
+/// The small window over the page, for another note in the same tab: home's search line and its list,
+/// no larger than they need to be.
+pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El {
+    const LINE: f32 = 44.;
+    const FOOT: f32 = 32.;
+    let m = &s.model;
+    // Over the pane it opens in.
+    let left = if s.framed(w) { sidebar::WIDE } else { 0. };
+    let (pw, ph) = (w - left, h - bar - editor::LOW);
+    let [x, y, pw, ph] = s
+        .panes
+        .rects(pw, ph)
+        .into_iter()
+        .find(|r| r.1)
+        .map_or([0., 0., pw, ph], |r| r.2);
+    let width = 440f32.min(pw - 24.).max(220.);
+    let rows = m.notes.len().clamp(1, 8) as f32;
+    let list = (rows * TALL + 12.).min(ph - LINE - FOOT - 24.).max(TALL);
+    let high = LINE + list + FOOT + 2.;
+    let top = bar + y + ((ph - high) * 0.32).max(12.);
+    let rule = || el().w_full().h(1.).fill(p.line);
+    let ask = if m.query.starts_with('>') {
+        "Command"
+    } else {
+        "Open in this tab"
+    };
+    let head = row()
+        .h(LINE)
+        .w_full()
+        .pl(16.)
+        .pr(10.)
+        .gap(10.)
+        .items_center()
+        .child(if s.easy {
+            crate::library::sigil(s, p)
+        } else {
+            icon(&FIND, 14.).color(p.accent)
+        })
+        .child(crate::library::query(s, "query", ask, 14., p).h(18.5))
+        .child(crate::library::inside(s, p));
+    let body = if m.notes.is_empty() {
+        let q = m.query.trim();
+        let sorry = |words: &str| {
+            row()
+                .w_full()
+                .h(list)
+                .center()
+                .child(code(words, 12.5, p.soft))
+        };
+        if q.is_empty() || q.starts_with('>') {
+            sorry(if q.is_empty() {
+                "No other notes yet"
+            } else {
+                "No such command"
+            })
+        } else {
+            row().w_full().h(list).center().child(button(
+                row()
+                    .gap(9.)
+                    .items_center()
+                    .child(label(format!("Start “{q}”"), 13.5, 520., p.ink).max_w(width * 0.6))
+                    .child(chord("↵", 12., p.soft)),
+                "create",
+                "Create note",
+                p,
+            ))
+        }
+    } else {
+        col()
+            .key("matches")
+            .w_full()
+            .h(list)
+            .padding(6.)
+            .scroll(ScrollSpec::default())
+            .child(
+                col()
+                    .w_full()
+                    .growth(rune::GrowthSpec::default())
+                    .virtual_rows(
+                        m.notes.len(),
+                        TALL,
+                        |_: &State, i| format!("match-{i}").into(),
+                        move |s: &State, i| glance(s, i, width, p),
+                    ),
+            )
+    };
+    let mut keys = row().h(FOOT).w_full().px(16.).gap(16.).items_center();
+    keys = keys.child(press("↵", "this tab", p));
+    if width > 300. {
+        keys = keys.child(press("⌘↵", "new tab", p))
+    }
+    keys = keys.child(space()).child(press("esc", "close", p));
+    let card = col()
+        .key("here")
+        .absolute(left + x + (pw - width) * 0.5, top)
+        .w(width)
+        .radius(12.)
+        .modal_tx(true, |s: &mut State, _| s.act("close"))
+        .backdrop_blur(BackdropBlur::new(26.).saturate(1.5))
+        .fill(p.pop.alpha(if p.glass { 0.82 } else { 0.95 }))
+        .border(1., p.accent.mix(p.ink, 0.6).alpha(0.16))
+        .child(head)
+        .child(rule())
+        .child(body)
+        .child(rule())
+        .child(keys);
+    // The page stays in view, a step back.
+    let veil = dim(p, "close")
+        .backdrop_blur(BackdropBlur::new(0.))
+        .fill(p.bg.alpha(0.45));
+    base.child(veil).child(lift(card, p))
+}
 pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');

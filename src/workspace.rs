@@ -31,7 +31,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = s.pics.collect();
-    changed |= s.pass(now, tx) | s.blink(now, tx);
+    changed |= s.pass(now, tx) | s.blink(now, tx) | s.tell_update();
     s.sync_jot();
     if s.scheme != Some(s.model.light) {
         s.scheme = Some(s.model.light);
@@ -327,6 +327,7 @@ fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
+    ("here", "Open a note in this tab"),
     ("today", "Today’s note"),
     ("outline", "Headings in this note"),
     ("links", "Notes that link here"),
@@ -360,9 +361,22 @@ const COMMANDS: &[(&str, &str)] = &[
     ("motion", "Toggle animations"),
     ("hush", "Only the page"),
     ("visual", "Pick several notes"),
-    ("compact", "Toggle the compact list"),
+    ("compact", "Toggle the compact page"),
     ("soften", "Toggle soft paragraphs"),
+    ("view", "Enlarge the picture"),
     ("crop", "Crop the picture"),
+    ("rotate", "Rotate the picture"),
+    ("flip", "Flip the picture"),
+    ("markup", "Mark up the picture"),
+    ("copy-picture", "Copy the picture as shown"),
+    ("save-picture", "Save the picture as shown"),
+    ("join", "Put the next picture beside this one"),
+    ("part", "Give the picture its own line"),
+    ("align-left", "Picture to the left"),
+    ("align-center", "Picture to the centre"),
+    ("align-right", "Picture to the right"),
+    ("copy-code", "Copy the code block"),
+    ("update", "Check for updates"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
@@ -417,7 +431,8 @@ impl State {
         }
     }
     pub fn connect(&mut self, h: rune::AppHandle<State>) {
-        self.handle = Some(h)
+        self.handle = Some(h);
+        self.watch_updates()
     }
     pub fn quick_capture(&mut self, tx: &mut Tx) {
         if self.setting_up() || self.show_jot() {
@@ -441,6 +456,8 @@ impl State {
         self.tabs.clear();
         self.tab = 0;
         self.panes = Default::default();
+        self.trail.clear();
+        self.here = false;
         self.found.clear();
         self.finding = false;
         self.model.folder.clear();
@@ -459,6 +476,10 @@ impl State {
     pub fn refresh(&mut self) {
         self.index();
         self.load_banners();
+        // The small window lists what was left last, so two notes are a key apart.
+        let here = self.here && self.model.page == "finder";
+        let mine = self.current.as_ref().map(|n| n.id.clone());
+        let left = |id: &str| self.trail.iter().rposition(|x| x == id);
         let m = &mut self.model;
         m.preview = self.settings.preview;
         let pins = self.settings.pins.get(&self.settings.root);
@@ -497,6 +518,9 @@ impl State {
                 })
                 .flatten();
             for n in &self.library.notes {
+                if here && Some(&n.id) == mine.as_ref() {
+                    continue;
+                }
                 if !finder
                     && !m.folder.is_empty()
                     && !std::path::Path::new(&n.folder).starts_with(&m.folder)
@@ -535,6 +559,13 @@ impl State {
                             std::cmp::Ordering::Equal
                         } else {
                             b.3.cmp(&a.3)
+                        }
+                    })
+                    .then_with(|| {
+                        if here {
+                            left(&b.0.id).cmp(&left(&a.0.id))
+                        } else {
+                            std::cmp::Ordering::Equal
                         }
                     })
                     .then(b.0.modified.cmp(&a.0.modified))
@@ -729,10 +760,14 @@ impl State {
                 pane.note = new.to_owned()
             }
         }
+        for id in self.trail.iter_mut().filter(|id| *id == old) {
+            *id = new.to_owned()
+        }
         self.persist()
     }
     /// Show a note in its own tab, going back to that tab when it is already open.
     pub(crate) fn open(&mut self, n: Note) {
+        let here = std::mem::take(&mut self.here) && self.current.is_some();
         self.park();
         let at = self.tabs.iter().position(|t| t.note.id == n.id);
         match at {
@@ -742,6 +777,8 @@ impl State {
                 }
                 self.tab = i
             }
+            // In place of the note that was there, unless another pane still shows it.
+            None if here && !self.shared(self.tab) => self.tabs[self.tab] = Tab::new(n),
             None => {
                 let i = if self.tabs.is_empty() {
                     0
@@ -754,6 +791,12 @@ impl State {
         }
         self.take_tab()
     }
+    /// Whether the note in a tab is in more than one pane.
+    fn shared(&self, tab: usize) -> bool {
+        let id = &self.tabs[tab].note.id;
+        let panes = self.panes.cols.iter().flatten();
+        panes.filter(|p| p.note == *id).count() > 1
+    }
     /// Put the note on screen back into its tab.
     fn park(&mut self) {
         if let Err(e) = self.commit_title() {
@@ -763,6 +806,11 @@ impl State {
             return;
         };
         self.auto = None;
+        self.trail.retain(|id| *id != note.id);
+        self.trail.push(note.id.clone());
+        if self.trail.len() > 40 {
+            self.trail.remove(0);
+        }
         if let Some(t) = self.tabs.get_mut(self.tab) {
             *t = Tab {
                 note,
@@ -783,6 +831,7 @@ impl State {
         self.reset_title();
         self.raw = None;
         self.cropping = None;
+        self.put_down();
         self.check_panes();
         self.load_images();
         self.load_banners()
@@ -999,6 +1048,14 @@ impl State {
         self.model.page = "editor".into();
         self.refresh()
     }
+    /// Let go of whatever was being done to a picture.
+    fn put_down(&mut self) {
+        self.viewing = None;
+        self.marking = None;
+        self.haul = None;
+        self.sizing = None;
+        self.row.clear()
+    }
     pub(crate) fn goto(&mut self, page: &str, tx: &mut Tx) {
         if let Err(e) = self.commit_title() {
             self.error = e.to_string()
@@ -1011,10 +1068,12 @@ impl State {
         self.recording = false;
         self.end_framing(true);
         self.cropping = None;
+        self.put_down();
         self.marked = None;
         self.finding = false;
         if page != "finder" {
-            self.model.query.clear()
+            self.model.query.clear();
+            self.here = false
         }
         self.drop_split();
         self.easy = false;
@@ -1259,6 +1318,45 @@ impl State {
                 self.panel.clear();
                 self.crop_picture(tx)
             }
+            "view" if self.model.page == "editor" => {
+                self.panel.clear();
+                self.enlarge_near(tx)
+            }
+            "rotate" | "flip" | "markup" | "join" | "part" | "copy-picture" | "save-picture"
+            | "align-left" | "align-center" | "align-right"
+                if self.model.page == "editor" =>
+            {
+                self.panel.clear();
+                let Some(at) = self.meant() else {
+                    self.notify("Put the cursor on a picture first", tx);
+                    return Ok(());
+                };
+                use pictures::Side;
+                match cmd {
+                    "save-picture" => self.save_picture(at, tx),
+                    "align-left" => self.stand(at, Side::Left, tx),
+                    "align-center" => self.stand(at, Side::Center, tx),
+                    "align-right" => self.stand(at, Side::Right, tx),
+                    _ => {
+                        let key = match cmd {
+                            "rotate" => "r",
+                            "flip" => "f",
+                            "markup" => "m",
+                            "join" => "J",
+                            "part" => "K",
+                            _ => "y",
+                        };
+                        self.picture_do(key, at, tx);
+                    }
+                }
+            }
+            "update" => self.update_now(tx),
+            "update-later" => self.update.card = false,
+            "updates" => {
+                self.settings.updates = !self.settings.updates;
+                self.persist()
+            }
+            "copy-code" if self.model.page == "editor" => self.copy_block(tx),
             "frame-done" => self.end_framing(true),
             "record" => self.recording = !self.recording,
             "jot-pick" => self.pick_jot(tx),
@@ -1490,6 +1588,24 @@ impl State {
                 self.model.query = id.into();
                 self.refresh();
                 tx.scroll_to_instant("entries", 0., 0.)
+            }
+            // A small window over the page, for another note in this tab.
+            "here" => {
+                if self.base() != "editor" {
+                    return self.dispatch("find", tx);
+                }
+                if self.here || !self.flush() {
+                    return self.dispatch("close", tx);
+                }
+                self.panel.clear();
+                self.here = true;
+                self.deep = self.settings.inside;
+                if self.model.page != "finder" {
+                    self.previous = "editor".into();
+                    self.search = TextEdit::default();
+                    self.model.query.clear()
+                }
+                self.goto("finder", tx)
             }
             "find" if self.model.page != "finder" => {
                 self.deep = self.settings.inside;
@@ -1886,7 +2002,8 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.cropping.is_none() && pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
+    let busy = s.cropping.is_some() || s.viewing.is_some();
+    if !busy && pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
         return true;
     }
     // Up from the very start of the text goes to the header.
@@ -2138,7 +2255,12 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
     if s.record(e, tx)
-        || s.error.is_empty() && (s.framing_key(e) || s.crop_key(e, tx) || pane_key(s, e))
+        || s.error.is_empty()
+            && (s.framing_key(e)
+                || s.crop_key(e, tx)
+                || s.mark_key(e, tx)
+                || s.view_key(e, tx)
+                || pane_key(s, e))
     {
         return true;
     }
@@ -2171,6 +2293,18 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.setting_up() && s.panel.is_empty() {
         return crate::welcome::keys(s, e, tx);
+    }
+    if e.is_command('u') && shift && !e.mods.ctrl && !e.mods.alt {
+        s.act("update");
+        return true;
+    }
+    // Escape puts the card away once it has nothing else to do.
+    let idle = s.model.page != "editor"
+        || !s.settings.vim
+        || s.vim.mode() == vim::Mode::Normal && s.vim.pending().is_empty();
+    if s.update.card && *key == Key::Escape && s.panel.is_empty() && idle {
+        s.act("update-later");
+        return true;
     }
     match s.panel.as_str() {
         "" => {}
@@ -2259,6 +2393,10 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             "next-tab"
         }
+    } else if e.is_command('c') && shift && editor {
+        "copy-code"
+    } else if e.is_command('y') && editor {
+        "view"
     } else if e.is_command('w') && editor {
         "close-tab"
     } else if e.is_command('p') && shift {
@@ -2289,8 +2427,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "all"
     } else if e.is_command('r') && shift && editor {
         "reading"
-    } else if e.is_command('o') && shift {
-        "vault"
+    } else if e.is_command('o') {
+        if shift { "vault" } else { "here" }
     } else if e.is_command(',') {
         "more"
     } else if e.is_command('/') {
@@ -2310,6 +2448,10 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if finding && *key == Key::Tab {
         return true;
     } else if !editor && *key == Key::Enter {
+        // With ⌘ it gets a tab of its own after all.
+        if held {
+            s.here = false
+        }
         if s.selected.is_some() {
             "open"
         } else if finder || finding {

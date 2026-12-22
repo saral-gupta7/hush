@@ -14,9 +14,9 @@
   --wash: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.08));
   --rule: light-dark(rgb(0 0 0 / 0.24), rgb(255 255 255 / 0.28));
   --out: cubic-bezier(0.23, 1, 0.32, 1);
-  --gap: 88px;
-  --text: 348px;
-  --wide: 1180px;
+  --gap: 72px;
+  --text: 336px;
+  --wide: 1320px;
   interpolate-size: allow-keywords;
 }
 * { box-sizing: border-box; margin: 0; min-width: 0; }
@@ -63,15 +63,18 @@ header p { margin-top: 12px; }
 /* The app, drawn by the app, stays in view while the words go by. Only the three lights are added here. */
 figure { grid-area: 1 / 2 / span 2; position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; justify-content: center; height: 100vh; transition: translate 600ms var(--out); }
 .window { position: relative; container-type: inline-size; overflow: hidden; aspect-ratio: 3 / 2; border-radius: 12px; box-shadow: 0 30px 70px -40px rgb(0 0 0 / 0.5), 0 2px 8px -2px rgb(0 0 0 / 0.12); transition: box-shadow 500ms var(--out); }
-.window img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 320ms var(--out), scale 700ms var(--out); }
-.window img + img { @starting-style { opacity: 0; scale: 1.012; } }
+.window :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 320ms var(--out), scale 700ms var(--out); }
+.window :is(img, video) + :is(img, video) { @starting-style { opacity: 0; scale: 1.012; } }
 .window::after {
   content: ""; position: absolute; left: 1.8cqw; top: 1.9cqw; width: 1.43cqw; height: 1.43cqw; border-radius: 50%;
   background: #ff5f57; box-shadow: 2.38cqw 0 #febc2e, 4.76cqw 0 #28c840; transition: opacity 300ms var(--out);
 }
-figcaption { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; color: var(--soft); font-size: 13px; transition: opacity 400ms var(--out); }
+figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; margin-top: 14px; color: var(--soft); font-size: 13px; transition: opacity 400ms var(--out); }
 .swap { animation: swap 320ms var(--out); }
 @keyframes swap { from { opacity: 0; filter: blur(3px); translate: 0 4px; } }
+#typed { display: flex; gap: 4px; min-height: 24px; margin-left: auto; align-items: center; }
+#typed kbd { animation: swap 180ms var(--out); }
+#next[hidden] { display: none; }
 #next { display: flex; align-items: center; gap: 7px; min-height: 24px; transition: color 200ms ease; }
 #next svg { transition: rotate 600ms var(--out); }
 
@@ -119,6 +122,7 @@ nav, header, .steps, .rest, footer { transition: opacity 400ms var(--out), visib
 
 .rest { display: grid; grid-template-columns: var(--text) minmax(0, 560px); gap: var(--gap); padding: 96px 0; }
 ol { padding: 0; margin: 10px 0 18px; list-style: none; counter-reset: n; }
+#install p { margin: 0 0 14px; }
 ol li { counter-increment: n; position: relative; padding: 6px 0 6px 24px; }
 ol li::before { content: counter(n); position: absolute; left: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
 #faq h2 { margin-bottom: 10px; }
@@ -158,7 +162,7 @@ dialog :focus-visible { outline-color: #ececea; }
 nav a:hover { background: none; }
 
 @media (min-width: 1600px) and (min-height: 900px) {
-  :root { --wide: 1360px; --gap: 112px; }
+  :root { --wide: 1480px; --gap: 104px; }
 }
 @media (max-width: 1100px) {
   :root { --gap: 52px; --text: 300px; }

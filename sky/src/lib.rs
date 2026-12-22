@@ -3,6 +3,7 @@
 //! The land is a drawing kept as three masks: where it is, how near it is, and its snow. The sky,
 //! sun, moon, stars and clouds are worked out for an hour from 0 to 24 and painted behind it.
 #![forbid(unsafe_code)]
+pub mod marks;
 
 pub type Rgb = [f32; 3];
 
