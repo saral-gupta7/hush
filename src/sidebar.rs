@@ -1,28 +1,11 @@
-//! The sidebar: pinned notes as pictures, folders, then what was edited last. Everything else sits
-//! beside it on a raised card.
+//! The sidebar: folders on home, joined by pinned and recent notes while one is open. Everything else
+//! sits beside it on a raised card.
 use super::*;
 
-pub const WIDE: f32 = 248.;
+pub const WIDE: f32 = 224.;
 /// Notes listed under Recent.
 const RECENT: usize = 40;
-/// Folder pictures in an order that keeps neighbours apart in colour.
-const SCENES: &[&str] = &[
-    "fuji-dusk",
-    "matcha",
-    "yozakura",
-    "aizome",
-    "momiji",
-    "washi",
-    "tokyo-night",
-    "gruvbox-dark",
-    "rose-pine-dawn",
-    "kintsugi",
-    "yoru",
-    "fuji-dawn",
-    "rose-pine",
-    "gruvbox-light",
-];
-
+const PINNED: usize = 12;
 impl State {
     /// Whether the sidebar is on screen in a window this wide.
     pub fn framed(&self, w: f32) -> bool {
@@ -33,13 +16,12 @@ impl State {
         let pins = self.settings.pins.get(&self.settings.root);
         let mut notes: Vec<&Note> = self.library.notes.iter().collect();
         notes.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
-        self.shelf = notes
-            .iter()
-            .filter(|n| pins.is_some_and(|p| p.contains(&n.id)))
-            .take(3)
-            .map(|n| (*n).clone())
-            .collect();
-        self.recent = notes.into_iter().take(RECENT).cloned().collect();
+        // A note is listed once: pinned, or else recent.
+        let (pinned, rest): (Vec<&Note>, Vec<&Note>) = notes
+            .into_iter()
+            .partition(|n| pins.is_some_and(|p| p.contains(&n.id)));
+        self.shelf = pinned.into_iter().take(PINNED).cloned().collect();
+        self.recent = rest.into_iter().take(RECENT).cloned().collect();
         self.counts = self
             .library
             .folders
@@ -56,17 +38,6 @@ impl State {
             })
             .collect();
     }
-    /// Each folder has a scene of its own. Loose notes take the theme's.
-    pub fn scene(&self, folder: &str) -> &'static str {
-        let top = folder.split('/').next().unwrap_or("");
-        match self.counts.iter().position(|(f, _)| f == top) {
-            Some(i) => SCENES[i % SCENES.len()],
-            None => ART
-                .iter()
-                .find(|a| a.0 == self.model.art)
-                .map_or(ART[0].0, |a| a.0),
-        }
-    }
     /// A small copy of a banner, decoded once.
     pub fn thumb(&self, id: &'static str) -> Option<Pixels> {
         if let Some(px) = self.thumbs.borrow().get(id) {
@@ -79,21 +50,6 @@ impl State {
         Some(px)
     }
 }
-/// A folder's scene, cropped to a small square.
-pub fn picture(s: &State, folder: &str, size: f32, p: Palette) -> El {
-    let e = el()
-        .size(size, size)
-        .radius(match size {
-            ..20. => 3.5,
-            ..40. => 6.,
-            _ => 8.,
-        })
-        .border(1., p.ink.alpha(0.1));
-    match s.thumb(s.scene(folder)) {
-        Some(px) => e.pixels_fit(&px, rune::SurfaceFit::Fill),
-        None => e.fill(p.accent.alpha(0.3)),
-    }
-}
 fn heading(name: &str, p: Palette) -> El {
     row()
         .w_full()
@@ -102,37 +58,6 @@ fn heading(name: &str, p: Palette) -> El {
         .mt(18.)
         .items_center()
         .child(eyebrow(name, p))
-}
-fn tile(s: &State, n: &Note, p: Palette) -> El {
-    let on = s.model.page == "editor" && s.current.as_ref().is_some_and(|c| c.id == n.id);
-    let act = format!("open:{}", n.id);
-    let mut t = col()
-        .key(format!("tile-{}", n.id))
-        .role("button")
-        .label(n.title.clone())
-        .help(n.title.clone())
-        .w((WIDE - 20.) / 3.)
-        .py(6.)
-        .gap(6.)
-        .radius(6.)
-        .items_center()
-        .hover_fill(p.hover)
-        .motion(tok::motion::SNAPPY)
-        .press_scale(0.97)
-        .on_press(move |s: &mut State| s.act(&act))
-        .child(picture(s, &n.folder, 52., p));
-    if on {
-        t = t.fill(p.ink.alpha(0.09))
-    }
-    t.child(
-        label(
-            &n.title,
-            11.5,
-            if on { 560. } else { 440. },
-            if on { p.ink } else { p.soft },
-        )
-        .max_w((WIDE - 20.) / 3. - 10.),
-    )
 }
 fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
     let on = s.base() == "all" && s.model.folder == name;
@@ -143,7 +68,7 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
         .role("button")
         .label(format!("Show {shown}"))
         .w_full()
-        .h(30.)
+        .h(28.)
         .px(10.)
         .gap(10.)
         .radius(6.)
@@ -151,7 +76,6 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&act))
-        .child(picture(s, name, 16., p))
         .child(
             label(shown, 12.5, 460., if on { p.ink } else { p.body })
                 .grow(1.)
@@ -163,20 +87,16 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
     }
     r
 }
-fn recent(s: &State, n: &Note, p: Palette) -> El {
+/// A note by name, with the light it was written in.
+fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
     let on = s.model.page == "editor" && s.current.as_ref().is_some_and(|c| c.id == n.id);
     let act = format!("open:{}", n.id);
-    let place = if n.folder.is_empty() {
-        "Loose note"
-    } else {
-        &n.folder
-    };
     let mut r = row()
-        .key(format!("recent-{}", n.id))
+        .key(format!("{kind}-{}", n.id))
         .role("button")
         .label(n.title.clone())
         .w_full()
-        .h(46.)
+        .h(28.)
         .px(10.)
         .gap(10.)
         .radius(6.)
@@ -184,22 +104,12 @@ fn recent(s: &State, n: &Note, p: Palette) -> El {
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&act))
-        .child(picture(s, &n.folder, 28., p))
         .child(
-            col()
+            label(&n.title, 12.5, 460., if on { p.ink } else { p.body })
                 .grow(1.)
-                .min_w(0.)
-                .gap(2.)
-                .child(label(&n.title, 12.5, 540., if on { p.ink } else { p.body }).w_full())
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.)
-                        .items_center()
-                        .child(label(place, 11., 420., p.soft).grow(1.).min_w(0.))
-                        .child(code(&n.date, 10., p.soft.alpha(0.8))),
-                ),
-        );
+                .min_w(0.),
+        )
+        .child(day::mark(n, p));
     if on {
         r = r.fill(p.ink.alpha(0.09))
     }
@@ -215,26 +125,26 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
         .child(tool(&SEARCH, "find", "Find a note  ⌘K", p))
         .child(tool(&PEN, "new", "New note  ⌘N", p))
         .child(tool(&SIDE, "sidebar", "Hide sidebar  ⌘\\", p));
-    let mut list = col().w_full().px(8.).pb(16.);
-    if !s.shelf.is_empty() {
-        let mut tiles = row().w_full().px(2.);
-        for n in &s.shelf {
-            tiles = tiles.child(tile(s, n, p))
-        }
-        list = list.child(heading("Pinned", p).mt(0.)).child(tiles)
+    // Home already lists every note, so the sidebar only narrows it down.
+    let open = s.base() == "editor";
+    let mut list = col()
+        .w_full()
+        .px(8.)
+        .pb(16.)
+        .child(heading("Folders", p).mt(0.))
+        .child(folder(s, "", s.library.notes.len(), p));
+    for (name, count) in &s.counts {
+        list = list.child(folder(s, name, *count, p))
     }
-    if !s.counts.is_empty() {
-        list = list
-            .child(heading("Folders", p))
-            .child(folder(s, "", s.library.notes.len(), p));
-        for (name, count) in &s.counts {
-            list = list.child(folder(s, name, *count, p))
-        }
-    }
-    if !s.recent.is_empty() {
-        list = list.child(heading("Recent", p));
-        for n in &s.recent {
-            list = list.child(recent(s, n, p))
+    for (kind, title, notes) in [
+        ("pinned", "Pinned", &s.shelf),
+        ("recent", "Recent", &s.recent),
+    ] {
+        if open && !notes.is_empty() {
+            list = list.child(heading(title, p));
+            for n in notes {
+                list = list.child(note(s, kind, n, p))
+            }
         }
     }
     let vault = s
@@ -297,14 +207,26 @@ pub fn frame(s: &State, page: El, p: Palette, (w, h): (f32, f32), bar: f32) -> E
         ..p
     };
     backdrop(row().w_full().h_full(), ground)
-        .child(view(s, p, h, bar))
+        // In the hush the whole window becomes the page.
+        .child(day::loud(
+            el().key("still").absolute(0., 0.).size(w, h).fill(p.bg),
+            s,
+        ))
+        .child(day::quiet(view(s, p, h, bar), s))
         .child(
             el().w(w - WIDE - 8.)
                 .h(h - 16.)
                 .mt(8.)
-                .radius(8.)
-                .shadow(1., 3., p.shade().alpha(if p.light { 0.08 } else { 0.4 }))
-                .border(1., p.ink.alpha(if p.light { 0.12 } else { 0.1 }))
+                .child(day::quiet(
+                    el().key("edge")
+                        .absolute(0., 0.)
+                        .w_full()
+                        .h_full()
+                        .radius(8.)
+                        .shadow(1., 3., p.shade().alpha(if p.light { 0.08 } else { 0.4 }))
+                        .border(1., p.ink.alpha(if p.light { 0.12 } else { 0.1 })),
+                    s,
+                ))
                 .child(
                     el().key("card")
                         .w_full()

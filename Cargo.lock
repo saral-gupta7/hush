@@ -224,6 +224,7 @@ dependencies = [
  "rune",
  "serde",
  "serde_json",
+ "sky",
  "tempfile",
  "trash",
  "unicode-segmentation",
@@ -1525,6 +1526,10 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "sky"
+version = "0.1.0"
 
 [[package]]
 name = "slab"

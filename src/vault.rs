@@ -28,6 +28,10 @@ pub struct Settings {
     pub glass: bool,
     /// Springs, fades and glides.
     pub motion: bool,
+    /// Let everything but the note fade while typing.
+    pub hush: bool,
+    /// The living theme's page: dark, light, or day to follow the sun.
+    pub page: String,
     /// Size of the whole interface.
     pub zoom: f32,
     /// Let the finder look inside notes as well as at their names.
@@ -50,7 +54,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             root: home().join("Documents/Hush"),
-            theme: "fuji-dusk".into(),
+            theme: crate::day::LIVE.into(),
             pins: HashMap::new(),
             vim: true,
             preview: true,
@@ -61,6 +65,8 @@ impl Default for Settings {
             nvim: home().join(".config/nvim"),
             glass: true,
             motion: true,
+            hush: true,
+            page: "dark".into(),
             zoom: 1.,
             inside: false,
             sidebar: true,
@@ -71,8 +77,16 @@ impl Default for Settings {
         }
     }
 }
+/// A preview build keeps its own preferences, so trying it changes nothing in the real app.
+pub const PREVIEW: bool = option_env!("HUSH_PREVIEW").is_some();
+fn support(app: &str) -> PathBuf {
+    home()
+        .join("Library/Application Support")
+        .join(app)
+        .join("preferences.json")
+}
 fn prefs() -> PathBuf {
-    home().join("Library/Application Support/Hush/preferences.json")
+    support(if PREVIEW { "Hush Preview" } else { "Hush" })
 }
 impl Settings {
     pub fn load() -> Self {
@@ -89,6 +103,17 @@ impl Settings {
             // Saved settings mean Hush has run here before.
             return Self {
                 welcomed: true,
+                ..settings
+            };
+        }
+        // The first preview run starts from the real settings, in the theme there is to preview.
+        if PREVIEW
+            && let Ok(data) = fs::read(support("Hush"))
+            && let Ok(settings) = serde_json::from_slice::<Self>(&data)
+        {
+            return Self {
+                welcomed: true,
+                theme: crate::day::LIVE.into(),
                 ..settings
             };
         }
@@ -168,13 +193,21 @@ fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 fn replace(path: &Path, data: &[u8], expected: Option<&str>) -> io::Result<()> {
     let mut tmp = NamedTempFile::new_in(path.parent().unwrap())?;
-    if let Ok(meta) = fs::symlink_metadata(path) {
+    let old = fs::symlink_metadata(path).ok();
+    if let Some(meta) = &old {
         if !meta.is_file() || meta.permissions().readonly() {
             return Err(io::Error::other("Not a writable file"));
         }
         tmp.as_file().set_permissions(meta.permissions())?;
     }
     tmp.write_all(data)?;
+    // Saving swaps in a new file. It keeps the day the note was first written.
+    if let Some(born) = old.and_then(|m| m.created().ok()) {
+        use std::os::macos::fs::FileTimesExt;
+        let _ = tmp
+            .as_file()
+            .set_times(fs::FileTimes::new().set_created(born));
+    }
     tmp.as_file().sync_all()?;
     if let Some(before) = expected {
         let disk = fs::read_to_string(path)?;
@@ -324,12 +357,16 @@ pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
         .to_string_lossy()
         .into_owned();
     let content = fs::read_to_string(path)?;
+    let meta = path.metadata()?;
+    let modified = meta.modified()?;
     let mut n = Note {
         id,
         folder,
+        // Copying a file can make it look younger than its last edit.
+        born: Some(meta.created().map_or(modified, |c| c.min(modified))),
         ..Default::default()
     };
-    n.refresh(content.into(), path.metadata()?.modified()?);
+    n.refresh(content.into(), modified);
     Ok(n)
 }
 static LIST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -402,6 +439,7 @@ impl Note {
         }
         self.excerpt = first.chars().take(180).collect();
         self.content = content;
+        self.light();
     }
 }
 #[derive(Default)]

@@ -7,7 +7,9 @@
 
 - **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
 - **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
-- **Sixteen themes,** each with its own painting.
+- **A living sky.** Fuji follows your clock from dawn to starlight, and every note opens in the light it was written in.
+- **The hush.** Keep typing and everything but your words fades. Move the pointer and it comes back.
+- **Sixteen more themes,** each with its own painting.
 - **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
 - **Tabs, a sidebar, pinned notes** and a quick capture shortcut that works from any app.
 - **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
@@ -36,7 +38,13 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 **Home** shows the day, a search line, your pinned notes and everything else on one line each. The strokes beside the date count the notes last edited on each of the past 30 days.
 
-**The sidebar** holds pinned notes, folders and recent notes. ⌘\ hides it, and it steps aside by itself in a narrow window.
+**The living sky.** With the Fuji theme, the home page shows the sky at this hour, and its colours follow. Run **Watch a day pass** from ⇧⌘P to see all of it in sixteen seconds. The hours of sunrise and sunset are fixed; Hush doesn't ask where you are. **Page** in Settings makes the page under the sky dark, light, or light by day and dark by night.
+
+**A note's light.** Under Fuji, each note opens under the sky of the hour it was written. In any theme, a dot of that light's colour sits beside it in lists and tabs. The hour comes from `created:` or `date:` in the front matter when it includes a time, such as `created: 2026-03-09 05:45`, and otherwise from the file's creation date. ⇧⌘B gives a note a different banner.
+
+**The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. ⌘. starts or ends it at any time, and Settings → Writing turns the automatic part off.
+
+**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. ⌘\ hides it, and it steps aside by itself in a narrow window.
 
 **Files.** Hush reads `.md` and `.markdown` files, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
 
@@ -69,6 +77,7 @@ Press ⌘/ in the app for the full list.
 | --- | --- |
 | ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
 | ⌘W | Close the tab |
+| ⌘. | Hush: fade everything but the note |
 | ⌘\ | Show or hide the sidebar (in the finder, its preview) |
 | ⌘= / ⌘− / ⌘0 | Zoom the whole app |
 | ⌃= / ⌃− / ⌃0 | Size of the note's text |
@@ -84,7 +93,7 @@ Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front mat
 
 ### Vim
 
-Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured label show the mode.
+Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured word at the foot of the page show the mode.
 
 Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds, splits and Vimscript are not included.
 
@@ -98,6 +107,7 @@ You need the Xcode Command Line Tools and stable Rust. The first build also comp
 cargo run --locked               # run a development build
 ./Scripts/bundle_app.sh          # dist/Hush.app
 ./Scripts/bundle_app.sh --dmg    # and dist/Hush.dmg
+./Scripts/bundle_app.sh --preview  # dist/Hush Preview.app, with its own preferences
 ```
 
 The script builds for both Apple Silicon and Intel once you have run `rustup target add x86_64-apple-darwin`.
@@ -114,8 +124,8 @@ HUSH_VAULT=/tmp/notes HUSH_WELCOME=1 cargo run --locked
 
 ```sh
 cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo test --workspace --locked
 ```
 
 A development build can also draw any screen to a file without opening a window:
@@ -124,7 +134,7 @@ A development build can also draw any screen to a file without opening a window:
 cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `editor`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-keys`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-keys`, `missing` and `error`. `HUSH_SCENE_THEME`, `HUSH_SCENE_FONT`, `HUSH_SCENE_PAGE` and `HUSH_SCENE_HOUR` (such as `6.5`) change how they look.
 
 ### Where things are
 
@@ -132,6 +142,8 @@ Scenes include `library`, `editor`, `titled`, `deep`, `insert`, `tabs`, `finder`
 | --- | --- |
 | `src/lib.rs` | App state, palette and shared controls |
 | `src/workspace.rs` | Keys, actions, tabs and saving |
+| `sky/` | Paints the sky and its colours for any hour |
+| `src/day.rs` | The living theme, a note's light and the hush |
 | `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
 | `src/editor.rs`, `src/vim.rs` | Markdown drawing and Vim |
 | `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |

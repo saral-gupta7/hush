@@ -9,8 +9,11 @@ pub struct Theme {
     pub light: bool,
     pub colors: Vec<String>,
 }
-pub static THEMES: LazyLock<Vec<Theme>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../web/themes.json")).unwrap());
+pub static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    let mut all: Vec<Theme> = serde_json::from_str(include_str!("../web/themes.json")).unwrap();
+    all.insert(0, day::theme());
+    all
+});
 
 /// One side of the finder.
 fn pane(body: El, p: Palette) -> El {
@@ -358,7 +361,16 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     base.child(scrim(p, "close")).child(panel)
 }
 
-/// Themes for the picker. With no query: the current theme, then dark, then light.
+fn kind(t: &Theme) -> &'static str {
+    if t.id == day::LIVE {
+        "Living"
+    } else if t.light {
+        "Light"
+    } else {
+        "Dark"
+    }
+}
+/// Themes for the picker. With no query: the current theme, the living one, then dark, then light.
 pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
     if q.is_empty() {
@@ -373,7 +385,7 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(i, t)| {
-            let kind = if t.light { "light" } else { "dark" };
+            let kind = kind(t).to_lowercase();
             workspace::fuzzy(&t.name, &q)
                 .map(|x| x.0)
                 .or_else(|| kind.starts_with(&q).then_some(1))
@@ -527,7 +539,7 @@ fn picker(
 ) -> El {
     let width = 480f32.min(w - 40.);
     let grouped = s.pick_query.text.trim().is_empty();
-    let natural = rows.clamp(1, 11) as f32 * 34. + if grouped { 90. } else { 0. } + 12.;
+    let natural = rows.clamp(1, 11) as f32 * 34. + if grouped { 120. } else { 0. } + 12.;
     let list_h = natural.min(h - 200.);
     let y = ((h - list_h - 94.) * 0.5).max(48.);
     let field = text_input(&s.pick_query, font(15., 440.))
@@ -628,12 +640,11 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let n = list.len();
     let make = move |s: &State, i: usize| {
         let t = &THEMES[list[i]];
-        let kind = |t: &Theme| if t.light { "Light" } else { "Dark" };
         let head = match i {
             _ if !grouped => None,
             0 => Some("Current"),
             1 => Some(kind(t)),
-            _ => (THEMES[list[i - 1]].light != t.light).then(|| kind(t)),
+            _ => (kind(&THEMES[list[i - 1]]) != kind(t)).then(|| kind(t)),
         };
         let body = row()
             .items_center()

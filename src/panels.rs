@@ -10,7 +10,7 @@ impl State {
     fn show_theme(&mut self, id: &str) {
         let t = THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0]);
         self.model.art = t.id.clone();
-        self.model.light = t.light;
+        self.model.light = if self.living() { self.pale() } else { t.light };
         self.model.colors = t.colors.clone()
     }
     /// Recolour the app for the highlighted theme without saving it. Fonts follow in `poll`.
@@ -77,10 +77,16 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
                 "theme", "themes", "font", "banner", "glass", "motion", "zoom",
             ],
         ),
-        ("Writing", vec!["size", "vim", "sync", "counts"]),
+        (
+            "Writing",
+            vec!["size", "auto-hush", "vim", "sync", "counts"],
+        ),
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Folder", vec!["vault", "mkdir", "capture", "keys"]),
     ];
+    if s.living() {
+        out[0].1.insert(2, "page")
+    }
     if s.model.page == "editor" {
         out.push((
             "This note",
@@ -160,7 +166,10 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
     r.child(label(detail, 13., 400., p.soft).grow(1.).min_w(0.))
         .child(right)
 }
-fn banner_name(id: &str) -> &'static str {
+pub fn banner_name(id: &str) -> &'static str {
+    if id == day::OWN {
+        return "Its own light";
+    }
     crate::BANNERS
         .iter()
         .find(|b| b.0 == id)
@@ -223,14 +232,19 @@ fn theme_grid(s: &State, p: Palette, width: f32) -> El {
     if focused {
         grid = grid.fill(p.ink.alpha(0.05))
     }
-    for chunk in THEMES.chunks(cols) {
+    // The living theme shows its sky as it is now, on a line of its own.
+    let (live, rest) = THEMES.split_at(1);
+    for chunk in std::iter::once(live).chain(rest.chunks(cols)) {
         let mut line = row().gap(GAP);
         for t in chunk {
             let on = s.settings.theme == t.id;
             let id = format!("pick:{}", t.id);
             let mut b = el()
                 .key(id.clone())
-                .size(tile, 40.)
+                .size(
+                    if t.id == day::LIVE { width - 24. } else { tile },
+                    if t.id == day::LIVE { 60. } else { 40. },
+                )
                 .radius(6.)
                 .role("button")
                 .label(t.name.clone())
@@ -243,8 +257,19 @@ fn theme_grid(s: &State, p: Palette, width: f32) -> El {
             } else {
                 b.border(1., p.ink.alpha(0.12))
             };
-            let art = ART.iter().find(|a| a.0 == t.id).map_or(ART[0].0, |a| a.0);
-            line = line.child(match s.thumb(art) {
+            if t.id == day::LIVE
+                && let Some(px) = s.painting(s.hour())
+            {
+                // The band from the sun at its highest down to the gate.
+                let wide = width - 24.;
+                let art = el()
+                    .absolute(0., -8.)
+                    .size(wide, wide * 0.329)
+                    .pixels_fit(&px, rune::SurfaceFit::Fill);
+                line = line.child(b.clip_rounded(6.).child(art));
+                continue;
+            }
+            line = line.child(match s.thumb(&t.id) {
                 Some(px) => b.pixels_fit(&px, rune::SurfaceFit::Fill),
                 None => b.fill(hex(&t.colors[0]).unwrap()),
             })
@@ -276,6 +301,19 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         }
         let (title, detail, right) = match id {
             "theme" => ("Theme", current, key("⇧⌘T")),
+            "page" => (
+                "Page",
+                "under the sky",
+                stepper(
+                    match set.page.as_str() {
+                        "light" => "Light",
+                        "day" => "By the sun",
+                        _ => "Dark",
+                    },
+                    "page",
+                    p,
+                ),
+            ),
             "font" => ("Font", set.font.as_str(), key("⇧⌘F")),
             "banner" => (
                 "Banner",
@@ -297,6 +335,11 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "Text size",
                 "only the note",
                 amount(format!("{} pt", set.size), ["smaller", "larger"], p),
+            ),
+            "auto-hush" => (
+                "Hush",
+                "fade all but the note while typing",
+                switch(set.hush, p),
             ),
             "vim" => ("Vim keys", "modes, motions and macros", switch(set.vim, p)),
             "sync" => (
@@ -337,7 +380,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
 fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let slim = w < 620.;
     let width = 660f32.min(w - 32.);
-    let height = (if slim { 452f32 } else { 396. }).min(h - 48.);
+    let height = (if slim { 536f32 } else { 474. }).min(h - 48.);
     let side = if slim { 0. } else { 164. };
     let at = section_at(s);
     let mut nav = if slim {
@@ -508,6 +551,7 @@ fn keymap(p: Palette) -> El {
                 (&["⌘P"], "Pin"),
                 (&["⇧⌘B"], "Note banner"),
                 (&["⇧⌘R"], "Reading mode"),
+                (&["⌘."], "Hush"),
                 (&["i", "esc"], "Insert, Normal"),
                 (&["v", "V"], "Visual, line"),
                 (&["/", ":"], "Search, command"),

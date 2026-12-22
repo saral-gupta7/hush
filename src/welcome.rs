@@ -210,15 +210,15 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     };
     let d = match (&e.key, text) {
         (Key::Down, _) | (_, "j") => {
-            if grid {
+            if grid && s.cursor > 0 {
                 4
             } else {
                 1
             }
         }
         (Key::Up, _) | (_, "k") => {
-            if grid {
-                -4
+            if grid && s.cursor > 0 {
+                -(s.cursor.min(4) as isize)
             } else {
                 -1
             }
@@ -299,10 +299,12 @@ fn swatches(s: &State, p: Palette, room: f32) -> El {
     let gap = 8.;
     let wide = ((room - gap * 3.) / 4.).floor();
     let mut grid = col().gap(gap);
-    for (r, chunk) in THEMES.chunks(4).enumerate() {
+    // The living theme has a line to itself.
+    let (live, rest) = THEMES.split_at(1);
+    for (r, chunk) in std::iter::once(live).chain(rest.chunks(4)).enumerate() {
         let mut line = row().gap(gap);
         for (c, t) in chunk.iter().enumerate() {
-            let i = r * 4 + c;
+            let i = if r == 0 { 0 } else { r * 4 - 3 + c };
             let tone = |i: usize| hex(&t.colors[i]).unwrap();
             let on = s.cursor == i;
             let dots = row()
@@ -314,7 +316,7 @@ fn swatches(s: &State, p: Palette, room: f32) -> El {
                     .key(format!("theme-{i}"))
                     .role("button")
                     .label(t.name.clone())
-                    .size(wide, 48.)
+                    .size(if i == 0 { room } else { wide }, 48.)
                     .px(10.)
                     .py(8.)
                     .radius(5.)
@@ -327,7 +329,18 @@ fn swatches(s: &State, p: Palette, room: f32) -> El {
                     .motion(tok::motion::SNAPPY)
                     .press_scale(0.97)
                     .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}")))
-                    .child(label(&t.name, 11.5, 580., tone(2)).w_full())
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(8.)
+                            .items_center()
+                            .child(label(&t.name, 11.5, 580., tone(2)).min_w(0.))
+                            .child(if i == 0 {
+                                label("follows the time of day", 11.5, 440., tone(4)).min_w(0.)
+                            } else {
+                                el()
+                            }),
+                    )
                     .child(dots),
             )
         }
@@ -356,7 +369,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             ),
             1 => (
                 "Pick a view".to_owned(),
-                "Each theme has its own painting. Change it any time.".into(),
+                "Fuji moves with your day. The others stay as they are. Change it any time.".into(),
             ),
             _ => (
                 "How do you like to type?".to_owned(),

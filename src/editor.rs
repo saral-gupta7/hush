@@ -872,93 +872,82 @@ fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     let g = text.get(at..)?.graphemes(true).next()?;
     (!g.starts_with(['\n', '\r'])).then(|| at..at + g.len())
 }
-/// A Neovim-style status line: mode block, file, then counts and position.
+/// Height of the line at the foot of the page, and of the sky at its head.
+const LOW: f32 = 34.;
+const SKY: f32 = 190.;
+/// The mode, then the length of the note and where the cursor is.
 fn statusline(s: &State, p: Palette) -> El {
     let src = &s.edit.text;
+    // One word for the mode, and it stays through the hush. The rest is quieter still.
     let mut bar = row()
         .key("status")
         .w_full()
-        .h(24.)
-        .pr(12.)
+        .h(LOW)
+        .px(16.)
         .gap(12.)
         .items_center();
-    bar = if p.glass {
-        bar.backdrop_blur(BackdropBlur::new(18.).saturate(1.4))
-            .fill(p.bg.alpha(0.55))
-    } else {
-        bar.fill(p.bg)
-    }
-    .border_sides([1., 0., 0., 0.], p.line);
-    let block = |name: &str, c: Color| {
+    let word = |name: &str, c: Color| {
         row()
             .h_full()
-            .px(10.)
             .items_center()
-            .fill(c)
-            .motion(tok::motion::SNAPPY)
-            .child(
-                text(name.to_owned())
-                    .font(tok::TextStyle {
-                        tracking: 0.4,
-                        ..font(10.5, 680.)
-                    })
-                    .color(p.bg),
-            )
+            .child(label(name.to_lowercase(), 12., 600., c))
     };
     if s.reading {
         bar = bar.child(
-            button(block("READ", p.ink), "reading", "Back to editing  ⇧⌘R", p)
-                .px(0.)
-                .h_full()
-                .radius(0.),
+            button(word("reading", p.ink), "reading", "Back to editing  ⇧⌘R", p)
+                .h(22.)
+                .px(8.)
+                .ml(-8.),
         )
     } else if s.settings.vim {
         let mode = s.vim.mode();
-        bar = bar.child(block(mode.name(), mode_color(mode, p)).key("mode"));
-    } else {
-        bar = bar.pl(12.)
-    }
-    if let Some(n) = &s.current {
-        bar = bar.child(code(&n.id, 11., p.body).elide_middle().min_w(0.).shrink());
-        if s.dirty.is_some() {
-            bar = bar.child(code("[+]", 11., p.match_color))
-        }
+        bar = bar.child(word(mode.name(), mode_color(mode, p)).key("mode"));
     }
     let pending = s.vim.pending();
     if s.settings.vim && !pending.is_empty() {
         bar = bar.child(code(pending, 11., p.ink))
     }
     bar = bar.child(space());
+    let mut facts = row().gap(12.).items_center();
     if s.settings.counts {
         let n = src
             .split_whitespace()
             .filter(|x| x.chars().any(char::is_alphanumeric))
             .count();
-        bar = bar.child(code(format!("{n}w"), 11., p.soft))
+        facts = facts.child(code(
+            format!("{n} word{}", if n == 1 { "" } else { "s" }),
+            11.,
+            p.soft,
+        ))
     }
     let at = s.edit.focus.min(src.len());
     let before = &src[..src.floor_char_boundary(at)];
     let line = before.matches('\n').count() + 1;
     let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-    let total = src.matches('\n').count() + 1;
-    let pct = if line <= 1 {
-        "Top".to_owned()
-    } else if line >= total {
-        "Bot".to_owned()
-    } else {
-        format!("{}%", line * 100 / total)
-    };
-    bar.child(code(format!("{line}:{column}"), 11., p.soft))
-        .child(code(pct, 11., p.soft.alpha(0.8)))
+    if s.settings.vim {
+        facts = facts.child(code(format!("{line}:{column}"), 11., p.soft))
+    }
+    bar.child(day::quiet(facts.key("facts"), s))
 }
-/// The folder a note lives in, set small above its title.
+/// The folder a note lives in and the light it was written in, set small above its title.
 fn path(s: &State, p: Palette) -> El {
-    let folder = s.current.as_ref().map_or("", |n| n.folder.as_str());
+    let mut place = s
+        .current
+        .as_ref()
+        .map_or(String::new(), |n| n.folder.replace('/', "  /  "));
+    if s.living()
+        && let Some(n) = s.current.as_ref().filter(|n| !n.written.is_empty())
+    {
+        if !place.is_empty() {
+            place += "  ·  "
+        }
+        place += &n.written
+    }
     row()
         .w_full()
         .h(18.)
         .justify_center()
-        .child(code(folder.replace('/', "  /  "), 12., p.soft).max_w_full())
+        .child(code(place, 12., p.soft).max_w_full())
 }
 pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let size = s.settings.size;
@@ -1100,11 +1089,28 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
             }
         }
     }
-    let art = crate::library::banner(s, s.note_banner(), w, 200., p);
-    let top = if art.is_some() { 180. } else { bar + 26. };
+    let art = crate::library::banner(s, s.note_banner(), w, SKY, p);
+    let top = if art.is_some() { SKY - 24. } else { bar + 26. };
+    let sky = art.is_some();
     let mut page = col().w_full().items_center();
     if let Some(art) = art {
-        page = page.child(art)
+        page = page.child(art);
+        // With the sidebar gone, the sky's sides melt into the page as well.
+        if p.framed {
+            let wide = w * 0.16;
+            for (key, x, angle) in [("west", 0., 0.5f32), ("east", w - wide, 1.5)] {
+                page = page.child(day::loud(
+                    el().key(key)
+                        .absolute(x, 0.)
+                        .size(wide, SKY)
+                        .linear_gradient(
+                            angle * std::f32::consts::PI,
+                            [(0., p.bg), (1., p.bg.alpha(0.))],
+                        ),
+                    s,
+                ))
+            }
+        }
     }
     let mut column = col().w(width).pt(top).pb(h * 0.4).child(path(s, p).mb(4.));
     if !own || s.reading {
@@ -1169,10 +1175,30 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
                 .w_full()
                 .h_full()
                 .scroll(ScrollSpec::default())
+                .on_scroll_offset({
+                    let veil = s.veil.0.clone();
+                    // Over plain paper the bar frosts at once; over a sky it waits for the text.
+                    let from = if sky { SKY - 24. - bar } else { 0. };
+                    move |at| {
+                        veil.set(((at.offset[1] - from) / 24.).clamp(0., 1.));
+                    }
+                })
                 .child(page.child(column.child(body))),
         )
-        .child(toolbar(s, p, w, bar))
-        .child(statusline(s, p).absolute(0., h - 24.))
+        // Text fades out before it reaches the mode.
+        .child(
+            el().key("floor")
+                .absolute(0., h - LOW - 14.)
+                .w_full()
+                .h(LOW + 14.)
+                .inert()
+                .linear_gradient(
+                    std::f32::consts::PI,
+                    [(0., p.bg.alpha(0.)), (0.4, p.bg.alpha(0.94)), (1., p.bg)],
+                ),
+        )
+        .child(day::quiet(toolbar(s, p, w, bar), s))
+        .child(statusline(s, p).absolute(0., h - LOW))
 }
 
 /// Where the cursor starts in a note: its first line of text under the title.

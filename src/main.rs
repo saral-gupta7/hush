@@ -60,7 +60,11 @@ fn main() {
         }
     }
     let tray = TraySpec::new(
-        "xyz.srlgpta.hush",
+        if hush::PREVIEW {
+            "xyz.srlgpta.hush.preview"
+        } else {
+            "xyz.srlgpta.hush"
+        },
         "Hush",
         TrayIcon::rgba(36, 36, pixels).template(true),
     )

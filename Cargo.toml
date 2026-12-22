@@ -1,3 +1,7 @@
+[workspace]
+members = ["sky"]
+default-members = [".", "sky"]
+
 [package]
 name = "hush"
 version = "1.7.0"
@@ -14,6 +18,7 @@ regex = "1"
 trash = "5"
 notify = "8"
 plist = "1"
+sky = { path = "sky" }
 arboard = { version = "3", default-features = false }
 
 [profile.dev]
@@ -28,4 +33,8 @@ opt-level = 3
 
 # Banners decode in every scene test.
 [profile.dev.package.rune-jpeg]
+opt-level = 3
+
+# Paints the living sky, pixel by pixel.
+[profile.dev.package.sky]
 opt-level = 3

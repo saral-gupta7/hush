@@ -79,7 +79,7 @@ fn headless_modal_focus_and_themes() {
     assert!(win.0.find("dialog-theme").is_some());
     // The current theme is listed first and holds the cursor.
     assert_eq!(win.0.state.pick, 0);
-    assert_eq!(win.0.state.picked().as_deref(), Some("fuji-dusk"));
+    assert_eq!(win.0.state.picked().as_deref(), Some("fuji"));
     win.type_keys("tokyo");
     win.click("pick-0");
     assert!(win.0.state.panel.is_empty());
@@ -388,7 +388,7 @@ fn headless_picker_previews_and_reverts() {
     win.send(Key::Down);
     assert_ne!(win.0.state.model.colors, before, "arrow keys preview live");
     assert_eq!(
-        win.0.state.settings.theme, "fuji-dusk",
+        win.0.state.settings.theme, "fuji",
         "nothing is saved while previewing"
     );
     win.send(Key::Escape);
@@ -455,8 +455,8 @@ fn headless_settings_keyboard_and_glass() {
     win.send(Key::Command(','));
     assert_eq!(win.0.state.panel, "more");
     assert!(win.0.state.settings.glass);
-    // Theme, theme grid, font, banner, then Glass.
-    win.type_keys("jjjj");
+    // Theme, theme grid, page, font, banner, then Glass.
+    win.type_keys("jjjjj");
     win.send(Key::Enter);
     assert!(!win.0.state.settings.glass);
     // Let the sheet finish scrolling to the highlighted row.
@@ -475,6 +475,10 @@ fn headless_settings_keyboard_and_glass() {
         win.0.state.settings.font, "Geist Mono",
         "h/l steps the font"
     );
+    win.type_keys("k");
+    assert_eq!(win.0.state.settings.page, "dark");
+    win.send(Key::Right);
+    assert_ne!(win.0.state.settings.page, "dark", "h/l steps the page");
     win.type_keys("k");
     let before = win.0.state.settings.theme.clone();
     win.send(Key::Right);
@@ -756,9 +760,15 @@ fn headless_font_picker_previews_applies_and_reverts() {
 #[test]
 fn every_theme_has_its_own_banner() {
     for t in finder::THEMES.iter() {
-        assert!(ART.iter().any(|a| a.0 == t.id), "{} has no banner", t.id);
+        assert!(
+            t.id == day::LIVE || ART.iter().any(|a| a.0 == t.id),
+            "{} has no banner",
+            t.id
+        );
     }
     let mut s = State::demo();
+    s.model.art = day::LIVE.into();
+    assert!(s.banner("auto").is_some(), "the living sky should paint");
     for (id, _) in ART {
         s.model.art = (*id).into();
         assert!(s.banner("auto").is_some(), "{id} should decode");
@@ -1264,13 +1274,18 @@ fn the_sidebar_opens_notes_and_keeps_the_keyboard() {
         s.refresh()
     });
     assert!(win.0.find("sidebar").is_some());
+    // Home lists every note itself, so the sidebar keeps to folders there.
     let id = win.0.state.recent[1].id.clone();
-    win.click(&format!("recent-{id}"));
+    let row = format!("recent-{id}");
+    assert!(win.0.find(&row).is_none());
+    win.type_keys("\n");
+    // Each note is listed once: pinned, or else recent.
+    assert!(!win.0.state.shelf.is_empty());
+    for n in &win.0.state.shelf {
+        assert!(win.0.state.recent.iter().all(|r| r.id != n.id));
+    }
+    win.click(&row);
     assert_eq!(win.0.state.current.as_ref().unwrap().id, id);
-    assert_eq!(win.focused().as_deref(), Some("editor"));
-    win.click("mode-Read");
-    assert!(win.0.state.reading);
-    win.click("mode-Write");
     assert_eq!(win.focused().as_deref(), Some("editor"));
     win.click("side-Travel");
     assert_eq!(win.0.state.model.folder, "Travel");
@@ -1337,7 +1352,7 @@ fn the_header_renames_the_file() {
     win.send(Key::Enter);
     assert_eq!(names(), ["Taken.md", "djk notes.md"]);
     assert_eq!(win.focused().as_deref(), Some("editor"));
-    assert_eq!(win.0.state.tab_name(0).0, "djk notes");
+    assert_eq!(win.0.state.tab_note(0).title, "djk notes");
     // Only the capitals.
     set(&mut win, "DJK Notes");
     win.send(Key::Enter);
@@ -1402,4 +1417,193 @@ fn settings_show_one_section_at_a_time() {
     // Moving past the last row goes on to the next section.
     win.type_keys("jjj");
     assert_eq!(panels::section_at(&win.0.state), 3);
+}
+
+/// A sample note open in the living theme at a fixed hour.
+fn dusk() -> Window {
+    let mut win = editing("Some words", 0);
+    win.0.update(|s, _| s.day.fixed = Some(17.9));
+    win.step();
+    win
+}
+/// Type letters a quarter of a second apart.
+fn write_for(win: &mut Window, seconds: f64) {
+    for _ in 0..(seconds * 4.) as usize {
+        win.0.frame(0.25);
+        win.0.key(KeyEvent {
+            mods: Mods::default(),
+            key: Key::Text("a".into()),
+        });
+    }
+    win.0.frame(0.);
+}
+#[test]
+fn steady_typing_brings_the_hush_and_the_pointer_lifts_it() {
+    let mut win = dusk();
+    win.type_keys("i");
+    write_for(&mut win, 1.5);
+    assert!(!win.0.state.hushed(), "a few letters change nothing");
+    // A long pause starts the count again.
+    win.0.frame(5.);
+    write_for(&mut win, 1.5);
+    assert!(!win.0.state.hushed());
+    write_for(&mut win, 2.);
+    assert!(win.0.state.hushed());
+    // A nudge of the desk isn't a wish to leave.
+    win.0.update(|s, _| {
+        s.stir(300., 300.);
+        s.stir(303., 302.)
+    });
+    assert!(win.0.state.hushed());
+    win.0.update(|s, _| s.stir(330., 300.));
+    assert!(!win.0.state.hushed());
+    // Going somewhere ends it too.
+    win.0.frame(5.);
+    write_for(&mut win, 3.5);
+    assert!(win.0.state.hushed());
+    win.0.update(|s, _| s.act("all"));
+    win.step();
+    win.step();
+    assert_eq!(win.0.state.model.page, "all");
+    assert!(!win.0.state.hushed());
+}
+#[test]
+fn the_hush_can_be_called_and_turned_off() {
+    let mut win = dusk();
+    win.send(Key::Command('.'));
+    assert!(win.0.state.hushed());
+    win.send(Key::Command('.'));
+    assert!(!win.0.state.hushed());
+    win.0.update(|s, _| s.settings.hush = false);
+    win.type_keys("i");
+    write_for(&mut win, 5.);
+    assert!(!win.0.state.hushed(), "it never comes by itself when off");
+    win.send(Key::Command('.'));
+    assert!(win.0.state.hushed(), "but it can still be called");
+    // A dialog needs the window back.
+    win.0.update(|s, tx| s.dispatch("more", tx).unwrap());
+    assert!(!win.0.state.hushed());
+}
+#[test]
+fn a_note_is_shown_in_the_light_it_was_written_in() {
+    let mut n = State::demo().library.notes[0].clone();
+    n.content = "---\ncreated: 2024-03-09T05:45\n---\nText".into();
+    n.light();
+    assert_eq!(n.hour, 5.75);
+    assert!(n.written.ends_with("9 Mar 2024"), "{}", n.written);
+    n.content = "---\ndate: \"2024-03-09 22:30\"\n---\n".into();
+    n.light();
+    assert_eq!(n.hour, 22.5);
+    // A date in the text, or one without a time, isn't the note's own hour.
+    use chrono::TimeZone;
+    let born = chrono::Local
+        .with_ymd_and_hms(2025, 6, 1, 14, 30, 0)
+        .unwrap();
+    for text in ["date: 2024-03-09 22:30", "---\ndate: 2024-03-09\n---\n"] {
+        n.content = text.into();
+        n.born = Some(born.into());
+        n.light();
+        assert_eq!(n.hour, 14.5, "{text}");
+        assert!(n.written.ends_with("1 Jun 2025"), "{}", n.written);
+    }
+
+    let mut win = dusk();
+    win.0.update(|s, _| s.current.as_mut().unwrap().hour = 5.75);
+    assert_eq!(win.0.state.light(), 5.75);
+    let dawn = win.0.state.palette().bg;
+    win.0.update(|s, tx| s.dispatch("all", tx).unwrap());
+    assert_eq!(win.0.state.light(), 17.9, "home keeps the real hour");
+    assert_ne!(win.0.state.palette().bg, dawn);
+}
+#[test]
+fn saving_keeps_the_day_a_note_was_first_written() {
+    use std::os::macos::fs::FileTimesExt;
+    let d = tempdir().unwrap();
+    let r = d.path().canonicalize().unwrap();
+    let path = r.join("old.md");
+    fs::write(&path, "Before").unwrap();
+    let born = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_created(born))
+        .unwrap();
+    let before = Library::load(&r).unwrap().notes[0].clone();
+    for (was, text) in [("Before", "Once"), ("Once", "Twice")] {
+        vault::write(&r, "old.md", was, text).unwrap();
+    }
+    assert_eq!(fs::metadata(&path).unwrap().created().unwrap(), born);
+    let after = Library::load(&r).unwrap().notes[0].clone();
+    assert_eq!(after.content.as_ref(), "Twice");
+    assert_eq!(after.born, Some(born));
+    assert_eq!((after.hour, &after.written), (before.hour, &before.written));
+    assert!(after.modified > before.modified);
+}
+#[test]
+fn a_played_day_returns_to_now_and_any_key_ends_it() {
+    let mut win = dusk();
+    win.0.update(|s, tx| {
+        s.dispatch("all", tx).unwrap();
+        s.dispatch("day", tx).unwrap()
+    });
+    win.step();
+    let mut hours = vec![];
+    for _ in 0..8 {
+        win.0.frame(1.);
+        hours.push(win.0.state.hour())
+    }
+    assert!(hours.windows(2).all(|h| h[0] != h[1]), "{hours:?}");
+    win.0.frame(9.);
+    win.step();
+    assert_eq!(win.0.state.hour(), 17.9);
+    // Escape ends it early and does nothing else.
+    win.0.update(|s, tx| s.dispatch("day", tx).unwrap());
+    win.step();
+    win.0.frame(3.);
+    assert_ne!(win.0.state.hour(), 17.9);
+    win.0.key(KeyEvent {
+        mods: Mods::default(),
+        key: Key::Escape,
+    });
+    win.step();
+    assert_eq!(win.0.state.hour(), 17.9);
+    assert_eq!(win.0.state.model.page, "all");
+}
+#[test]
+fn the_page_under_the_sky_can_be_dark_pale_or_follow_the_day() {
+    let mut win = dusk();
+    let mut look = |page: &str, hour: f32| {
+        let page = page.to_owned();
+        win.0.update(move |s, _| {
+            s.settings.page = page;
+            s.day.fixed = Some(hour)
+        });
+        win.step();
+        win.step();
+        win.0.state.model.light
+    };
+    for hour in [0., 6., 12., 20.] {
+        assert!(!look("dark", hour));
+        assert!(look("light", hour));
+    }
+    assert!(look("day", 12.));
+    assert!(!look("day", 23.));
+}
+#[test]
+fn a_note_can_leave_its_own_light_and_come_back() {
+    let mut win = dusk();
+    assert_eq!(win.0.state.note_banner(), day::OWN);
+    win.0
+        .update(|s, tx| s.dispatch("note-banner:1", tx).unwrap());
+    assert_ne!(win.0.state.note_banner(), day::OWN);
+    win.0
+        .update(|s, tx| s.dispatch("note-banner:-1", tx).unwrap());
+    assert_eq!(win.0.state.note_banner(), day::OWN);
+    // The painted themes have no hours of their own.
+    win.0.update(|s, _| {
+        s.settings.theme = "washi".into();
+        s.apply_theme()
+    });
+    assert_ne!(win.0.state.note_banner(), day::OWN);
 }

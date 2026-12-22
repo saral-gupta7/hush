@@ -30,7 +30,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.switch_root(path);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = s.pass(now, tx);
     if s.scheme != Some(s.model.light) {
         s.scheme = Some(s.model.light);
         tx.set_color_scheme(if s.model.light {
@@ -110,6 +110,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.action.is_empty() {
         let action = std::mem::take(&mut s.action);
         let cmd = action.split(':').next().unwrap_or("");
+        // Going anywhere ends the hush. Working on the note doesn't.
+        if !matches!(cmd, "hush" | "save" | "task" | "larger" | "smaller" | "say")
+            && !cmd.starts_with("view-")
+        {
+            s.hush(false)
+        }
         // Pointer toggles get their short spring. Navigation lands at once.
         if !s.settings.motion
             || !matches!(
@@ -303,6 +309,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("prev-tab", "Previous tab"),
     ("task", "Toggle task"),
     ("motion", "Toggle animations"),
+    ("day", "Watch a day pass"),
+    ("hush", "Hush"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
@@ -493,6 +501,7 @@ impl State {
     pub fn changed(&mut self, tx: &mut Tx) {
         let due = tx.clock() + 0.35;
         self.dirty = Some(due);
+        self.typed(tx.clock());
         tx.wake_at(due)
     }
     pub fn flush(&mut self) -> bool {
@@ -704,13 +713,12 @@ impl State {
         }
         self.tab = self.tab.min(self.tabs.len().saturating_sub(1))
     }
-    /// A tab's name and folder.
-    pub fn tab_name(&self, i: usize) -> (String, String) {
-        let n = match &self.current {
+    /// The note in a tab.
+    pub(crate) fn tab_note(&self, i: usize) -> &Note {
+        match &self.current {
             Some(n) if i == self.tab => n,
             _ => &self.tabs[i].note,
-        };
-        (n.title.clone(), n.folder.clone())
+        }
     }
     /// Whether the header shows the file name, because the text has no heading of its own.
     pub fn named_by_file(&self) -> bool {
@@ -997,6 +1005,34 @@ impl State {
                 let z = (self.settings.zoom * 100.).round();
                 self.notify(format!("Zoom {z}%"), tx)
             }
+            "day" => {
+                if !self.living() {
+                    self.settings.theme = crate::day::LIVE.into();
+                    self.apply_theme();
+                    self.persist()
+                }
+                self.goto("all", tx);
+                self.play(tx)
+            }
+            "hush" => {
+                let on = !self.hushed();
+                self.hush(on && self.model.page == "editor")
+            }
+            "auto-hush" => {
+                self.settings.hush = !self.settings.hush;
+                self.persist()
+            }
+            "page" => {
+                let all = ["dark", "light", "day"];
+                let i = all
+                    .iter()
+                    .position(|x| *x == self.settings.page)
+                    .unwrap_or(0);
+                let step = if id == "-1" { 2 } else { 1 };
+                self.settings.page = all[(i + step) % 3].into();
+                self.apply_theme();
+                self.persist()
+            }
             "motion" => {
                 self.settings.motion = !self.settings.motion;
                 self.persist()
@@ -1012,11 +1048,14 @@ impl State {
                 self.refresh()
             }
             "banner" | "note-banner" => {
-                let ids: Vec<&str> = crate::BANNERS
+                let mut ids: Vec<&str> = crate::BANNERS
                     .iter()
                     .map(|b| b.0)
                     .filter(|b| cmd == "banner" || *b != "auto")
                     .collect();
+                if cmd == "note-banner" && self.living() {
+                    ids.insert(0, crate::day::OWN)
+                }
                 let key = self.current.as_ref().map(|n| {
                     self.settings
                         .root
@@ -1034,14 +1073,11 @@ impl State {
                 let step = if id == "-1" { -1 } else { 1 };
                 let i = ids.iter().position(|b| *b == now).unwrap_or(0) as isize;
                 let next = ids[(i + step).rem_euclid(ids.len() as isize) as usize].to_owned();
-                let name = crate::BANNERS
-                    .iter()
-                    .find(|b| b.0 == next)
-                    .map_or("", |b| b.1);
+                let name = crate::panels::banner_name(&next);
                 if cmd == "banner" {
                     self.settings.banner = next;
                 } else if let Some(key) = key {
-                    if next == "none" {
+                    if next == self.plain_banner() {
                         self.settings.banners.remove(&key);
                     } else {
                         self.settings.banners.insert(key, next);
@@ -1606,7 +1642,9 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "banner" | "note-banner" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
+            "banner" | "note-banner" | "page" => {
+                s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 }))
+            }
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
             "zoom" => s.act(if side > 0 { "zoom-in" } else { "zoom-out" }),
             _ => return false,
@@ -1623,6 +1661,10 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
+    // Any key ends a played day. Escape does nothing more.
+    if s.stop() && *key == Key::Escape {
+        return true;
+    }
     let shift = e.mods.shift;
     if !s.error.is_empty() {
         match key {
@@ -1735,6 +1777,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "commands"
     } else if e.is_command('h') && shift {
         "home"
+    } else if e.is_command('.') && editor {
+        "hush"
     } else if e.is_command('b') && shift {
         "note-banner"
     } else if matches!(size_key, "=" | "+") {

@@ -180,7 +180,10 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
     } else {
         n.date.clone()
     };
-    block.child(line.child(code(place, 12.5, p.soft).max_w(240.)))
+    block.child(
+        line.child(code(place, 12.5, p.soft).max_w(240.))
+            .child(day::mark(n, p)),
+    )
 }
 /// Notes touched on each of the last 30 days, oldest first.
 fn month(s: &State) -> [usize; 30] {
@@ -334,13 +337,19 @@ fn search(s: &State, p: Palette, room: f32) -> El {
 }
 pub fn banner(s: &State, id: &str, w: f32, h: f32, p: Palette) -> Option<El> {
     let px = s.banner(id)?;
-    Some(
-        el().key("banner")
-            .absolute(0., 0.)
-            .size(w, h)
-            .pixels_fit(&px, rune::SurfaceFit::Fill)
-            .mask_fade_y(0., if p.light { 0.7 } else { 0.55 }),
-    )
+    // The living picture ends in the page's own colour, so it is cropped from the foot.
+    let live = id == day::OWN || s.living() && !ART.iter().any(|a| a.0 == id);
+    let e = el()
+        .key("banner")
+        .absolute(0., 0.)
+        .size(w, h)
+        .pixels_fit(&px, rune::SurfaceFit::Fill);
+    Some(if live {
+        e.surface_anchor(rune::Align::Center, rune::Align::Start)
+            .mask_fade_y(0., if p.light { 0.55 } else { 0.4 })
+    } else {
+        e.mask_fade_y(0., if p.light { 0.7 } else { 0.55 })
+    })
 }
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let m = &s.model;
