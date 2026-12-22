@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-THEMES = ["gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
-          "undercity", "wisteria", "offworld", "winter", "bebop", "construct"]
+THEMES = ["wisteria", "gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
+          "undercity", "offworld", "winter", "bebop", "construct"]
 # What is photographed. Scripts/clips.py films the rest.
 SHOTS = {"home": "shot-home", "page": "shot-page"}
 
@@ -34,7 +34,7 @@ def shoot(name):
     with tempfile.TemporaryDirectory() as d:
         for shot, scene in SHOTS.items():
             png = f"{d}/{shot}.png"
-            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "960x640", "--scale", "1.75",
+            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1296x864", "--scale", "1.5",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
             Image.open(png).convert("RGB").save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)
 

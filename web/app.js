@@ -52,13 +52,14 @@ function reelOf(name) {
 let wanted;
 async function draw() {
   const name = hushed ? "page" : view;
-  const clip = CLIPS[name];
-  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1680, 1120), { src: shot(theme, name), alt: VIEWS[name][1] }));
+  // Home is filmed in the first theme. The others have a picture of it.
+  const clip = CLIPS[name] && (name !== "home" || theme === THEMES[0]);
+  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1944, 1296), { src: shot(theme, name), alt: VIEWS[name][1] }));
   await (clip ? load(next.poster) : next.decode().catch(() => {}));
   if (wanted !== next) return;
   say(said, VIEWS[name][0]);
   typed.textContent = "";
-  $("#next").hidden = !!clip;
+  $("#next").hidden = !!clip && name !== "home";
   frame.append(next);
   if (clip && !calm.matches && onScreen) next.play().catch(() => {});
   setTimeout(() => {
@@ -252,3 +253,4 @@ line.onkeydown = (e) => {
   press(e.key);
 };
 set();
+draw();

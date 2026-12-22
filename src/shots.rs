@@ -4,9 +4,9 @@ use super::*;
 impl State {
     pub fn shot(what: &str) -> Self {
         let mut s = Self::demo();
-        s.settings.width = 580.;
+        s.settings.width = 640.;
         s.settings.hints = u8::MAX;
-        s.size.set((960., 640.));
+        s.size.set((1296., 864.));
         s.library.notes.retain(|n| {
             [
                 "Kyoto after dark",
@@ -14,9 +14,19 @@ impl State {
                 "Designing for silence",
                 "Tokyo listening bars",
                 "Morning pages",
+                "Kyoto on foot",
+                "Books to come back to",
+                "The art of noticing",
             ]
             .contains(&n.title.as_str())
         });
+        // Paragraphs with air between them.
+        for n in &mut s.library.notes {
+            let lines: Vec<_> = n.content.lines().filter(|l| !l.is_empty()).collect();
+            n.content = lines.join("\n\n").into()
+        }
+        // Late enough for all of today's notes to have been written.
+        s.easel.fixed = Some(22.8);
         s.model.page = "all".into();
         s.refresh();
         if what == "home" {
@@ -42,10 +52,10 @@ impl State {
                 "# Serving the page\n\nTwo lines are enough.\n\n```sh\ncd web\npython3 -m http.server\n```\n\nThen open it in a browser.\n"
             }
             "row" => {
-                "# Three days away\n\nThe line runs along the water.\n\n![The river|270](river.jpg)\n\n![The field|270](field.jpg)\n"
+                "# Three days away\n\nThe line runs along the water.\n\n![The river|320](river.jpg)\n\n![The field|320](field.jpg)\n"
             }
             "size" => {
-                "# Three days away\n\nThe line runs along the water.\n\n![The river|300](river.jpg)\n\nWe got off at the last stop.\n"
+                "# Three days away\n\nThe line runs along the water.\n\n![The river|360](river.jpg)\n\nWe got off at the last stop.\n"
             }
             "all" => {
                 "# Three days away\n\nThe line runs along the water.\n\n![The river](river.jpg) ![The field](field.jpg)\n\nWe got off at the last stop.\n\n![The coast](coast.jpg)\n"
@@ -54,7 +64,7 @@ impl State {
                 "# Kyoto after dark\n\nWe crossed the river just as the lanterns came on.\n\nThe last bus had gone, so we walked.\n\nNobody minded.\n"
             }
             _ => {
-                "# Three days away\n\nThe line runs along the water.\n\n![The river|440](river.jpg)\n"
+                "# Three days away\n\nThe line runs along the water.\n\n![The river|560](river.jpg)\n"
             }
         };
         s.edit = TextEdit::new(text);

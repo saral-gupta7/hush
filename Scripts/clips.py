@@ -12,7 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORK = ROOT / ".build/site"
 OUT = ROOT / "web/clips"
 APP = ROOT / "target/debug/hush"
-W, H, FPS = 960, 640, 60
+W, H, FPS, SCALE = 1296, 864, 60, 1.5
+THEME = "wisteria"
 SIGNS = {"cmd": "⌘", "shift": "⇧", "Escape": "esc", "Enter": "↵", "ArrowRight": "→", "ArrowLeft": "←", "ArrowDown": "↓", "ArrowUp": "↑"}
 PICTURES = {"river": ("railway", 0.5), "field": ("camphor", 1), "coast": ("flowers", 1)}
 
@@ -31,8 +32,8 @@ def pictures():
 
 
 class Clip:
-    def __init__(self, name, scene, theme, start=(700, 560)):
-        self.name, self.scene, self.theme = name, scene, theme
+    def __init__(self, name, scene, start=(900, 760)):
+        self.name, self.scene = name, scene
         self.events, self.keys, self.t = [], [], 0.0
         self.path = [(0.0, start)]  # where the pointer is, eased between
         self.shown = []  # when it can be seen
@@ -41,7 +42,7 @@ class Clip:
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
             json.dump(sorted(self.events, key=lambda e: e["t"]), f)
             f.flush()
-            env = {**os.environ, "HUSH_SCENE_THEME": self.theme, "HUSH_SCENE_PICTURES": str(WORK / "pics")}
+            env = {**os.environ, "HUSH_SCENE_THEME": THEME, "HUSH_SCENE_PICTURES": str(WORK / "pics")}
             r = subprocess.run([str(a) for a in (APP, "--scene", f"shot-{self.scene}", "--size", f"{W}x{H}", "--script", f.name, *args)],
                                env=env, capture_output=True, text=True)
             assert r.returncode == 0, (self.name, r.stderr[-600:])
@@ -133,16 +134,16 @@ class Clip:
     def film(self, strip):
         frames = round(self.t * FPS)
         if strip:
-            return self.run("--frames", frames, "--fps", FPS, "--scale", 0.75, "--every", max(1, frames // 11), "--cols", 4, "--strip", WORK / f"{self.name}.png")
+            return self.run("--frames", frames, "--fps", FPS, "--scale", 0.5, "--every", max(1, frames // 11), "--cols", 4, "--strip", WORK / f"{self.name}.png")
         with tempfile.TemporaryDirectory() as d:
             raw = f"{d}/raw.mp4"
-            self.run("--frames", frames, "--fps", FPS, "--scale", 1.75, "--crf", 8, "--video", raw)
+            self.run("--frames", frames, "--fps", FPS, "--scale", SCALE, "--crf", 8, "--video", raw)
             lines = []
             for i in range(frames):
                 t = i / FPS
                 seen = any(a <= t and (b is None or t < b) for a, b in self.shown)
                 x, y = self.at(t) if seen else (-99, -99)
-                lines.append(f"{max(0, t - 0.004):.4f} overlay x {x * 1.75:.1f}, overlay y {y * 1.75:.1f};")
+                lines.append(f"{max(0, t - 0.004):.4f} overlay x {x * SCALE:.1f}, overlay y {y * SCALE:.1f};")
             pathlib.Path(f"{d}/p.txt").write_text("\n".join(lines))
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-i", WORK / "pointer.png", "-filter_complex",
                             f"[0]sendcmd=f={d}/p.txt[v];[v][1]overlay=x=-99:y=-99,format=yuv420p", "-r", "60", "-an", "-c:v", "libx264",
@@ -162,6 +163,10 @@ def pointer():
     d.polygon(shape, fill=(12, 12, 14, 255))
     d.line(shape + shape[:2], fill=(255, 255, 255, 255), width=int(1.9 * k), joint="curve")
     im.resize((22, 32), Image.LANCZOS).save(WORK / "pointer.png")
+
+
+def home(c):
+    c.wait(1.6).press("jjjj", 0.7).wait(0.5).press("kkkk", 0.35).wait(1.2)
 
 
 def write(c):
@@ -186,7 +191,7 @@ RIVER = len("# Three days away\n\nThe line runs along the water.\n\n")
 def size(c):
     c.wait(0.6)
     x, y, r, b = edges(c, RIVER)
-    c.move((r, b), 0.8).drag(150, 100, 1.1, 0.4).drag(-70, -46, 0.8, 0.5)
+    c.move((r, b), 0.8).drag(210, 140, 1.2, 0.4).drag(-90, -60, 0.9, 0.5)
     x, y, r, b = edges(c, RIVER)
     c.move(((x + r) / 2, (y + b) / 2), 0.5).drag(110, 4, 1.0, 1.0).away()
     c.press(">", 0.7).press("<<", 0.7).wait(0.8)
@@ -194,14 +199,14 @@ def size(c):
 
 def crop(c):
     c.wait(0.6).press("c", 0.8)
-    c.move("crop-at-1-1", 0.7).drag(-130, -66, 1.0, 0.4).move("crop-frame", 0.5).drag(48, 34, 0.8, 0.5).away()
+    c.move("crop-at-1-1", 0.7).drag(-170, -90, 1.1, 0.4).move("crop-frame", 0.5).drag(70, 50, 0.9, 0.5).away()
     c.key("Enter", after=1.8)
 
 
 def beside(c):
     c.wait(0.6)
     first = edges(c, RIVER)
-    field = RIVER + len("![The river|270](river.jpg)\n\n")
+    field = RIVER + len("![The river|320](river.jpg)\n\n")
     x, y, r, b = edges(c, field)
     from_ = ((x + r) / 2, (y + b) / 2)
     c.move(from_, 0.8)
@@ -216,8 +221,8 @@ def turn(c):
 def mark(c):
     c.wait(0.6).press("m", 0.9)
     x, y = c.where("mark-sheet")
-    c.move((x - 250, y - 10), 0.6).drag(170, 90, 0.9, 0.4)
-    c.press("2", 0.4).move((x + 150, y + 90), 0.5).drag(140, 95, 0.8, 0.4).away()
+    c.move((x - 360, y - 20), 0.7).drag(240, 130, 1.0, 0.4)
+    c.press("2", 0.4).move((x + 214, y + 128), 0.6).drag(206, 140, 0.9, 0.4).away()
     c.press("4", 0.5).press("hhh", 0.14).press("JJ", 0.14).wait(0.4)
     c.key("Enter", after=2.0)
 
@@ -256,21 +261,21 @@ def vim(c):
     c.press("jj", 0.3).press("dd", 0.24).wait(0.6).press("u", 0.8).press("gg", 0.2).wait(1.0)
 
 
-CLIPS = {"write": (write, "write", "flowers"), "code": (code, "code", "undercity"),
-         "size": (size, "size", "comet"), "crop": (crop, "note", "comet"), "beside": (beside, "row", "comet"),
-         "turn": (turn, "size", "comet"), "mark": (mark, "note", "comet"), "large": (large, "all", "comet"),
-         "compact": (compact, "home", "camphor"), "pick": (pick, "home", "camphor"),
-         "find": (find, "home", "airtemple"), "here": (here, "note", "airtemple"),
-         "folders": (folders, "home", "winter"),
-         "split": (split, "vim", "railway"), "vim": (vim, "vim", "construct")}
+CLIPS = {"home": (home, "home"), "write": (write, "write"), "code": (code, "code"),
+         "size": (size, "size"), "crop": (crop, "note"), "beside": (beside, "row"),
+         "turn": (turn, "size"), "mark": (mark, "note"), "large": (large, "all"),
+         "compact": (compact, "home"), "pick": (pick, "home"),
+         "find": (find, "home"), "here": (here, "note"),
+         "folders": (folders, "home"),
+         "split": (split, "vim"), "vim": (vim, "vim")}
 
 
 def make(name):
-    script, scene, theme = CLIPS[name]
-    c = Clip(name, scene, theme)
+    script, scene = CLIPS[name]
+    c = Clip(name, scene)
     script(c)
     c.film("--strip" in sys.argv)
-    return name, {"theme": theme, "long": round(c.t, 2), "keys": c.keys}
+    return name, {"long": round(c.t, 2), "keys": c.keys}
 
 
 if __name__ == "__main__":
