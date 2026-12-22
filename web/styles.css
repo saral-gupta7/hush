@@ -5,95 +5,105 @@
   font-display: swap;
 }
 :root {
-  color-scheme: light dark;
-  --room: #a8d5bc;
-  --ink: #0e2219;
-  --soft: #2a4c3b;
+  color-scheme: dark;
+  /* The ground under the picture. It follows the hour, a little. */
+  --paper: #10121b;
+  --ink: #f1f0f6;
+  --soft: #b0afbf;
   --edge: clamp(20px, 3.4vw, 48px);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --room: #0e2219;
-    --ink: #c4e6d2;
-    --soft: #8fb8a1;
-  }
+  --floor: 72px;
 }
 * { box-sizing: border-box; margin: 0; }
+html { background: var(--paper); }
 body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: 0 var(--edge);
-  background: var(--room);
+  justify-content: flex-end;
+  padding: 45vh var(--edge) 0;
   color: var(--ink);
   font: 400 16px/1.55 Geist, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  height: 72px;
+/* Dusk is already there while the real sky is worked out. */
+#sky {
+  position: fixed;
+  z-index: -1;
+  inset: 0 0 auto;
+  width: 100%;
+  height: calc(100% - var(--floor));
+  object-fit: cover;
+  object-position: 34% 100%;
+  background: url(dusk.webp) 34% 100% / cover;
 }
-.name { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
-a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-nav a {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-right: -13px;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-nav a:active { transform: scale(0.95); }
-a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
-main { flex: 1; display: flex; flex-direction: column; }
-/* The meter runs from one side of the window to the other. */
-canvas {
-  flex: 1 1 0;
-  min-height: 220px;
-  width: calc(100% + 2 * var(--edge));
-  margin: 0 calc(-1 * var(--edge));
-  display: block;
-}
-.words {
+main {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 32px;
-  padding-top: 32px;
 }
 h1 {
-  font-size: clamp(32px, 4vw, 52px);
+  font-size: clamp(28px, 2.6vw, 36px);
   font-weight: 500;
-  line-height: 1.08;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
 }
-p { max-width: 50ch; margin-top: 16px; color: var(--soft); text-wrap: pretty; }
-/* A fixed width, so the notches never shift as the word changes. */
-.level { display: flex; flex-direction: row-reverse; align-items: center; gap: 12px; padding-bottom: 4px; font-size: 14px; font-weight: 500; }
-.state { width: 52px; text-align: right; }
-.track { display: flex; gap: 3px; }
-.track i { width: 2px; height: 14px; border-radius: 1px; background: var(--ink); opacity: 0.22; transition: opacity 120ms ease-out; }
-.track i.on { opacity: 1; }
-footer { padding: 40px 0 28px; font-size: 14px; color: var(--soft); }
-footer a { transition: color 150ms ease-out; }
+p { max-width: 46ch; margin-top: 10px; color: var(--soft); text-wrap: pretty; }
+/* The day, a tick for each half hour. Drag it. */
+.day { width: 238px; flex: none; }
+output {
+  display: block;
+  text-align: right;
+  font-size: 14px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.ticks { position: relative; display: flex; justify-content: space-between; align-items: center; height: 44px; margin-bottom: -11px; }
+.ticks i {
+  width: 2px;
+  height: 22px;
+  border-radius: 1px;
+  background: var(--ink);
+  opacity: 0.26;
+  transform: scaleY(var(--tall, 0.27));
+  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 220ms ease-out;
+}
+.ticks i.now { opacity: 1; }
+.ticks input {
+  position: absolute;
+  inset: 0 -8px;
+  width: calc(100% + 16px);
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.ticks:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 26px 0 20px;
+  font-size: 14px;
+  color: var(--soft);
+}
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; transition: color 150ms ease-out; }
+a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+.mark { display: grid; place-items: center; width: 44px; height: 44px; margin: -10px -13px -10px 0; }
 @media (hover: hover) and (pointer: fine) {
-  footer a:hover { color: var(--ink); }
+  a:hover { color: var(--ink); }
+  .ticks:hover i:not(.now) { opacity: 0.45; }
 }
-@media (max-width: 640px) {
-  .words { flex-direction: column-reverse; align-items: flex-start; gap: 24px; padding-top: 16px; }
-  .level { flex-direction: row; }
-  .state { text-align: left; }
-  footer { padding-top: 32px; }
+@media (max-width: 700px) {
+  :root { --floor: 190px; }
+  main { flex-direction: column; align-items: stretch; gap: 14px; }
+  .day { width: 100%; }
+  output { text-align: left; }
 }
-@media (max-height: 560px) and (min-width: 641px) {
-  header { height: 56px; }
-  canvas { min-height: 110px; }
-  .words { padding-top: 8px; }
-  p { margin-top: 10px; }
-  footer { padding: 14px 0 16px; }
+@media (max-height: 520px) and (min-width: 701px) {
+  :root { --floor: 40px; }
+  footer { padding: 12px 0 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
