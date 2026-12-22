@@ -1,7 +1,6 @@
 [workspace]
 members = ["sky"]
 default-members = [".", "sky"]
-exclude = ["sky/wasm"]
 
 [package]
 name = "hush"

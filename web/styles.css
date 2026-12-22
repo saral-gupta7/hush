@@ -4,107 +4,111 @@
   font-weight: 100 900;
   font-display: swap;
 }
+/* Each place brings its own ink, and the ink its footer needs over the ground. */
 :root {
+  --top: #1b2140;
+  --ground: #141a30;
+  --ink: #fdf6f1;
+  --soft: #d3cbe0;
+  --foot: #c9c2d8;
+  --change: 900ms cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: dark;
-  /* The ground under the picture. It follows the hour, a little. */
-  --paper: #10121b;
-  --ink: #f1f0f6;
-  --soft: #b0afbf;
-  --edge: clamp(20px, 3.4vw, 48px);
-  --floor: 72px;
 }
+[data-place="rain"] { --top: #141c22; --ground: #10171b; --ink: #f0f5f3; --soft: #b9c7c5; --foot: #a9b9b7; }
+[data-place="snow"] { --top: #dfe6ed; --ground: #f3f6f9; --ink: #1e2a35; --soft: #4a5a69; --foot: #4a5a69; color-scheme: light; }
+[data-place="field"] { --top: #f1e6d0; --ground: #3f4722; --ink: #2f2a17; --soft: #615738; --foot: #fbf5df; color-scheme: light; }
+
 * { box-sizing: border-box; margin: 0; }
-html { background: var(--paper); }
+html { background: var(--ground); }
 body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  padding: 45vh var(--edge) 0;
-  color: var(--ink);
-  font: 400 16px/1.55 Geist, system-ui, sans-serif;
+  align-items: center;
+  justify-content: space-between;
+  overflow-x: hidden;
+  color: var(--soft);
+  font: 400 17px/1.75 Geist, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  transition: color var(--change);
 }
-/* Dusk is already there while the real sky is worked out. */
-#sky {
+#places, #places img, #weather {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#places { z-index: -2; background: linear-gradient(var(--top), var(--ground)); }
+#places img { object-fit: cover; object-position: 50% 100%; }
+#weather { z-index: -1; pointer-events: none; }
+/* Grass is busy: a little shade under the footer. */
+body::before {
+  content: "";
   position: fixed;
   z-index: -1;
-  inset: 0 0 auto;
-  width: 100%;
-  height: calc(100% - var(--floor));
-  object-fit: cover;
-  object-position: 34% 100%;
-  background: url(dusk.webp) 34% 100% / cover;
-}
-main {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 32px;
-}
-h1 {
-  font-size: clamp(28px, 2.6vw, 36px);
-  font-weight: 500;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-}
-p { max-width: 46ch; margin-top: 10px; color: var(--soft); text-wrap: pretty; }
-/* The day, a tick for each half hour. Drag it. */
-.day { width: 238px; flex: none; }
-output {
-  display: block;
-  text-align: right;
-  font-size: 14px;
-  color: var(--soft);
-  font-variant-numeric: tabular-nums;
-}
-.ticks { position: relative; display: flex; justify-content: space-between; align-items: center; height: 44px; margin-bottom: -11px; }
-.ticks i {
-  width: 2px;
-  height: 22px;
-  border-radius: 1px;
-  background: var(--ink);
-  opacity: 0.26;
-  transform: scaleY(var(--tall, 0.27));
-  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 220ms ease-out;
-}
-.ticks i.now { opacity: 1; }
-.ticks input {
-  position: absolute;
-  inset: 0 -8px;
-  width: calc(100% + 16px);
-  height: 100%;
-  margin: 0;
+  inset: auto 0 0;
+  height: 110px;
+  background: linear-gradient(transparent, rgb(38 44 18 / 0.62));
   opacity: 0;
-  cursor: ew-resize;
-  touch-action: pan-y;
+  transition: opacity var(--change);
 }
-.ticks:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+[data-place="field"] body::before { opacity: 1; }
+
+main { padding: clamp(72px, 19vh, 210px) 24px 48px; text-align: center; }
+h1 {
+  color: var(--ink);
+  font-size: clamp(32px, 3.4vw, 46px);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  transition: color var(--change);
+}
+p { max-width: 34em; margin-top: 16px; text-wrap: balance; }
+/* The words that change the place. A line under each, drawn in full under the one you're in. */
+button {
+  padding: 5px 0 3px;
+  border: 0;
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  line-height: 1.3;
+  cursor: pointer;
+  background:
+    linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat,
+    linear-gradient(color-mix(in srgb, currentColor 38%, transparent), color-mix(in srgb, currentColor 38%, transparent)) 0 100% / 100% 1px no-repeat;
+  transition: color var(--change), background-size 420ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+button[aria-pressed="true"] { color: var(--ink); background-size: 100% 1px, 100% 1px; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 3px; }
+
 footer {
+  width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 26px 0 20px;
+  padding: 0 clamp(20px, 2.4vw, 36px) 18px;
+  color: var(--foot);
   font-size: 14px;
-  color: var(--soft);
+  line-height: 1.5;
+  transition: color var(--change);
 }
-a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; transition: color 150ms ease-out; }
-a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+footer a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .mark { display: grid; place-items: center; width: 44px; height: 44px; margin: -10px -13px -10px 0; }
 @media (hover: hover) and (pointer: fine) {
-  a:hover { color: var(--ink); }
-  .ticks:hover i:not(.now) { opacity: 0.45; }
+  button:hover { color: var(--ink); }
+  footer a { transition: opacity 150ms ease-out; }
+  footer a:hover { opacity: 0.75; }
 }
-@media (max-width: 700px) {
-  :root { --floor: 190px; }
-  main { flex-direction: column; align-items: stretch; gap: 14px; }
-  .day { width: 100%; }
-  output { text-align: left; }
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  main { padding-top: 15vh; }
 }
-@media (max-height: 520px) and (min-width: 701px) {
-  :root { --floor: 40px; }
-  footer { padding: 12px 0 10px; }
+@media (max-height: 520px) {
+  main { padding-top: 32px; }
+  body { color: var(--ink); }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  :root { --change: 200ms linear; }
+  button { transition: color 200ms linear; }
 }

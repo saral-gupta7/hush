@@ -1,133 +1,137 @@
-// The sky over Fuji at the visitor's own hour. The painter is the one in the app, built for the
-// web (see sky/wasm); it draws a small picture while the day moves and a full one when it rests.
-const canvas = document.getElementById("sky");
-const slider = document.getElementById("hour");
-const output = document.querySelector("output");
-const ticks = document.querySelector(".ticks");
+// One sentence whose words change where you are. The paintings are by Scripts/art/places.py; the
+// weather over them is drawn here.
+const root = document.documentElement;
+const places = document.getElementById("places");
+const canvas = document.getElementById("weather");
+const pen = canvas.getContext("2d");
+const words = [...document.querySelectorAll("[data-to]")];
+const theme = document.querySelector('meta[name="theme-color"]');
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const RATIO = 1.52, LAND = 0.5; // the picture's shape, and the share of it that is land
-const COUNT = 49;
+const small = matchMedia("(max-width: 600px) and (orientation: portrait)");
+const ids = words.map((w) => w.dataset.to);
 
-for (let i = 0; i < COUNT; i++) ticks.append(document.createElement("i"));
-const marks = [...ticks.querySelectorAll("i")];
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+// Where the day finds you: a field in the morning, snow at noon, the sea at dusk, rain at night.
+function byHour(h = new Date().getHours()) {
+  return h < 5 || h >= 20 ? "rain" : h < 10 ? "field" : h < 16 ? "snow" : "sea";
+}
 
-const wrap = (h) => ((h % 24) + 24) % 24;
-const now = () => {
-  const d = new Date();
-  return d.getHours() + d.getMinutes() / 60;
+let place = null;
+function go(to, sudden) {
+  if (to === place) return;
+  place = to;
+  root.dataset.place = to;
+  words.forEach((w) => w.setAttribute("aria-pressed", w.dataset.to === to));
+  theme.content = getComputedStyle(root).getPropertyValue("--top").trim();
+  const img = new Image();
+  img.alt = "";
+  img.src = `${to}${small.matches ? "-s" : ""}.webp`;
+  // It fades in over whatever is showing, so changing your mind halfway never jumps.
+  img.decode().catch(() => {}).then(() => {
+    if (place !== to) return;
+    places.append(img);
+    const fade = img.animate({ opacity: [0, 1] }, {
+      duration: still.matches ? 200 : sudden ? 600 : 900,
+      easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+    });
+    fade.finished.then(() => {
+      while (places.firstChild && places.firstChild !== img && img.parentNode) places.firstChild.remove();
+    }, () => {});
+  });
+  weather(to);
+}
+words.forEach((w) => w.addEventListener("click", () => go(w.dataset.to)));
+small.addEventListener("change", () => {
+  const to = place;
+  place = null;
+  go(to, true);
+});
+
+// Weather. What is falling thins out as what comes next thickens.
+const KINDS = {
+  rain: { count: 150, make: () => ({ z: 0.4 + Math.random() * 0.6 }), draw(d, t, w, h) {
+    const len = 26 * d.z, y = ((d.y + t * (0.55 + d.z * 0.5)) % 1.1) * h - 30;
+    const x = (((d.x - (t * 0.02) % 1 + 1) % 1) * (w + 60)) - 30;
+    pen.strokeStyle = `rgba(200,216,214,${0.24 * d.z * d.a})`;
+    pen.lineWidth = d.z;
+    pen.beginPath();
+    pen.moveTo(x, y);
+    pen.lineTo(x - len * 0.05, y + len);
+    pen.stroke();
+  } },
+  snow: { count: 110, make: () => ({ z: 0.3 + Math.random() * 0.7, s: Math.random() * 6 }), draw(d, t, w, h) {
+    const y = ((d.y + t * (0.022 + d.z * 0.03)) % 1.04) * h - 12;
+    const x = d.x * w + Math.sin(t * 0.5 + d.s) * 22 * d.z;
+    dot(x, y, 0.8 + d.z * 2.1, `rgba(255,255,255,${0.95 * d.a})`, `rgba(120,146,168,${0.3 * d.a})`);
+  } },
+  // Seeds from the long grass, going wherever the wind is.
+  field: { count: 26, make: () => ({ z: 0.4 + Math.random() * 0.6, s: Math.random() * 6 }), draw(d, t, w, h) {
+    const x = ((d.x + t * (0.008 + d.z * 0.012)) % 1.06) * w - 20;
+    const y = h * (0.5 + d.y * 0.46) + Math.sin(t * 0.6 + d.s) * 16 - Math.sin(t * 0.17 + d.s * 2) * 30;
+    dot(x, y, 0.9 + d.z * 1.3, `rgba(255,250,232,${0.9 * d.a})`);
+  } },
+  // Stars, and light catching the water.
+  sea: { count: 54, make: () => ({ z: Math.random(), s: Math.random() * 6 }), draw(d, t, w, h) {
+    const on = Math.max(0, Math.sin(t * (0.5 + d.z * 0.7) + d.s)) ** 4;
+    dot(d.x * w, d.y * h * 0.36, 0.6 + d.z * 0.7, `rgba(255,246,236,${0.75 * on * d.a})`);
+  } },
 };
-function name(h) {
-  const until = [[5, "Night"], [7, "Dawn"], [11, "Morning"], [14, "Midday"], [17, "Afternoon"], [19.3, "Dusk"], [22, "Evening"]];
-  return (until.find((x) => h < x[0]) || [0, "Night"])[1];
-}
-
-let hour = now(), held = false, frame = 0, rest = 0, painter = null;
-
-// The words and ticks, which work with or without the painter.
-function say() {
-  const h = wrap(hour);
-  const at = new Date();
-  at.setHours(Math.floor(h), Math.round((h % 1) * 60), 0);
-  output.textContent = `${name(h)}, ${clock.format(at)}`;
-  slider.setAttribute("aria-valuetext", output.textContent);
-  if (!held) slider.value = h;
-  const spot = held ? +slider.value : h;
-  marks.forEach((m, i) => {
-    const away = Math.abs(i - spot * 2);
-    m.style.setProperty("--tall", (0.27 + 0.73 * Math.exp(-((away / 1.6) ** 2))).toFixed(3));
-    m.classList.toggle("now", away <= 0.5);
-  });
-}
-
-async function load() {
-  const land = new Image();
-  land.src = "land.webp";
-  const [wasm] = await Promise.all([
-    WebAssembly.instantiateStreaming(fetch("sky.wasm")),
-    land.decode(),
-  ]);
-  const p = wasm.instance.exports;
-  const scene = (w) => {
-    const h = Math.round((w * land.height) / land.width);
-    const pen = new OffscreenCanvas(w, h).getContext("2d");
-    pen.imageSmoothingQuality = "high";
-    pen.drawImage(land, 0, 0, w, h);
-    const { data } = pen.getImageData(0, 0, w, h);
-    const to = p.land(data.length);
-    new Uint8Array(p.memory.buffer, to, data.length).set(data);
-    return p.scene(w, h);
-  };
-  return { p, small: scene(800), full: scene(land.width) };
-}
-
-function paint(full) {
-  if (!painter) return;
-  const { p } = painter;
-  const at = p.paint(full ? painter.full : painter.small, wrap(hour), RATIO, LAND);
-  const w = p.width(), h = p.height();
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
+function dot(x, y, r, c, edge) {
+  pen.fillStyle = c;
+  pen.beginPath();
+  pen.arc(x, y, r, 0, 7);
+  pen.fill();
+  if (edge) {
+    pen.strokeStyle = edge;
+    pen.lineWidth = 0.6;
+    pen.stroke();
   }
-  const px = new Uint8ClampedArray(p.memory.buffer, at, w * h * 4);
-  canvas.getContext("2d", { alpha: false }).putImageData(new ImageData(px, w, h), 0, 0);
-  const paper = "#" + p.paper(wrap(hour)).toString(16).padStart(6, "0");
-  document.documentElement.style.setProperty("--paper", paper);
 }
-// Something moved: a quick picture on the next frame, a careful one when it stops.
-function move() {
-  if (!frame) frame = requestAnimationFrame(() => {
-    frame = 0;
-    say();
-    paint(false);
-  });
-  clearTimeout(rest);
-  rest = setTimeout(() => paint(true), 160);
+let falling = [], frame = 0, last = 0, time = 40;
+function weather(kind) {
+  falling.forEach((f) => (f.to = 0));
+  const k = KINDS[kind];
+  const wide = Math.min(1.2, Math.max(0.45, innerWidth / 1440));
+  const dots = Array.from({ length: Math.round(k.count * wide) }, () => ({ x: Math.random(), y: Math.random(), ...k.make() }));
+  falling.push({ k, dots, a: 0, to: 1 });
+  run();
 }
-
-slider.addEventListener("input", () => {
-  held = true;
-  hour = +slider.value;
-  move();
-});
-// Every minute the sky follows the clock, unless someone has picked an hour.
-setInterval(() => {
-  if (held || document.hidden) return;
-  hour = now();
-  say();
-  paint(true);
-}, 60_000);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden || held) return;
-  hour = now();
-  say();
-  paint(true);
-});
-
-// Once, on arrival: the last few hours go by and settle on this one.
-function arrive() {
-  const end = now(), from = end - 4, took = 3600, began = performance.now();
-  const step = (t) => {
-    if (held) return;
-    const x = Math.min(1, (t - began) / took);
-    hour = from + 4 * (1 - (1 - x) ** 3);
-    if (x < 1) {
-      say();
-      paint(false);
-      requestAnimationFrame(step);
-    } else {
-      hour = end;
-      say();
-      paint(true);
+function size() {
+  const k = Math.min(2, devicePixelRatio);
+  canvas.width = innerWidth * k;
+  canvas.height = innerHeight * k;
+  pen.setTransform(k, 0, 0, k, 0, 0);
+}
+function run() {
+  if (still.matches || document.hidden) {
+    pen.clearRect(0, 0, innerWidth, innerHeight);
+  } else if (!frame) {
+    last = performance.now();
+    frame = requestAnimationFrame(tick);
+  }
+}
+function tick(now) {
+  frame = 0;
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  time += dt;
+  pen.clearRect(0, 0, innerWidth, innerHeight);
+  for (const f of falling) {
+    f.a += Math.sign(f.to - f.a) * Math.min(Math.abs(f.to - f.a), dt / 0.9);
+    for (const d of f.dots) {
+      d.a = f.a;
+      f.k.draw(d, time, innerWidth, innerHeight);
     }
-  };
-  requestAnimationFrame(step);
+  }
+  falling = falling.filter((f) => f.to || f.a > 0);
+  if (!still.matches && !document.hidden) frame = requestAnimationFrame(tick);
 }
+addEventListener("resize", size);
+document.addEventListener("visibilitychange", run);
+still.addEventListener("change", run);
 
-say();
-load().then((p) => {
-  painter = p;
-  if (still.matches || held) paint(true);
-  else arrive();
-}).catch((e) => console.warn("The sky stays at dusk:", e));
+size();
+go(ids.includes(location.hash.slice(1)) ? location.hash.slice(1) : byHour(), true);
+// The other places are fetched once this one is up, so going there is immediate.
+addEventListener("load", () => setTimeout(() => ids.forEach((id) => {
+  new Image().src = `${id}${small.matches ? "-s" : ""}.webp`;
+}), 400));

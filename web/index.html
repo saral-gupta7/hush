@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-place="sea">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Hush, coming soon</title>
     <meta name="description" content="Hush is a quiet Markdown notebook for Mac. A new version is on its way." />
-    <meta name="theme-color" content="#10121b" />
+    <meta name="theme-color" content="#1b2140" />
     <meta property="og:title" content="Hush, coming soon" />
     <meta property="og:description" content="A quiet Markdown notebook for Mac." />
     <meta property="og:type" content="website" />
@@ -13,29 +13,25 @@
     <meta property="og:image" content="https://hush.srlgpta.xyz/card.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Mount Fuji at dusk above the words: Hush is coming soon." />
+    <meta property="og:image:alt" content="A small boat on still water at dusk, under the words: Hush is coming soon." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://hush.srlgpta.xyz/" />
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="dusk.webp" as="image" />
     <link rel="stylesheet" href="styles.css" />
     <script defer src="app.js"></script>
   </head>
   <body>
-    <canvas id="sky" width="1799" height="1184" role="img" aria-label="Mount Fuji beyond dark pine hills, under the sky as it is at this hour"></canvas>
+    <div id="places" aria-hidden="true"></div>
+    <canvas id="weather" aria-hidden="true"></canvas>
     <main>
-      <div class="words">
-        <h1>Hush is coming soon.</h1>
-        <p>A quiet Markdown notebook for Mac, kept in plain files, under a sky that keeps the same hours you do.</p>
-      </div>
-      <div class="day">
-        <output for="hour"></output>
-        <div class="ticks">
-          <input id="hour" type="range" min="0" max="24" step="0.05" aria-label="Hour of the day" />
-        </div>
-      </div>
+      <h1>Hush is coming soon.</h1>
+      <p>
+        A quiet Markdown notebook for Mac.<br />
+        For writing <button data-to="sea">by the sea</button>, <button data-to="rain">in the rain</button>,
+        <button data-to="snow">under snow</button> or <button data-to="field">out in a field</button>.
+      </p>
     </main>
     <footer>
       <span>Made by <a href="https://x.com/srlgpt_a">Saral Gupta</a></span>
