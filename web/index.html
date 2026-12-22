@@ -41,97 +41,91 @@
         <a class="get small" href="Hush.dmg" download>Download</a>
       </nav>
     </div>
+
     <header>
-      <img class="art" data-art alt="" />
-      <canvas id="weather" aria-hidden="true"></canvas>
+      <div class="sky" aria-hidden="true"><img data-art alt="" fetchpriority="high" /><canvas id="hole"></canvas><canvas id="weather"></canvas></div>
       <div class="hero">
-        <h1>A quiet place to write.</h1>
-        <p>A Markdown notebook for Mac. Your notes stay plain files in a folder you choose.</p>
+        <h1>A quiet place<br />to write.</h1>
+        <p>A Markdown notebook for Mac. Vim is built in, and your notes stay plain files in a folder you choose.</p>
         <div class="do"><a class="get" href="Hush.dmg" download>Download for Mac</a><a class="get plain" href="#film" id="watch">Watch the film</a></div>
-        <small>Free and open source, for macOS 15 or later</small>
+        <small>Free and open source, for macOS 15 or later<span data-count hidden></span></small>
       </div>
+      <figure class="window rise"><img data-shot="home" width="2065" height="1260" alt="Hush at home: a painted sky, a search field, folders and a list of notes." /></figure>
     </header>
+
     <main>
-      <fieldset class="themes" id="themes">
-        <legend><b id="theme">Comet Fall</b> is one of 43 themes.</legend>
-        <div id="tiles"></div>
-      </fieldset>
-      <figure class="window big"><img data-shot="home" width="2065" height="1260" loading="lazy" alt="Hush at home: a painted sky, a search field, folders and a list of notes." /></figure>
-
-      <section class="film" id="film">
-        <video width="1600" height="900" preload="none" playsinline poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
-        <button type="button" id="play"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 2.2v11.6a.6.6 0 0 0 .9.5l9.4-5.8a.6.6 0 0 0 0-1L4.9 1.7a.6.6 0 0 0-.9.5Z"/></svg>Play the film <span>1:11, with sound</span></button>
-      </section>
-
-      <section class="only" id="features">
-        <div>
-          <h2>Only the page</h2>
-          <p>Press ⌘. and everything but your words goes away.</p>
-          <button id="hush" type="button" aria-pressed="false"><kbd>⌘ .</kbd><span>Leave only the page</span></button>
-        </div>
-        <figure class="window">
-          <img data-shot="note" width="2065" height="1260" loading="lazy" alt="A note open in Hush, with its tab, status line and a trace of the painting." />
-          <img data-shot="page" id="bare" width="2065" height="1260" loading="lazy" alt="" />
-        </figure>
-      </section>
-
-      <section class="pair">
-        <div>
-          <figure class="window"><img data-shot="split" width="1408" height="960" loading="lazy" alt="A note on the left and an empty pane on the right, asking which note to open." /></figure>
-          <h2>Two notes, side by side</h2>
-          <p>⌘D opens another page and asks which note it should hold.</p>
-        </div>
-        <div>
-          <figure class="window"><img data-shot="find" width="1408" height="960" loading="lazy" alt="Searching for the word tea inside every note, with a preview." /></figure>
-          <h2>Find it by a word</h2>
-          <p>⇧⌘K looks inside every note at once.</p>
+      <section class="quiet" aria-labelledby="quiet">
+        <div class="hold">
+          <h2 id="quiet">Press <kbd>⌘</kbd> <kbd>.</kbd><br />and it all goes away.</h2>
+          <figure class="window">
+            <img data-shot="note" width="2065" height="1260" loading="lazy" alt="A note open in Hush, with its tabs, painting and status line." />
+            <img data-shot="page" class="bare" width="2065" height="1260" loading="lazy" alt="The same note with everything gone but the words." />
+          </figure>
         </div>
       </section>
 
-      <section class="tries">
-        <h2>Try it here</h2>
-        <div class="grid">
+      <section class="wrap" id="themes">
+        <h2>43 themes. <span>Each one painted, with its own weather.</span></h2>
+        <div class="room">
+          <img data-art alt="" loading="lazy" />
+          <figure class="window"><img data-shot="home" width="2065" height="1260" loading="lazy" alt="" /></figure>
+        </div>
+        <fieldset><legend>Theme: <b id="theme"></b></legend><div id="tiles"></div></fieldset>
+      </section>
+
+      <section class="wrap" id="features">
+        <h2>Made for the keyboard. <span>Try it.</span></h2>
+        <div class="bento">
+          <article class="wide">
+            <div class="say"><h3>Vim, built in</h3><p>Modes, counts, text objects, registers and macros. It picks up your jk, cw and cp mappings from Neovim too.</p></div>
+            <div class="stage" id="vim">
+              <p class="line" tabindex="0" role="application" aria-label="A line of text in Vim’s Normal mode. Press w, b, x or u."></p>
+              <div class="keys"></div>
+            </div>
+          </article>
+          <article class="tall">
+            <div class="say"><h3>Find anything <kbd>⌘ K</kbd></h3><p>A few letters of a name, or <kbd>⇧ ⌘ K</kbd> for a word inside any note.</p></div>
+            <figure class="window peek"><img data-shot="find" width="1408" height="960" loading="lazy" alt="Searching for the word tea inside every note, with a preview." /></figure>
+          </article>
           <article>
+            <div class="say"><h3>It’s only a file</h3><p>Tick a box and watch the Markdown.</p></div>
             <div class="stage note" id="tasks">
               <label><input type="checkbox" checked /><span>Book the first ferry</span></label>
               <label><input type="checkbox" /><span>Pack the camera</span></label>
               <label><input type="checkbox" /><span>Forget the time</span></label>
               <pre aria-label="The file on disk" aria-live="polite"></pre>
             </div>
-            <h3>It’s only a file</h3>
-            <p>Tick a box and watch the Markdown underneath. Any other editor can open it.</p>
           </article>
           <article>
+            <div class="say"><h3>Pictures, by the corner</h3><p>Pull it. The size goes into the note.</p></div>
             <div class="stage" id="photo">
               <div class="pic"><img data-art alt="" draggable="false" /><button type="button" role="slider" aria-label="Picture width" aria-valuemin="140" aria-valuemax="400"></button></div>
               <code></code>
             </div>
-            <h3>Pictures, by the corner</h3>
-            <p>Pull the corner. The size is written into the note.</p>
           </article>
-          <article>
+          <article class="tall">
+            <div class="say"><h3>Six panes <kbd>⌘ D</kbd></h3><p>Split right or below, and move with ⌃H, ⌃J, ⌃K and ⌃L.</p></div>
+            <figure class="window peek"><img data-shot="split" width="1408" height="960" loading="lazy" alt="A note on the left and an empty pane on the right, asking which note to open." /></figure>
+          </article>
+          <article class="wide">
+            <div class="say"><h3>A thought, from any app <kbd>⇧ ⌘ Space</kbd></h3><p>A small sheet opens over whatever you’re doing, then puts itself away.</p></div>
             <div class="stage" id="jot">
               <form>
                 <textarea rows="3" aria-label="A thought" spellcheck="false">Ask Mei about the ferry times</textarea>
                 <div><output>Saves to <b>Inbox</b></output><button>Save <kbd>⌘ ↩</kbd></button></div>
               </form>
             </div>
-            <h3>A thought, from any app</h3>
-            <p>⇧⌘Space opens this sheet over whatever you’re doing, then puts it away.</p>
-          </article>
-          <article>
-            <div class="stage" id="vim">
-              <p class="line" tabindex="0" role="application" aria-label="A line of text in Vim’s Normal mode. Press w, b, x or u."></p>
-              <div class="keys"></div>
-            </div>
-            <h3>Vim, if you want it</h3>
-            <p>Click the line and use your keyboard, or press the keys. Your Neovim mappings can come along.</p>
           </article>
         </div>
       </section>
 
-      <section class="all">
-        <h2>Everything in it</h2>
+      <section class="wrap film" id="film">
+        <video width="1600" height="900" preload="none" playsinline poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
+        <button type="button" id="play"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M4 2.2v11.6a.6.6 0 0 0 .9.5l9.4-5.8a.6.6 0 0 0 0-1L4.9 1.7a.6.6 0 0 0-.9.5Z"/></svg>Play the film <span>1:11, with sound</span></button>
+      </section>
+
+      <section class="wrap all">
+        <h2>Everything in it. <span>Nothing to sign up for.</span></h2>
         <ul>
           <li><h3>Vim, built in</h3><p>Normal, insert, replace and visual modes, with counts, text objects, registers, marks, macros and dot repeat.</p></li>
           <li><h3>Your Neovim keys</h3><p>Hush reads your Neovim config and picks up your jk, cw and cp mappings. It never runs plugins or Lua.</p></li>
@@ -146,21 +140,17 @@
           <li><h3>43 themes <kbd>⇧ ⌘ T</kbd></h3><p>Each with its own painting and weather. Or put your own photo across the top.</p></li>
           <li><h3>Careful saving</h3><p>Notes save themselves. If a file changes elsewhere while you write, your text is kept.</p></li>
         </ul>
-      </section>
-
-      <section class="facts">
-        <h2>What it asks of you</h2>
         <dl>
           <div><dt>Account</dt><dd>None</dd></div>
           <div><dt>Tracking</dt><dd>None</dd></div>
           <div><dt>Internet</dt><dd>Not needed</dd></div>
-          <div><dt>Your notes</dt><dd>Markdown files, in your folder</dd></div>
           <div><dt>Price</dt><dd>Free</dd></div>
-          <div><dt>Source</dt><dd><a href="https://github.com/saral-gupta7/hush">Open, under MIT</a></dd></div>
+          <div><dt>Source</dt><dd><a href="https://github.com/saral-gupta7/hush">Open, MIT</a></dd></div>
+          <div data-count-row hidden><dt>Downloads</dt><dd></dd></div>
         </dl>
       </section>
 
-      <section class="install" id="install">
+      <section class="wrap install" id="install">
         <div>
           <h2>Install Hush</h2>
           <p>Hush isn’t notarized by Apple yet, so the first launch takes one extra step.</p>
@@ -174,7 +164,7 @@
         </ol>
       </section>
 
-      <section class="faq" id="faq">
+      <section class="wrap faq" id="faq">
         <h2>Questions</h2>
         <div>
           <details name="faq"><summary>Is it really free?</summary><p>Yes. Hush is open source under the MIT licence. There’s no paid version and no trial.</p></details>
@@ -189,11 +179,11 @@
       </section>
 
       <section class="last">
-        <h2>Start with an empty page.</h2>
+        <img data-art alt="" loading="lazy" />
+        <h2>Start with an<br />empty page.</h2>
         <a class="get" href="Hush.dmg" download>Download for Mac</a>
       </section>
     </main>
-    <img class="art end" data-art loading="lazy" alt="" />
     <footer>
       <p>Made by <a href="https://www.srlgpta.xyz">Saral Gupta</a>. The story themes are fan tributes, not connected to or endorsed by the owners of those stories. This site counts visits without cookies; the app counts nothing.</p>
       <ul>

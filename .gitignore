@@ -14,6 +14,7 @@ web/.vercel/
 
 # Large files served by the site, not committed
 web/Hush.dmg
+web/release.dmg
 web/film.mp4
 
 # Python

@@ -6,6 +6,7 @@ Places, weather and light only: no characters, logos or stills.
 """
 
 import math
+import os
 import pathlib
 import sys
 
@@ -15,7 +16,7 @@ from scipy.ndimage import gaussian_filter, gaussian_filter1d
 
 import paint as P
 
-P.H = 420
+P.H = int(os.environ.get("HUSH_ART_HEIGHT", 420))  # 1012 fills a 16:9 screen
 P.h = P.H * P.S
 P.YY, P.XX = np.mgrid[0 : P.h, 0 : P.w].astype(np.float32)
 from paint import birds, disc, fill, glow, layer, mix, noise1, noise2, pines, sky, stars, twigs, branch

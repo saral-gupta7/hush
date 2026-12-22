@@ -1,0 +1,26 @@
+# Puts the tested disk image on GitHub when a version is tagged, so GitHub can count its downloads.
+# First deploy the site with the new image at web/release.dmg and its hash in web/Hush.dmg.sha256.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the image and check it is the one in this commit
+        run: |
+          for name in release.dmg Hush.dmg; do
+            curl -fsSL --retry 3 -o Hush.dmg "https://hush.srlgpta.xyz/$name" && sha256sum -c web/Hush.dmg.sha256 && exit 0
+          done
+          exit 1
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" Hush.dmg web/Hush.dmg.sha256 --verify-tag \
+            --title "Hush ${GITHUB_REF_NAME#v}" \
+            --notes "For macOS 15 or later, on Apple silicon and Intel. Hush isn't notarized by Apple yet, so see [the install steps](https://hush.srlgpta.xyz/#install) for the first launch."
