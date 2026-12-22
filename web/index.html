@@ -23,7 +23,7 @@
     <meta name="twitter:image:alt" content="Hush. A quiet place to write. A painted black hole over a dark sea." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://hush.srlgpta.xyz/" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.4.0", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.5.0", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
@@ -43,7 +43,7 @@
       <div class="tour">
         <header data-view="home">
           <h1>A quiet place to write.</h1>
-          <p>Hush is a Markdown notebook for Mac, with Vim built in. Your notes are plain files in a folder you choose, and nothing leaves your Mac.</p>
+          <p>Hush is a Markdown notebook for Mac, with Vim built in. Your notes are plain files in a folder you choose, and they never leave your Mac.</p>
           <div class="do">
             <a class="get" href="Hush.dmg" download><span>Download for Mac</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="drop" d="M8 2v7.5M4.8 6.6 8 9.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg></a>
             <button type="button" class="link" id="play">Watch the film</button>
@@ -53,27 +53,31 @@
 
         <figure>
           <div class="window"><img src="app/gargantua-home.webp" width="1680" height="1120" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
-          <figcaption><span id="said" aria-live="polite">Home</span><button type="button" id="next" aria-label="Try another theme"><span>Gargantua</span><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3"/></svg></button></figcaption>
+          <figcaption><span id="said" aria-live="polite">Home</span><span id="typed" aria-hidden="true"></span><button type="button" id="next" aria-label="Try another theme"><span>Gargantua</span><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3"/></svg></button></figcaption>
         </figure>
 
         <div class="steps">
-          <section data-view="note">
+          <section data-view="write">
             <h2>Write</h2>
-            <p>Markdown is drawn as you type, and the marks come back when your cursor does. Paste a picture, pull its corner to size it, or <button type="button" data-show="crop">crop it</button>. The picture on your disk is never changed.</p>
+            <p>Markdown is drawn <button type="button" data-show="write">as you type</button>, and the marks come back when your cursor does. A block of code has a button that <button type="button" data-show="code">copies it</button>.</p>
+          </section>
+          <section data-view="beside">
+            <h2>Pictures</h2>
+            <p>Paste one in. <button type="button" data-show="size">Pull a corner</button>, <button type="button" data-show="crop">crop it</button>, <button type="button" data-show="turn">turn it</button>, or drag it <button type="button" data-show="beside">beside another</button>. <button type="button" data-show="mark">Draw on it</button> to point something out, and press <kbd>space</kbd> to see it <button type="button" data-show="large">large</button>. The file you added is never changed.</p>
           </section>
           <section data-view="compact">
             <h2>Look over</h2>
-            <p>Home is every note under a painting, <button type="button" data-show="home">roomy</button> or <button type="button" data-show="compact">compact</button>. Press <kbd>v</kbd> to <button type="button" data-show="pick">pick a few</button> and clear them out together.</p>
+            <p>Home is every note under a painting. Press <kbd>c</kbd> and it draws in to <button type="button" data-show="compact">a compact page</button>. Press <kbd>v</kbd> to <button type="button" data-show="pick">pick a few</button> and clear them out together.</p>
           </section>
           <section data-view="find">
             <h2>Find</h2>
-            <p><kbd>⌘ K</kbd> and a few letters open <button type="button" data-show="find">any note</button>, or start one that isn’t there yet. <kbd>⇧ ⌘ K</kbd> looks for a word <button type="button" data-show="inside">inside them all</button>.</p>
+            <p><kbd>⌘ K</kbd> and a few letters open <button type="button" data-show="find">any note</button>, or start one that isn’t there yet. <kbd>⌘ O</kbd> opens one in <button type="button" data-show="here">the tab you’re in</button>. <kbd>⇧ ⌘ K</kbd> looks for a word inside them all.</p>
           </section>
-          <section data-view="half">
+          <section data-view="split">
             <h2>Side by side</h2>
-            <p>Drag a tab onto the page and it takes <button type="button" data-show="half">half</button>. Drag another and it takes <button type="button" data-show="quarter">a quarter</button>. There is room for six.</p>
+            <p><kbd>⌘ D</kbd> opens a note beside this one, and <kbd>⇧ ⌘ D</kbd> below it. Or drag a tab to where you want it. There is room for six.</p>
           </section>
-          <section data-view="note">
+          <section data-view="vim">
             <h2>Vim, or not</h2>
             <p>Text objects, registers, macros and dot repeat, and your <code>jk</code>, <code>cw</code> and <code>cp</code> mappings from Neovim. Leave it off and just type. Here is a line to try it on.</p>
             <div class="try">
@@ -106,7 +110,8 @@
             <li>Open it once. macOS will say it can’t check the app, because Hush isn’t notarized by Apple yet. Close that message.</li>
             <li>In System Settings, under Privacy &amp; Security, choose Open Anyway.</li>
           </ol>
-          <small>Version 2.4.0, 64 MB, Apple silicon and Intel.</small>
+          <p>That is the only time. Hush tells you once when there is a new version, and puts it in place if you say so.</p>
+          <small>Version 2.5.0, 64 MB, Apple silicon and Intel.</small>
         </section>
 
         <section id="faq">
@@ -114,6 +119,7 @@
           <details name="faq"><summary>Can I open my Obsidian vault?</summary><p>Yes. Choose the folder and your notes open as they are, wiki links and tags included. Obsidian’s plugins don’t run in Hush.</p></details>
           <details name="faq"><summary>Will it use my Neovim setup?</summary><p>In part. Hush looks in your Neovim config for the <code>jk</code>, <code>cw</code> and <code>cp</code> mappings and uses the ones it finds. Plugins and Lua don’t run.</p></details>
           <details name="faq"><summary>Does it sync?</summary><p>Not by itself. Your notes are ordinary files, so you can keep them in a folder another service already syncs.</p></details>
+          <details name="faq"><summary>Does it connect to anything?</summary><p>Only to this site, about once a day, to read the number of the latest version. You can turn that off in Settings.</p></details>
           <details name="faq"><summary>What if I stop using it?</summary><p>Your notes stay where they are. They were never anywhere else.</p></details>
           <details name="faq"><summary>Is there a version for Windows or iPhone?</summary><p>No. Hush is only for Mac.</p></details>
         </section>
@@ -130,6 +136,7 @@
       <form method="dialog"><button class="link">Close</button></form>
     </dialog>
     <script src="themes.js"></script>
+    <script src="clips.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

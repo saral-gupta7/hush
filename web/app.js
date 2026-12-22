@@ -1,16 +1,22 @@
 // What each picture shows, and what is said under it.
 const VIEWS = {
   home: ["Home", "Hush at home: a painting, a search field, folders and a list of notes."],
-  compact: ["Home, compact", "The same home as a tight column of names, with the groups at the side."],
-  pick: ["Visual mode, three picked", "Home in Visual mode, with ticked boxes beside three notes."],
-  note: ["A note", "A note open in Hush, with its tabs, painting and status line."],
-  crop: ["Cropping a picture", "A picture inside a note with a crop frame over it. What will go is dimmed."],
-  find: ["Three letters of a name", "Home’s search field with kyo typed in it, and the notes whose names match."],
-  inside: ["A word inside every note", "Searching for the word tea inside every note, with a preview."],
-  half: ["A tab over the right half", "A tab held over the page, with the right half lit up where it would go."],
-  quarter: ["And one over a quarter", "Two notes side by side, and a tab held over the lower right quarter."],
-  folders: ["Folders at the side", "Home with the sidebar open, listing four folders."],
-  page: ["Only the page", "A note with everything gone but the words. The paragraph being written is the clearest."],
+  page: ["Only the page", "A note with everything gone but the words."],
+  write: ["Markdown, as it is typed", "A heading, a bold word and a list of tasks are typed, and the last task is ticked."],
+  code: ["Copying a block of code", "A press on the button in the corner of a block of code copies it."],
+  size: ["Sizing a picture, and choosing its side", "A picture is pulled by its corner, then dragged to the middle of the page."],
+  crop: ["Cropping", "A frame is drawn in and moved over a picture, and the rest of it goes."],
+  beside: ["Two in a row", "A picture is dropped beside another. The gap between them is dragged to change the split."],
+  turn: ["Rotating and flipping", "A picture is turned four times and flipped twice."],
+  mark: ["Marking up", "An arrow, a box and a blur are put on a picture, which is saved beside the original."],
+  large: ["Across the window", "A picture fills the window, and the arrow keys go to the next one."],
+  compact: ["Home, compact and back", "Home draws in to a narrow column of names, then opens out again."],
+  pick: ["Picking several", "Three notes are picked at home, and Hush asks before moving them to the Trash."],
+  find: ["A few letters of a name", "The letters ferry are typed in the search field, and the note opens."],
+  here: ["Another note, same tab", "A small search opens over the note. The chosen note takes its place in the tab."],
+  split: ["Three notes at once", "A second note opens beside the first, and a third below it."],
+  vim: ["Normal mode", "A word is changed, a line is cut and brought back, all with Vim’s keys."],
+  folders: ["Folders at the side", "The sidebar opens, and two folders are visited by their numbers."],
 };
 const $ = (q) => document.querySelector(q);
 const root = document.documentElement;
@@ -32,19 +38,54 @@ const say = (el, words) => {
   el.offsetWidth;
   el.classList.add("swap");
 };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const typed = $("#typed");
+// A film of the real app. Without motion it waits to be played.
+function reelOf(name) {
+  const v = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, preload: "auto", controls: calm.matches });
+  v.poster = `clips/${name}.webp`;
+  v.src = `clips/${name}.mp4`;
+  v.setAttribute("aria-label", VIEWS[name][1]);
+  return v;
+}
 // The next picture is ready before it fades in over the last one, so nothing blinks.
 let wanted;
 async function draw() {
   const name = hushed ? "page" : view;
-  const next = (wanted = Object.assign(new Image(1680, 1120), { src: shot(theme, name), alt: VIEWS[name][1] }));
-  await next.decode().catch(() => {});
+  const clip = CLIPS[name];
+  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1680, 1120), { src: shot(theme, name), alt: VIEWS[name][1] }));
+  await (clip ? load(next.poster) : next.decode().catch(() => {}));
   if (wanted !== next) return;
   say(said, VIEWS[name][0]);
+  typed.textContent = "";
+  $("#next").hidden = !!clip;
   frame.append(next);
+  if (clip && !calm.matches && onScreen) next.play().catch(() => {});
   setTimeout(() => {
     while (next.previousElementSibling) next.previousElementSibling.remove();
   }, 340);
 }
+// The keys pressed in the film, under it as they are pressed.
+let last = "";
+function follow() {
+  const v = frame.lastElementChild;
+  if (v?.tagName !== "VIDEO") return;
+  const name = v.src.split("/").pop().replace(".mp4", "");
+  const now = CLIPS[name].keys.filter(([t]) => v.currentTime >= t && v.currentTime < t + 0.9).slice(-4);
+  const id = name + now.map(([t]) => t);
+  if (id === last) return;
+  last = id;
+  typed.replaceChildren(...now.map(([, k]) => Object.assign(document.createElement("kbd"), { textContent: k })));
+}
+let onScreen = true;
+let beat;
+new IntersectionObserver(([e]) => {
+  onScreen = e.isIntersecting;
+  const v = frame.lastElementChild;
+  if (v?.tagName === "VIDEO" && !calm.matches) onScreen ? v.play().catch(() => {}) : v.pause();
+  clearInterval(beat);
+  if (onScreen) beat = setInterval(follow, 50);
+}).observe(frame);
 function show(name) {
   for (const b of document.querySelectorAll("[data-show]")) b.classList.toggle("on", step.contains(b) && b.dataset.show === name);
   if (name === view) return;
@@ -57,7 +98,7 @@ function read(next) {
   step = next;
   for (const s of steps) s.classList.toggle("now", s === step);
   show(step.dataset.view);
-  for (const b of step.querySelectorAll("[data-show]")) load(shot(theme, b.dataset.show));
+  for (const b of step.querySelectorAll("[data-show]")) load(`clips/${b.dataset.show}.webp`);
 }
 const narrow = matchMedia("(max-width: 820px)");
 let eye;
@@ -88,13 +129,13 @@ for (const t of THEMES) {
   const radio = Object.assign(document.createElement("input"), { type: "radio", name: "theme", value: t.id, checked: t === theme });
   radio.setAttribute("aria-label", t.name);
   radio.onchange = () => wear(t);
-  label.onpointerenter = () => load(shot(t, view));
+  label.onpointerenter = () => load(shot(t, "home"));
   label.append(radio, Object.assign(new Image(240, 135), { src: `art/${t.id}.webp`, alt: "", loading: "lazy" }));
   $("#tiles").append(label);
 }
 const after = () => THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-$("#next").onpointerenter = () => load(shot(after(), view));
-$("#next").onclick = () => (wear(after()), load(shot(after(), view)));
+$("#next").onpointerenter = () => load(shot(after(), "home"));
+$("#next").onclick = () => (wear(after()), load(shot(after(), "home")));
 
 // The hush. The page takes the colour of the note, and all but the words goes.
 const back = Object.assign(document.createElement("button"), { type: "button", id: "back", textContent: "Bring it back", hidden: true });

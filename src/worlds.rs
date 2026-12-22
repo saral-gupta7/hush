@@ -184,9 +184,9 @@ impl Easel {
 }
 
 /// Part of a painting, to stand in for a photo on the sample pages.
-pub fn photo() -> Option<Pixels> {
+pub fn photo(id: &str) -> Option<Pixels> {
     let (w, h, data) =
-        rune::raster_rgba_contain(files("railway")?.0, 1800, 600, ImageLimits::new()).ok()?;
+        rune::raster_rgba_contain(files(id)?.0, 1800, 600, ImageLimits::new()).ok()?;
     let wide = (h * 7 / 4).min(w);
     let from = ((w - wide) / 2) as usize * 4;
     let cut = data
@@ -273,7 +273,10 @@ impl State {
         if self.home_banner().is_some() {
             return Some(bar + self.banner_height(pictures::HOME) - 20.);
         }
-        (self.settings.banner != NONE).then(|| (w * 0.155).clamp(132., 230.).min(h * 0.3).round())
+        // A compact page keeps a strip of it.
+        let k = if self.settings.compact { 0.56 } else { 1. };
+        (self.settings.banner != NONE)
+            .then(|| ((w * 0.155).clamp(132., 230.).min(h * 0.3) * k).round())
     }
     /// “Five notes in the ship’s log today”, or what the theme says on an empty day.
     pub fn tally(&self) -> String {

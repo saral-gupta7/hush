@@ -16,11 +16,11 @@ fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Pa
 /// A note's own line on the home page, roomy and compact, and the space text keeps from the edge of a
 /// highlight. All text on the page starts that far in, all boxes and hairlines at the column's own edge.
 const TALL: f32 = 36.;
-const TIGHT: f32 = 27.;
+const TIGHT: f32 = 26.;
 const INSET: f32 = 12.;
 /// The column that names each group beside a compact list, and the least room for one.
 const ASIDE: f32 = 112.;
-const ROOM: f32 = 600.;
+const ROOM: f32 = 560.;
 /// When a note was last touched, the way a person would put it.
 fn when(n: &Note) -> String {
     n.date.replace(" AM", " am").replace(" PM", " pm")
@@ -81,7 +81,7 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
         }
     };
     let wide = room > 560.;
-    let (size, weight) = if compact { (13.5, 480.) } else { (14., 520.) };
+    let (size, weight) = if compact { (13., 480.) } else { (14., 520.) };
     let title = marked(&n.title, &n.hits, size, weight, p.ink, p);
     let mut head = row().gap(11.).items_center().min_w(0.);
     if let Some(sign) = sign {
@@ -98,7 +98,7 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
     } else {
         line.child(head.max_w(room * if compact { 0.5 } else { 0.44 }).shrink())
             .child(
-                marked(more, at, if compact { 13.5 } else { 13. }, 400., p.soft, p)
+                marked(more, at, if compact { 12.5 } else { 13. }, 400., p.soft, p)
                     .grow(1.)
                     .flex_basis(0.)
                     .min_w(0.),
@@ -110,20 +110,21 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
         if wide && !compact && s.model.folder.is_empty() {
             line = line.child(code(folder, 12.5, p.soft).w(92.))
         }
-        line = line.child(code(when(n), 12.5, p.soft).align(rune::Align::End).w(62.))
+        let size = if compact { 12. } else { 12.5 };
+        line = line.child(code(when(n), size, p.soft).align(rune::Align::End).w(62.))
     }
     let first = i == 0 || s.model.notes[i - 1].group != n.group;
     let titled = first && !s.finding && !command;
     if aside {
         let mut name = row().w(ASIDE).h(TIGHT).px(INSET).items_center();
         if first {
-            name = name.child(label(&n.group, 13., 420., p.soft))
+            name = name.child(label(&n.group, 12.5, 420., p.soft))
         }
         return row()
             .w_full()
             .pt(match (first, i) {
-                (true, 0) => 10.,
-                (true, _) => 20.,
+                (true, 0) => 8.,
+                (true, _) => 14.,
                 _ => 0.,
             })
             .child(name)
@@ -205,11 +206,12 @@ pub fn query(s: &State, key: &'static str, hint: &str, size: f32, p: Palette) ->
 }
 /// The search line: the way into every note, and into a new one.
 fn search(s: &State, p: Palette) -> El {
-    const SIZE: f32 = 14.;
+    let tight = s.settings.compact;
+    let size: f32 = if tight { 13. } else { 14. };
     let line = row()
         .key("find")
         .w_full()
-        .h(40.)
+        .h(if tight { 32. } else { 40. })
         .pl(INSET)
         .pr(INSET)
         .gap(10.)
@@ -236,7 +238,7 @@ fn search(s: &State, p: Palette) -> El {
             .hover_border(p.ink.alpha(0.26))
             .on_press(|s: &mut State| s.act("find"))
             .child(
-                label("Find or start a note", SIZE, 420., p.soft)
+                label("Find or start a note", size, 420., p.soft)
                     .grow(1.)
                     .min_w(0.),
             )
@@ -247,7 +249,7 @@ fn search(s: &State, p: Palette) -> El {
     } else {
         format!("{} of {}", s.model.notes.len(), s.library.notes.len())
     };
-    line.child(query(s, "home-query", "Find or start a note", SIZE, p).h(SIZE * 1.32))
+    line.child(query(s, "home-query", "Find or start a note", size, p).h(size * 1.32))
         .child(code(count, 12., p.soft))
         .child(inside(s, p))
 }
@@ -446,11 +448,20 @@ fn visual(bar: El, count: usize, p: Palette, w: f32) -> El {
 /// The folders in sight, side by side on the hairline over the list. Each answers to its number, and
 /// the way back up stands before them.
 fn folders(s: &State, room: f32, p: Palette) -> El {
-    let mut line = row().key("chips").w_full().h(38.).gap(20.).px(INSET).child(
-        el().pin(Some(0.), None, Some(0.), Some(0.))
-            .h(1.)
-            .fill(p.line),
-    );
+    let tight = s.settings.compact;
+    let size = if tight { 12.5 } else { 13. };
+    let tall = if tight { 30. } else { 38. };
+    let mut line = row()
+        .key("chips")
+        .w_full()
+        .h(tall)
+        .gap(if tight { 16. } else { 20. })
+        .px(INSET)
+        .child(
+            el().pin(Some(0.), None, Some(0.), Some(0.))
+                .h(1.)
+                .fill(p.line),
+        );
     let (base, inner) = s.rail();
     let mut left = room - INSET * 2.;
     if !base.is_empty() {
@@ -472,7 +483,7 @@ fn folders(s: &State, room: f32, p: Palette) -> El {
                 .items_center()
                 .on_press(move |s: &mut State| s.act(&act))
                 .child(icon(&BACK, 11.).color(p.soft))
-                .child(label(name, 13., 440., p.soft).max_w(140.)),
+                .child(label(name, size, 440., p.soft).max_w(140.)),
         )
     }
     for (i, f) in std::iter::once(base).chain(inner).enumerate() {
@@ -501,7 +512,7 @@ fn folders(s: &State, room: f32, p: Palette) -> El {
         cell = cell.child(
             label(
                 name,
-                13.,
+                size,
                 if on { 520. } else { 440. },
                 if on { p.ink } else { p.soft },
             )
@@ -522,18 +533,25 @@ fn folders(s: &State, room: f32, p: Palette) -> El {
 const FADE: f32 = 64.;
 const GAP: f32 = 10.;
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
-    let room = (w - 48.).min(760.).round();
+    let tight = s.settings.compact;
+    let room = (w - 48.).min(if tight { 620. } else { 760. }).round();
     let pad = ((w - room) * 0.5).round();
     let art = s
         .sky_height(w, h, bar)
         .and_then(|tall| Some((worlds::over_home(s, w, tall, bar, p)?, tall)));
     let mut page = col().w_full().h_full().pb(editor::LOW + GAP);
-    let mut top = bar + 44.;
+    let mut top = bar + if tight { 22. } else { 44. };
     let over = art.is_some();
     if let Some((art, tall)) = art {
         page = page.child(art);
         // The title begins where the picture has all but gone.
-        top = tall + if s.home_banner().is_some() { 26. } else { 4. }
+        top = tall
+            + match (s.home_banner().is_some(), tight) {
+                (true, false) => 26.,
+                (true, true) => 16.,
+                (_, true) => 0.,
+                _ => 4.,
+            }
     }
     let folder = &s.model.folder;
     let name = if !folder.is_empty() {
@@ -558,12 +576,12 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         let n = s.shown();
         code(
             format!("{n} note{}", if n == 1 { "" } else { "s" }),
-            13.,
+            if tight { 12.5 } else { 13. },
             p.soft,
         )
     };
-    let name = label(name, 25., 600., p.ink).min_w(0.);
-    let line = if room > 620. {
+    let name = label(name, if tight { 17. } else { 25. }, 600., p.ink).min_w(0.);
+    let line = if room > 560. {
         row()
             .gap(20.)
             .items_baseline()
@@ -578,12 +596,21 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         .pt(top)
         .child(line.w_full().px(INSET));
     if meter {
-        head = head.child(row().px(INSET).pt(22.).child(meter::days(s, inner, p)))
+        head = head.child(
+            row()
+                .px(INSET)
+                .pt(if tight { 14. } else { 22. })
+                .child(meter::days(s, inner, p)),
+        )
     }
-    head = head.child(search(s, p).mt(if meter { 22. } else { 16. }));
+    head = head.child(search(s, p).mt(match (meter, tight) {
+        (true, false) => 22.,
+        (false, false) => 16.,
+        _ => 12.,
+    }));
     let tops = s.library.folders.iter().any(|f| !f.contains('/'));
     if !p.framed && tops && !s.finding {
-        head = head.child(folders(s, room, p).mt(10.))
+        head = head.child(folders(s, room, p).mt(if tight { 4. } else { 10. }))
     } else {
         head = head.child(el().h(6.))
     }

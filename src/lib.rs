@@ -10,7 +10,11 @@ mod panels;
 mod panes;
 mod pictures;
 mod quiet;
+mod rows;
+mod shots;
 mod sidebar;
+mod studio;
+mod update;
 mod vault;
 mod vim;
 mod welcome;
@@ -285,6 +289,10 @@ pub struct State {
     easel: worlds::Easel,
     /// A new pane is choosing its note. Holds the pane it was split from.
     splitting: Option<(usize, usize)>,
+    /// The finder is the small window over a pane, and what it opens takes the open tab.
+    here: bool,
+    /// Notes that were left, the last one at the end.
+    trail: Vec<String>,
     /// This search reads the text of notes as well as their names.
     deep: bool,
     /// The search field is in Normal mode, and when its last `j` was typed.
@@ -296,6 +304,17 @@ pub struct State {
     size: std::cell::Cell<(f32, f32)>,
     sizing: Option<pictures::Sizing>,
     cropping: Option<pictures::Cropping>,
+    /// The widths of a row of pictures while one of them changes, and what they were.
+    row: Vec<(usize, f32)>,
+    traded: Vec<(usize, f32)>,
+    /// How wide the open note's text is on screen.
+    column: std::cell::Cell<f32>,
+    /// A picture on its way to another place.
+    haul: Option<rows::Haul>,
+    update: update::Update,
+    /// The picture that fills the window, and what is being drawn on it.
+    viewing: Option<usize>,
+    marking: Option<studio::Marking>,
     /// A tab on its way from the bar to a place on the page.
     carried: Option<panes::Carry>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
@@ -443,8 +462,11 @@ impl State {
         self.demo_editor();
         self.size.set((1180., 780.));
         let file = std::path::PathBuf::from("/sample/moon.jpg");
-        self.pics
-            .put(&file, false, worlds::photo().unwrap_or_else(sample));
+        self.pics.put(
+            &file,
+            false,
+            worlds::photo("railway").unwrap_or_else(sample),
+        );
         self.found
             .insert(("Travel".into(), "moon.jpg".into()), file);
         let text = format!(
@@ -659,11 +681,6 @@ fn whisper(w: f32, p: Palette) -> El {
         ],
     )
 }
-/// The ground a control in the top bar stands on: firm enough to be read over a picture, and only a
-/// breath apart from a plain page.
-fn ground(p: Palette, much: f32) -> Color {
-    p.bg.mix(p.ink, much).alpha(0.84)
-}
 /// A theme by its painting, or its own small meter, with its name.
 fn swatch(t: &'static finder::Theme, on: bool, (w, h): (f32, f32), p: Palette) -> El {
     let tone = |i: usize| hex(&t.colors[i]).unwrap();
@@ -732,19 +749,34 @@ fn hint(keys: &[&str], what: &str, p: Palette) -> El {
 fn tool(sym: &'static Icon, id: &'static str, title: &'static str, p: Palette) -> El {
     button(icon(sym, 16.).color(p.soft), id, title, p)
 }
-/// What a tab stands on. Each has a ground of its own, so they can be told apart over any picture, and
-/// the open one is lit and edged.
+/// The bar's two capsules: frosted, and tinted by the theme, so they belong to whatever is behind them.
+fn capsule(p: Palette) -> El {
+    row()
+        .h(32.)
+        .px(2.)
+        .gap(1.)
+        .radius(9.)
+        .items_center()
+        .backdrop_blur(BackdropBlur::new(18.).saturate(1.5))
+        .fill(
+            p.bg.mix(p.accent, if p.light { 0.05 } else { 0.06 })
+                .alpha(if p.light { 0.7 } else { 0.58 }),
+        )
+        .border(1., p.accent.mix(p.ink, 0.5).alpha(0.13))
+}
+/// What a tab stands on: nothing, until it is the open one, which is lit in the theme's own colour.
 fn plate(e: El, on: bool, p: Palette) -> El {
     if on {
-        e.fill(
-            p.bg.mix(p.ink, if p.light { 0. } else { 0.065 })
-                .alpha(0.96),
-        )
-        .border(1., p.ink.alpha(if p.light { 0.16 } else { 0.2 }))
+        e.fill(p.accent.alpha(if p.light { 0.15 } else { 0.2 }))
     } else {
-        e.fill(p.bg.mix(p.ink, 0.035).alpha(0.68))
-            .hover_fill(p.bg.mix(p.ink, 0.08).alpha(0.86))
+        e.hover_fill(p.accent.alpha(0.09))
     }
+}
+/// A hairline between two tabs that are both at rest.
+fn seam(shown: bool, p: Palette) -> El {
+    el().size(1., 14.)
+        .inert()
+        .fill(p.ink.alpha(if shown { 0.13 } else { 0. }))
 }
 /// One open note, by name. A dot follows it while it holds changes that aren't saved yet, and the
 /// close button takes the dot's place under the pointer.
@@ -786,9 +818,9 @@ fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
         .max_w(most)
         .shrink()
         .min_w(68.)
-        .pl(11.)
+        .pl(10.)
         .pr(5.)
-        .gap(4.)
+        .gap(7.)
         .radius(7.)
         .items_center()
         .hover_group()
@@ -800,13 +832,17 @@ fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
             cell = cell.opacity(0.45).cursor(rune::Cursor::Grabbing)
         }
     }
+    if most > 96. {
+        let sign = s.tab_note(i).kind.icon();
+        cell = cell.child(icon(sign, 13.).color(if on { p.accent } else { p.soft }))
+    }
     plate(cell, on, p)
         .child(
             label(
                 &name,
                 13.,
                 if on { 560. } else { 460. },
-                if on { p.ink } else { p.body },
+                if on { p.ink } else { p.body.alpha(0.92) },
             )
             .grow(1.)
             .shrink()
@@ -814,32 +850,27 @@ fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
         )
         .child(slot)
 }
-/// The bar along the top: the sidebar's switch, home under the theme's emblem, the open notes, and on
-/// the right the way to everything else. It has no ground of its own, so the picture runs behind it.
+/// The bar along the top, in two capsules. On the left the sidebar's switch, home under the theme's
+/// emblem and the open notes; on the right the way to everything else.
 fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let editor = s.base() == "editor";
     // Room for the traffic lights, which keep their size when the app zooms.
-    let lights = if p.framed { 10. } else { 86. / s.settings.zoom };
-    let quiet = p.body.alpha(0.82);
+    let lights = if p.framed { 10. } else { 84. / s.settings.zoom };
+    let quiet = p.body.alpha(0.86);
+    let lit = p.accent.alpha(0.1);
     let tool = |sym: &'static Icon, id: &'static str, title: &'static str| {
-        button(icon(sym, 16.).color(quiet), id, title, p).hover_fill(ground(p, 0.04))
+        button(icon(sym, 16.).color(quiet), id, title, p).hover_fill(lit)
     };
-    let mut bar = row()
-        .key("toolbar")
-        .absolute(0., 0.)
-        .size(w, h)
-        .pl(lights)
-        .gap(3.)
-        .items_center();
-    let mut used = lights;
+    let mut left = capsule(p).key("bar-left").min_w(0.).shrink();
+    let mut used = lights + 8.;
     if w >= 820. || p.framed {
         let title = if p.framed {
             "Hide sidebar  ⌘\\"
         } else {
             "Show sidebar  ⌘\\"
         };
-        bar = bar.child(tool(&SIDE, "sidebar", title));
-        used += 33.
+        left = left.child(tool(&SIDE, "sidebar", title));
+        used += 31.
     }
     let mut home = row()
         .key("all")
@@ -860,36 +891,41 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
             if editor { quiet } else { p.accent },
         ));
     home = if editor {
-        home.hover_fill(ground(p, 0.04))
+        home.hover_fill(lit)
     } else {
         plate(home.pr(11.), true, p).child(label("Home", 13., 560., p.ink))
     };
-    bar = bar.child(home);
-    used += if editor { 35. } else { 82. };
+    left = left.child(home);
+    used += if editor { 33. } else { 80. };
     // What stands at the right end, by how much room there is.
     let field = editor && w >= 700.;
-    let tail = match (editor, field) {
-        (true, true) => 172.,
-        (true, false) => 76.,
+    let named = !editor && w >= 640.;
+    let tail = match (editor, field, named) {
+        (true, true, _) => 168.,
+        (true, ..) => 80.,
+        (_, _, true) => 250.,
         _ => 160.,
     };
     let count = s.tabs.len();
     if count > 0 {
         // As many as stay readable, keeping the open one in view.
-        let room = w - used - tail - 40.;
-        let fit = ((room / 112.) as usize).clamp(1, count);
+        let room = w - used - tail - 44.;
+        let fit = ((room / 116.) as usize).clamp(1, count);
         let room = if count > fit { room - 36. } else { room };
         let most = (room / fit as f32 - 3.).clamp(72., 210.);
         let from = (s.tab + 1).saturating_sub(fit).min(count - fit);
         let mut strip = row()
             .key("tabs")
             .role("tablist")
-            .gap(3.)
+            .gap(1.)
             .items_center()
             .min_w(0.)
             .shrink();
+        let on = |i: usize| editor && i == s.tab;
         for i in from..from + fit {
-            strip = strip.child(tab(s, i, editor && i == s.tab, most, p))
+            // The first one is parted from home, which is lit on its own page.
+            let rest = !on(i) && if i == from { editor } else { !on(i - 1) };
+            strip = strip.child(seam(rest, p)).child(tab(s, i, on(i), most, p))
         }
         if count > fit {
             strip = strip.child(row().w(32.).center().child(code(
@@ -898,66 +934,83 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
                 quiet,
             )))
         }
-        bar = bar.child(strip)
+        left = left.child(strip)
     }
     if editor {
-        bar =
-            bar.child(tool(&PLUS, "bar-new", "New note  ⌘N").on_press(|s: &mut State| s.act("new")))
+        left = left
+            .child(tool(&PLUS, "bar-new", "New note  ⌘N").on_press(|s: &mut State| s.act("new")))
     }
-    bar = bar.child(space().h_full().window_drag());
-    let end = row().h_full().pr(10.).gap(3.).items_center();
-    let pill = |id: &'static str, name: &'static str, keys: &'static str| {
+    let cell = |id: &'static str, name: &'static str| {
         row()
             .key(id)
             .role("button")
             .label(name)
             .h(28.)
-            .px(11.)
-            .gap(9.)
+            .px(9.)
+            .gap(8.)
             .radius(7.)
             .items_center()
-            .fill(ground(p, 0.03))
-            .hover_fill(ground(p, 0.07))
+            .hover_fill(lit)
             .press_scale(0.97)
             .motion(tok::motion::SNAPPY)
-            .child(label(name, 12.5, 480., p.body).grow(1.).min_w(0.))
-            .child(chord(keys, 11.5, p.soft))
     };
-    bar.child(if !editor {
-        let (sign, title) = if s.settings.compact {
-            (&CARDS, "Roomy list  c")
-        } else {
-            (&ROWS, "Compact list  c")
-        };
-        end.child(tool(sign, "compact", title))
-            .child(pill("new", "New note", "⌘N").on_press(|s: &mut State| s.act("new")))
-    } else {
+    let right = capsule(p).key("bar-right").gap(2.);
+    let right = if editor {
         let find = if field {
-            // A line and not a slab: what is behind it stays in view.
-            row()
-                .key("bar-find")
-                .role("button")
-                .label("Find a note")
-                .h(28.)
-                .pl(9.)
-                .pr(4.)
-                .gap(8.)
-                .radius(8.)
-                .items_center()
-                .fill(p.bg.alpha(0.28))
-                .border(1., p.ink.alpha(0.11))
-                .hover_border(p.ink.alpha(0.24))
-                .press_scale(0.97)
-                .motion(tok::motion::SNAPPY)
-                .child(icon(&FIND, 13.).color(p.soft))
-                .child(label("Find", 12.5, 460., p.body).pr(10.))
-                .child(keycap("⌘K", p))
+            cell("bar-find", "Find a note")
+                .child(icon(&FIND, 13.).color(p.accent))
+                .child(label("Find", 12.5, 480., p.body))
+                .child(chord("⌘K", 11.5, p.soft))
         } else {
             tool(&FIND, "bar-find", "Find a note  ⌘K")
         };
-        end.child(find.on_press(|s: &mut State| s.act("find")))
+        right
+            .child(find.on_press(|s: &mut State| s.act("find")))
             .child(tool(&SPLIT, "pane-right", "Split to the right  ⌘D"))
-    })
+    } else {
+        // The switch says what it does, and is lit while it is on.
+        let on = s.settings.compact;
+        let tone = if on { p.accent } else { quiet };
+        let mut compact = cell("compact", "Compact")
+            .help(airy(if on {
+                "Back to roomy  c"
+            } else {
+                "Compact page  c"
+            }))
+            .on_press(|s: &mut State| s.act("compact"))
+            .child(icon(&ROWS, 14.).color(tone));
+        if named {
+            compact = compact
+                .child(label(
+                    "Compact",
+                    12.5,
+                    480.,
+                    if on { p.ink } else { p.body },
+                ))
+                .child(chord("C", 11.5, p.soft))
+        }
+        if on {
+            compact = compact.fill(p.accent.alpha(if p.light { 0.15 } else { 0.2 }))
+        }
+        right.child(compact).child(
+            cell("new", "New note")
+                .on_press(|s: &mut State| s.act("new"))
+                .child(icon(&PLUS, 14.).color(quiet))
+                .child(label("New note", 12.5, 480., p.body))
+                .child(chord("⌘N", 11.5, p.soft)),
+        )
+    };
+    row()
+        .key("toolbar")
+        .absolute(0., 0.)
+        .size(w, h)
+        .pl(lights)
+        .pr(8.)
+        .gap(8.)
+        .items_center()
+        .child(left)
+        .child(space().h_full().window_drag())
+        .child(right)
 }
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
@@ -1000,9 +1053,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         sidebar::frame(s, p, (w, h), bar)
     };
     if s.model.page == "finder" && s.splitting.is_none() {
-        root = finder::notes(s, root, p, w, h)
+        root = if s.here {
+            finder::here(s, root, p, (w, h), bar)
+        } else {
+            finder::notes(s, root, p, w, h)
+        }
     }
-    let root = panels::overlay(s, root, p, w, h);
+    if let Some(picture) = rows::hauled(s, p) {
+        root = root.child(picture)
+    }
+    let root = panels::overlay(s, studio::view(s, root, w, h), p, w, h);
+    let root = match update::card(s, p, w, h) {
+        Some(card) if s.viewing.is_none() && s.panel.is_empty() => root.child(card),
+        _ => root,
+    };
     match toast(s, p, w, h, editor::LOW + 4.) {
         Some(t) => root.child(t),
         None => root,
@@ -1194,6 +1258,46 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.demo_picture("![Moon|420](moon.jpg#xywh=percent:18,10,56,74)")
             }),
+            // Three pictures in two rows, one of them turned.
+            ("row", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon](moon.jpg#xywh=percent:18,10,56,74) ![Moon](moon.jpg)\n\n![Moon|240](moon.jpg#rotate=90&flip=x&align=center)")
+            }),
+            ("large", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon over the river|420](moon.jpg)\n\n![Again](moon.jpg)");
+                s.enlarge(s.edit.focus)
+            }),
+            ("markup", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon over the river|420](moon.jpg)");
+                s.demo_marks()
+            }),
+            // A block of code, and the word that there is a new version.
+            ("code", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(
+                    "# Serving the page\n\nTwo lines are enough.\n\n```sh\ncd web\npython3 -m http.server\n```\n\nThen open it in a browser.\n",
+                );
+                s.edit.set_caret(20)
+            }),
+            ("update", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.demo_update()
+            }),
+            // For the site.
+            ("shot-home", |s| *s = State::shot("home")),
+            ("shot-write", |s| *s = State::shot("write")),
+            ("shot-code", |s| *s = State::shot("code")),
+            ("shot-row", |s| *s = State::shot("row")),
+            ("shot-size", |s| *s = State::shot("size")),
+            ("shot-all", |s| *s = State::shot("all")),
+            ("shot-vim", |s| *s = State::shot("vim")),
+            ("shot-page", |s| *s = State::shot("page")),
+            ("shot-note", |s| *s = State::shot("note")),
             ("rename", |s| {
                 *s = State::demo();
                 s.model.page = "all".into();
@@ -1233,6 +1337,28 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("library-sidebar", |s| {
                 *s = State::demo();
+                s.settings.sidebar = true;
+                s.model.page = "all".into();
+                s.refresh()
+            }),
+            // The small window that opens a note in this tab.
+            ("here", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                for i in [3, 1] {
+                    let n = s.library.notes[i].clone();
+                    s.open(n)
+                }
+                let n = s.library.notes[0].clone();
+                s.open(n);
+                s.previous = "editor".into();
+                s.model.page = "finder".into();
+                s.here = true;
+                s.refresh()
+            }),
+            ("compact-sidebar", |s| {
+                *s = State::demo();
+                s.settings.compact = true;
                 s.settings.sidebar = true;
                 s.model.page = "all".into();
                 s.refresh()

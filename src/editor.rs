@@ -1,4 +1,5 @@
 use super::*;
+use crate::pictures::{Look, Side};
 use regex::Regex;
 use std::{
     fs,
@@ -86,6 +87,8 @@ struct Styles {
     faces: Vec<Face>,
     /// Pictures written into the text, outside code.
     embeds: Vec<Range<usize>>,
+    /// Blocks of code: their first line, and what is in them.
+    codes: Vec<(Range<usize>, Range<usize>)>,
 }
 /// Obsidian callout colours, softened toward the theme.
 fn callout_color(kind: &str, p: Palette) -> Color {
@@ -161,6 +164,8 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         // Fenced code: a tinted block, mono text, light token colours.
         if let Some((open, opened, tick)) = fence {
             if trimmed.starts_with(tick) {
+                let body = (opened + 1).min(a)..a.saturating_sub(1).max((opened + 1).min(a));
+                out.codes.push((open..opened, body));
                 // The fences show only while the cursor is somewhere in the block.
                 if !active.is_some_and(|i| (open..=b).contains(&i)) {
                     let ticks = source[open..opened].len()
@@ -1095,6 +1100,49 @@ struct Leaf<'a> {
     top: f32,
     art: Option<El>,
 }
+/// Copies what is in a block of code.
+fn copy_code(at: usize, words: String, p: Palette) -> El {
+    row()
+        .key(format!("code-{at}"))
+        .role("button")
+        .label("Copy code")
+        .help(airy("Copy code  ⇧⌘C"))
+        .size(26., 26.)
+        .radius(6.)
+        .center()
+        .hover_fill(p.ink.alpha(0.08))
+        .press_scale(0.94)
+        .motion(tok::motion::SNAPPY)
+        .on_press(move |s: &mut State, tx: &mut Tx| s.copy_words(&words, tx))
+        .child(icon(&COPY, 14.).color(p.soft))
+}
+impl State {
+    fn copy_words(&mut self, words: &str, tx: &mut Tx) {
+        tx.copy(words);
+        let n = words.lines().count();
+        let s = if n == 1 { "" } else { "s" };
+        self.notify(format!("Copied {n} line{s} of code"), tx)
+    }
+    /// What is in the block of code the cursor is in, or in the only one there is.
+    pub fn code_here(&self) -> Option<&str> {
+        let src = &self.edit.text;
+        let all = styles(src, 16., self.palette(), None).codes;
+        let at = self.edit.focus;
+        let here = all
+            .iter()
+            .find(|(first, words)| {
+                at >= first.start && at <= line_at(src, (words.end + 1).min(src.len())).1
+            })
+            .or(if all.len() == 1 { all.first() } else { None })?;
+        Some(&src[here.1.clone()])
+    }
+    pub fn copy_block(&mut self, tx: &mut Tx) {
+        match self.code_here().map(str::to_owned) {
+            Some(words) => self.copy_words(&words, tx),
+            None => self.notify("Put the cursor in a block of code first", tx),
+        }
+    }
+}
 fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let Leaf {
         uid,
@@ -1111,6 +1159,9 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     // Equal margins left and right, the column never wider than the window allows.
     let gutter = if w < 640. { 28. } else { 56. };
     let width = s.settings.width.min(w - gutter * 2.);
+    if live {
+        s.column.set(width)
+    }
     let style = font(size, 400.).lh(size * 1.6);
     let mode = s.settings.vim.then(|| s.vim.mode());
     let insert = mode.is_none_or(vim::Mode::typing);
@@ -1158,6 +1209,17 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     }
     // Normal mode: a solid block over the character under the cursor, like Neovim.
     let normal = matches!(mode, Some(vim::Mode::Normal | vim::Mode::Command));
+    let spots: Vec<_> = pictures.iter().map(|x| x.0.clone()).collect();
+    let runs = rows::runs(src, &spots);
+    // Pictures of a row stand together, so the space between them goes.
+    for run in runs.iter().filter(|r| r.len() > 1) {
+        let whole = !pictures[run.clone()]
+            .iter()
+            .any(|x| !reading && s.raw == Some(x.0.start));
+        for pair in spots[run.clone()].windows(2).filter(|_| whole) {
+            md.hidden.push(pair[0].end..pair[1].start)
+        }
+    }
     let on_picture = pictures.iter().any(|x| x.3);
     let on_char = (live && normal && !on_picture && !s.dark)
         .then(|| block(src, s.edit.focus))
@@ -1191,6 +1253,13 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         let end = src.find('\n').map_or(src.len(), |x| x + 1);
         md.hidden.push(0..end);
     }
+    // A code block being read begins with a line of its own: its language, and a way to copy it.
+    if reading {
+        for (first, _) in &md.codes {
+            md.hidden.push(first.clone())
+        }
+    }
+    let codes = std::mem::take(&mut md.codes);
     let mut body = if reading {
         rich(src.to_owned(), md.spans).font(style).selectable(live)
     } else {
@@ -1251,73 +1320,145 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
     }
-    for (range, e, look, on) in pictures {
+    for (first, words) in codes.into_iter().filter(|_| live) {
+        let copy = copy_code(first.start, src[words].to_owned(), p);
+        if reading {
+            let name = src[first.clone()].trim().trim_start_matches(['`', '~']);
+            let line = row()
+                .w_full()
+                .h_full()
+                .items_center()
+                .child(code(name, size * 0.8, p.soft).grow(1.).min_w(0.))
+                .child(copy);
+            body = body.inline(
+                first.start,
+                rune::InlineBox::new(width, size * 1.5).align(rune::InlineAlign::TextTop),
+                line,
+            )
+        } else {
+            // It hangs on the block's first line, over which it is drawn.
+            let line = size * 1.6;
+            body = body.line_widget(
+                first.end,
+                0.5,
+                el().size(width, 0.5)
+                    .child(copy.absolute(width - 26., 0.25 - line * 0.5 - 13.)),
+            )
+        }
+    }
+    let mut pictures: Vec<_> = pictures.into_iter().map(Some).collect();
+    for run in runs {
+        let set: Vec<_> = pictures[run].iter_mut().filter_map(Option::take).collect();
         // Until it is read, a picture holds a quiet space of the usual shape.
-        let (x, y) = match &look {
-            crate::pictures::Look::Ready(px) => crate::pictures::shape(px, e.crop),
-            crate::pictures::Look::Wait => (width, width * 0.5),
-        };
-        let (x, y) = crate::pictures::fit((x, y), s.width_of(range.start, e.wide), width);
-        let mut pic = match &look {
-            crate::pictures::Look::Ready(px) => crate::pictures::show(px, e.crop, (x, y)),
-            crate::pictures::Look::Wait => el().size(x, y).radius(6.).fill(p.ink.alpha(0.05)),
-        }
-        .key(format!("picture-{}", range.start))
-        .label(e.alt);
-        let corners = live && matches!(look, crate::pictures::Look::Ready(_));
-        if on && !corners {
-            pic = pic.border(1.5, tone)
-        }
-        let mut cut = s.cropping.filter(|c| live && c.at == range.start);
-        if let Some(c) = &mut cut {
-            // A pane can be narrower than the window was thought to be.
-            let k = (width / c.size.0).min(1.);
-            c.size = (c.size.0 * k, c.size.1 * k)
-        }
-        let frame = |pic: El| {
-            if let Some(c) = cut
-                && let crate::pictures::Look::Ready(px) = &look
-            {
-                let tall = c.size.1 + crate::pictures::CROP_FOOT;
-                (crate::pictures::cropper(c, px, p), tall)
-            } else if corners {
-                let look = (on, tone, p);
-                crate::pictures::framed(s, range.start, (x, y), width, pic, look)
-            } else {
-                (pic, y)
+        let shapes: Vec<_> = set
+            .iter()
+            .map(|(range, e, look, _)| {
+                let shape = match look {
+                    Look::Ready(px) => crate::pictures::shape(px, e.crop, e.pose),
+                    Look::Wait => (width, width * 0.5),
+                };
+                let wide = if live {
+                    s.width_of(range.start, e.wide)
+                } else {
+                    e.wide
+                };
+                (shape, wide)
+            })
+            .collect();
+        let sizes = rows::sizes(&shapes, width);
+        let (head, foot) = (set[0].0.start, set[set.len() - 1].0.end);
+        let side = set[0].1.pose.side;
+        let alone = set.len() == 1;
+        // Only a picture with nothing else on its line can stand on a side of it.
+        let (a, b) = line_at(src, head);
+        let bare = src[a..head].trim().is_empty() && src[foot..b].trim().is_empty();
+        let mut line = row().items_start();
+        let (mut tall, mut wide) = (0f32, 0f32);
+        for (i, ((range, e, look, on), (x, y))) in set.into_iter().zip(sizes).enumerate() {
+            let (start, end) = (range.start, range.end);
+            if i > 0 && live {
+                let before = spots
+                    .iter()
+                    .rfind(|r| r.start < start)
+                    .map_or(0, |r| r.start);
+                line = line.child(rows::gap(before, start, y.min(tall.max(1.)), p));
+                wide += rows::GAP
+            } else if i > 0 {
+                line = line.child(el().size(rows::GAP, 1.));
+                wide += rows::GAP
             }
-        };
+            let mut pic = match &look {
+                Look::Ready(px) => crate::pictures::show(px, e.crop, e.pose, (x, y)),
+                Look::Wait => el().size(x, y).radius(6.).fill(p.ink.alpha(0.05)),
+            }
+            .key(if live {
+                format!("picture-{start}")
+            } else {
+                format!("picture-{uid}-{start}")
+            })
+            .label(e.alt);
+            if live {
+                // A press makes it as large as the window. A drag takes it somewhere else.
+                pic = pic
+                    .on_press(move |s: &mut State| s.enlarge(start))
+                    .cursor(rune::Cursor::ZoomIn);
+                if !reading {
+                    pic = pic.on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
+                        s.haul_picture(start, (x, y), d, tx)
+                    });
+                    if s.haul.as_ref().is_some_and(|h| h.at == start) {
+                        pic = pic.opacity(0.4)
+                    }
+                }
+            }
+            let cut = s.cropping.filter(|c| live && c.at == start).map(|mut c| {
+                // A pane can be narrower than the window was thought to be.
+                let k = (width / c.size.0).min(1.);
+                c.size = (c.size.0 * k, c.size.1 * k);
+                c
+            });
+            let ready = matches!(look, Look::Ready(_));
+            let (pic, high, broad) = match (&look, cut) {
+                (Look::Ready(px), Some(c)) => {
+                    let high = c.size.1 + crate::pictures::CROP_FOOT;
+                    (crate::pictures::cropper(c, px, p), high, c.size.0)
+                }
+                _ if ready && live => {
+                    let side = alone.then_some(if bare { side } else { Side::Left });
+                    let look = (on, tone, p);
+                    let (pic, high) =
+                        crate::pictures::framed(s, start, (x, y), width, pic, side, look);
+                    (pic, high, x)
+                }
+                _ if on => (pic.border(1.5, tone), y, x),
+                _ => (pic, y, x),
+            };
+            debug_assert!(end <= foot);
+            tall = tall.max(high);
+            wide += broad;
+            line = line.child(pic)
+        }
+        if bare {
+            line = line.w_full();
+            line = match side {
+                Side::Left => line,
+                Side::Center => line.justify_center(),
+                Side::Right => line.justify_end(),
+            }
+        }
+        if live {
+            line = line.key(format!("line-of-{head}"))
+        }
         if reading {
             // A real element, not `inline_image`: those are dropped after a second and a half of slow
             // scrolling, since the framework keeps the text's drawing without keeping its pictures.
-            let (pic, tall) = frame(pic);
-            let slot = rune::InlineBox::new(cut.map_or(x, |c| c.size.0), tall)
+            let slot = rune::InlineBox::new(if bare { width } else { wide }, tall)
                 .align(rune::InlineAlign::TextTop);
-            body = body.inline(range.start, slot, pic);
+            body = body.inline(head, slot, line);
             continue;
         }
-        let (start, end) = (range.start, range.end);
-        let pic = pic
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                s.edit
-                    .set_caret(if s.settings.vim && !s.vim.mode().typing() {
-                        start
-                    } else {
-                        end
-                    });
-                tx.focus("editor", false)
-            })
-            .on_double_press(move |s: &mut State| {
-                s.edit.set_caret(end);
-                s.raw = Some(start)
-            });
-        let (pic, tall) = frame(pic);
         // A field can't hold pictures in its text, so they sit under their own, now empty, line.
-        body = body.line_widget(
-            range.end,
-            tall + 10.,
-            row().w_full().items_start().child(pic),
-        )
+        body = body.line_widget(foot, tall + 10., line)
     }
     let mut page = col().w_full().items_center();
     if let Some(art) = art {

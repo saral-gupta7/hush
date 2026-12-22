@@ -3061,3 +3061,461 @@ fn the_paragraph_being_written_keeps_its_ink() {
     assert_eq!(&t[at(8)], "One\ntwo\n");
     assert_eq!(crate::editor::paragraph("", 0), 0..0);
 }
+
+/// The demo's picture in a note of its own, with the cursor on the first.
+fn album(md: &str) -> Window {
+    let mut win = Window::new();
+    let md = md.to_owned();
+    win.0.update(move |s, tx| {
+        s.demo_picture(&md);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win.step();
+    win
+}
+fn words(win: &Window) -> String {
+    let text = &win.0.state.edit.text;
+    let text = &text[text.find("![").unwrap()..];
+    text.trim_end_matches("We stayed until the last boat.\n")
+        .trim_end()
+        .to_owned()
+}
+#[test]
+fn a_pose_is_written_into_the_link() {
+    use crate::pictures::{Pose, Side, embeds, with_file, with_shape};
+    let turned = Pose {
+        turn: 1,
+        flip: true,
+        side: Side::Center,
+    };
+    for (md, crop, out) in [
+        (
+            "![A](a.png)",
+            None,
+            "![A](a.png#rotate=90&flip=x&align=center)",
+        ),
+        (
+            "![A|90](a.png \"T\")",
+            Some([0.1, 0., 0.5, 0.5]),
+            "![A|90](a.png#xywh=percent:10,0,50,50&rotate=90&flip=x&align=center \"T\")",
+        ),
+        (
+            "![[a.png|90]]",
+            None,
+            "![[a.png#rotate=90&flip=x&align=center|90]]",
+        ),
+    ] {
+        assert_eq!(with_shape(md, crop, turned), out);
+        let e = embeds(out).next().unwrap();
+        assert_eq!((e.file.as_str(), e.crop, e.pose), ("a.png", crop, turned));
+        assert_eq!(with_shape(out, None, Pose::default()), md);
+    }
+    assert_eq!(
+        with_file("![A|9](Shots/a%20b.png#rotate=90 \"T\")", "a b-marked.png"),
+        "![A|9](Shots/a%20b-marked.png#rotate=90 \"T\")"
+    );
+    assert_eq!(
+        with_file("![[a.png#flip=x|9]]", "a-marked.png"),
+        "![[a-marked.png#flip=x|9]]"
+    );
+    // Four turns, or two flips, are none, whatever came before.
+    for start in [Pose::default(), turned] {
+        let mut p = start;
+        (0..4).for_each(|_| p = p.turned());
+        assert_eq!(p, start);
+        assert_eq!(start.mirrored().mirrored(), start);
+        let part = [0.1, 0.2, 0.3, 0.4];
+        let back = p.source(p.seen(part));
+        assert!(part.iter().zip(back).all(|(a, b)| (a - b).abs() < 1e-5));
+    }
+}
+#[test]
+fn pictures_share_a_row_by_keys_and_part_again() {
+    let mut win = album("![A](moon.jpg)\n\n![B](moon.jpg)\n\n![C](moon.jpg)");
+    win.type_keys("J");
+    assert_eq!(
+        words(&win),
+        "![A](moon.jpg) ![B](moon.jpg)\n\n![C](moon.jpg)"
+    );
+    let all = win.state().gallery();
+    let row = win.state().row_at(all[0]);
+    assert_eq!(row.len(), 2);
+    let sum = row[0].1 + row[1].1;
+    let column = win.state().column.get();
+    assert!(
+        (sum + crate::rows::GAP - column).abs() < 1.,
+        "{sum} of {column}"
+    );
+    let y = |win: &Window, i: usize| {
+        win.0
+            .find(&format!("picture-{}", win.state().gallery()[i]))
+            .unwrap()
+            .1
+    };
+    assert!((y(&win, 0) - y(&win, 1)).abs() < 1.);
+    // Along the row, and out of it.
+    win.type_keys("l");
+    assert_eq!(win.state().edit.focus, all[1]);
+    win.type_keys("K");
+    assert_eq!(
+        words(&win),
+        "![A](moon.jpg)\n\n![B](moon.jpg)\n\n![C](moon.jpg)"
+    );
+    assert!(win.state().embed_at(win.state().edit.focus).unwrap().alt == "B");
+    win.type_keys("u");
+    assert_eq!(
+        words(&win),
+        "![A](moon.jpg) ![B](moon.jpg)\n\n![C](moon.jpg)"
+    );
+}
+#[test]
+fn a_picture_is_dragged_beside_another_and_the_gap_trades_width() {
+    let mut win = album("![A|200](moon.jpg)\n\n![B|200](moon.jpg)");
+    let all = win.state().gallery();
+    let from = win.0.find(&format!("picture-{}", all[1])).unwrap();
+    let to = win.0.find(&format!("picture-{}", all[0])).unwrap();
+    // On the left half of A, so it goes before it.
+    win.drag(from, (to.0 - 60., to.1), true);
+    assert!(words(&win).starts_with("![B"), "{}", words(&win));
+    assert_eq!(words(&win).lines().count(), 1, "{}", words(&win));
+    assert!(win.state().viewing.is_none(), "a drag isn't a press");
+    let left = win.state().gallery()[0];
+    let was = win.state().row_at(left);
+    let (x, y) = win.0.find(&format!("gap-{left}")).unwrap();
+    win.drag((x, y), (x + 40., y), true);
+    let now = win.state().row_at(win.state().gallery()[0]);
+    assert!((now[0].1 - was[0].1 - 40.).abs() < 1.5, "{was:?} {now:?}");
+    assert!((now[1].1 - was[1].1 + 40.).abs() < 1.5, "{was:?} {now:?}");
+}
+#[test]
+fn a_picture_turns_flips_and_picks_a_side() {
+    let mut win = album("![A|200](moon.jpg)");
+    let x = |win: &Window| {
+        win.0
+            .find(&format!("picture-{}", win.state().gallery()[0]))
+            .unwrap()
+            .0
+    };
+    let left = x(&win);
+    win.type_keys(">");
+    let mid = x(&win);
+    win.type_keys(">");
+    assert!(left + 40. < mid && mid + 40. < x(&win));
+    assert_eq!(words(&win), "![A|200](moon.jpg#align=right)");
+    win.type_keys("<<<rrrrff");
+    assert_eq!(words(&win), "![A|200](moon.jpg)");
+    // Sideways it snaps to the nearest of the three.
+    let from = win
+        .0
+        .find(&format!("picture-{}", win.state().gallery()[0]))
+        .unwrap();
+    win.drag(from, (from.0 + (mid - left) * 0.9, from.1), true);
+    (0..60).for_each(|_| win.step());
+    assert_eq!(words(&win), "![A|200](moon.jpg#align=center)");
+    win.type_keys("r");
+    assert!(
+        words(&win).contains("rotate=90&align=center"),
+        "{}",
+        words(&win)
+    );
+}
+#[test]
+fn a_picture_fills_the_window_and_the_keys_stay_with_it() {
+    let mut win = album("![A](moon.jpg)\n\n![B](moon.jpg)");
+    let was = win.state().edit.text.clone();
+    let all = win.state().gallery();
+    win.click(&format!("picture-{}", all[0]));
+    assert_eq!(win.state().viewing, Some(all[0]));
+    assert!(win.0.find("viewer").is_some());
+    for (key, at) in [(Key::Right, 1), (Key::Right, 0), (Key::Left, 1)] {
+        win.send(key);
+        assert_eq!(win.state().viewing, Some(all[at]));
+    }
+    win.type_keys("kzxi");
+    assert_eq!(win.state().edit.text, was, "nothing reaches the note");
+    win.type_keys("\x1b");
+    assert!(win.state().viewing.is_none());
+    assert_eq!(
+        win.state().edit.focus,
+        all[0],
+        "the cursor is on the one last seen"
+    );
+    win.type_keys(" ");
+    assert!(win.state().viewing.is_some());
+    win.type_keys("r ");
+    assert!(win.state().viewing.is_none());
+    assert!(words(&win).starts_with("![A](moon.jpg#rotate=90)"));
+    // The same without Vim, and while reading.
+    win.0.update(|s, _| {
+        s.settings.vim = false;
+        s.vim.reset(false);
+        s.reading = true
+    });
+    win.send(Key::Command('y'));
+    assert!(win.state().viewing.is_some());
+    win.send(Key::Command('y'));
+    assert!(win.state().viewing.is_none());
+}
+#[test]
+fn marks_make_a_new_picture_and_leave_the_original() {
+    let d = tempdir().unwrap();
+    png(&d.path().join("a.jpg"));
+    fs::write(d.path().join("a-marked.png"), "someone else's").unwrap();
+    fs::write(d.path().join("n.md"), "Hi\n\n![A](a.jpg#rotate=90)\n").unwrap();
+    let original = fs::read(d.path().join("a.jpg")).unwrap();
+    let mut win = on_disk(d.path(), "n.md");
+    developed(&mut win, "a.jpg");
+    let at = win.state().gallery()[0];
+    win.0.update(move |s, tx| {
+        s.edit.set_caret(at);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win.type_keys("m");
+    assert!(win.state().marking.is_some());
+    // A box by keys: put, moved, sized, coloured, then an arrow by hand.
+    win.type_keys("2llJJc");
+    let m = &win.state().marking.as_ref().unwrap().marks;
+    assert_eq!((m.len(), m[0].tone), (1, 1));
+    win.type_keys("\x1b1xunx2");
+    let (x, y) = win.0.find("mark-sheet").unwrap();
+    win.drag((x - 20., y - 20.), (x + 15., y + 10.), true);
+    assert_eq!(win.state().marking.as_ref().unwrap().marks.len(), 2);
+    win.send(Key::Enter);
+    win.step();
+    assert!(win.state().marking.is_none() && win.state().viewing.is_none());
+    assert_eq!(win.state().error, "");
+    // Someone else's file is left alone, and so is the original.
+    assert_eq!(words(&win), "![A](a-marked-2.png#rotate=90)");
+    assert_eq!(fs::read(d.path().join("a.jpg")).unwrap(), original);
+    assert_eq!(
+        fs::read(d.path().join("a-marked.png")).unwrap(),
+        b"someone else's"
+    );
+    let made = d.path().join("a-marked-2.png");
+    let first = fs::read(&made).unwrap();
+    // It can be drawn on again: the marks are still separate ones, on the original.
+    developed(&mut win, "a-marked-2.png");
+    win.type_keys("m");
+    assert_eq!(win.state().marking.as_ref().unwrap().marks.len(), 2);
+    win.type_keys("nx");
+    win.send(Key::Enter);
+    win.step();
+    assert_eq!(words(&win), "![A](a-marked-2.png#rotate=90)");
+    assert_ne!(fs::read(&made).unwrap(), first);
+    // Leaving takes a second press when something would be lost.
+    win.type_keys("m3\x1b\x1b");
+    assert!(win.state().marking.is_some());
+    win.type_keys("\x1b");
+    assert!(win.state().marking.is_none());
+    // Without marks the original comes back.
+    win.type_keys("\x1bmnx");
+    win.send(Key::Enter);
+    win.step();
+    assert_eq!(words(&win), "![A](a.jpg#rotate=90)");
+}
+#[test]
+fn a_block_of_code_is_copied_by_its_button_and_by_key() {
+    let copied = |win: &Window| win.0.state.toast.as_ref().map(|t| t.0.clone());
+    for reading in [false, true] {
+        let mut win = Window::new();
+        win.0.update(move |s, tx| {
+            s.demo_editor();
+            s.edit = TextEdit::new("Hi\n\n```rust\nfn a() {}\n\nfn b() {}\n```\n\n~~~\nx\n~~~\n");
+            s.edit.set_caret(18);
+            s.reading = reading;
+            tx.focus("editor", false)
+        });
+        win.step();
+        win.step();
+        win.click("code-4");
+        assert_eq!(copied(&win).as_deref(), Some("Copied 3 lines of code"));
+        assert_eq!(win.state().code_here(), Some("fn a() {}\n\nfn b() {}"));
+        win.press(Key::Command('c'), "shift");
+        assert_eq!(copied(&win).as_deref(), Some("Copied 3 lines of code"));
+        let at = win.state().edit.text.find('x').unwrap();
+        win.0.update(move |s, _| s.edit.set_caret(at));
+        win.act("copy-code");
+        assert_eq!(win.state().code_here(), Some("x"));
+    }
+}
+#[test]
+fn a_new_version_is_told_about_once() {
+    use crate::update::{MINE, Release, Stage};
+    let release = |v: &str| Release {
+        version: v.into(),
+        sha256: "a".repeat(64),
+    };
+    let json = |v: &str, h: &str| format!("{{\"version\":\"{v}\",\"sha256\":\"{h}\"}}");
+    let h = "a".repeat(64);
+    assert_eq!(
+        Release::read(json("2.5.0", &h).as_bytes()),
+        Some(release("2.5.0"))
+    );
+    for bad in [
+        json("2.5", &h),
+        json("2.5.0/../x", &h),
+        json("2.5.+1", &h),
+        json("2..0", &h),
+        json("2.5.0", "ab"),
+        json("2.5.0", &"g".repeat(64)),
+        "<html>".into(),
+    ] {
+        assert_eq!(Release::read(bad.as_bytes()), None, "{bad}")
+    }
+    assert!(release("2.10.0").newer("2.9.9") && !release("2.4.0").newer("2.4.0"));
+    assert!(!release("2.4.0").newer("2.5.0"));
+    let mut win = Window::new();
+    let hear = |win: &mut Window, v: &str| {
+        let r = release(v);
+        win.0.update(move |s, tx| {
+            s.easel.front.set(true);
+            s.heard(Ok(r), false, tx)
+        });
+        win.step();
+        win.step()
+    };
+    hear(&mut win, MINE);
+    assert!(!win.state().update.card && win.state().toast.is_none());
+    hear(&mut win, "9.0.0");
+    assert!(win.0.find("update-card").is_some());
+    win.send(Key::Escape);
+    assert!(win.0.find("update-card").is_none());
+    // The same one is never brought up again. The next one is.
+    hear(&mut win, "9.0.0");
+    assert!(!win.state().update.card);
+    assert_eq!(win.state().update_words().1, "Update Hush");
+    hear(&mut win, "9.0.1");
+    assert!(win.state().update.card);
+    win.0.update(|s, _| s.got(Err("No room.".into())));
+    assert_eq!(win.state().update.stage, Stage::Idle);
+    assert!(win.state().error.contains("nothing was changed"));
+}
+#[test]
+fn an_update_replaces_the_app_only_when_everything_fits() {
+    use crate::update::{Release, install};
+    let d = tempdir().unwrap();
+    let run = |tool: &str, args: &[&std::path::Path]| {
+        let out = std::process::Command::new(tool)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{tool}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    use std::path::Path as P;
+    let make = |app: &P, id: &str, version: &str| {
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::copy("/usr/bin/true", app.join("Contents/MacOS/Hush")).unwrap();
+        fs::write(app.join("Contents/Info.plist"), format!("<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string><key>CFBundleExecutable</key><string>Hush</string><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>")).unwrap();
+        run(
+            "/usr/bin/codesign",
+            &[P::new("--force"), P::new("--sign"), P::new("-"), app],
+        );
+    };
+    let version = |app: &P| {
+        let plist = fs::read_to_string(app.join("Contents/Info.plist")).unwrap();
+        plist.contains("<string>2.0.0</string>")
+    };
+    let app = d.path().join("Apps/Hush.app");
+    make(&app, "x.hush", "1.0.0");
+    make(&d.path().join("new/Hush.app"), "x.hush", "2.0.0");
+    let image = d.path().join("Hush.dmg");
+    #[rustfmt::skip]
+    run("/usr/bin/hdiutil", &[P::new("create"), P::new("-quiet"), P::new("-srcfolder"), &d.path().join("new"), &image]);
+    let sum = run("/usr/bin/shasum", &[P::new("-a"), P::new("256"), &image]);
+    let release = |version: &str, sum: &str| Release {
+        version: version.into(),
+        sha256: sum[..64].into(),
+    };
+    // The wrong file, then the wrong version. The old app stays, with nothing beside it.
+    for bad in [release("2.0.0", &"0".repeat(64)), release("3.0.0", &sum)] {
+        assert!(install(&image, &bad, &app).is_err());
+        assert!(!version(&app));
+        assert_eq!(fs::read_dir(d.path().join("Apps")).unwrap().count(), 1);
+    }
+    install(&image, &release("2.0.0", &sum), &app).unwrap();
+    assert!(version(&app));
+    run(
+        "/usr/bin/codesign",
+        &[P::new("--verify"), P::new("--strict"), &app],
+    );
+    assert!(!version(&d.path().join("Apps/.Hush-last.app")));
+}
+#[test]
+fn a_note_opens_in_the_same_tab() {
+    let mut win = Window::new();
+    win.type_keys("\n");
+    let first = win.state().current.as_ref().unwrap().id.clone();
+    assert_eq!(win.state().tabs.len(), 1);
+    win.send(Key::Command('o'));
+    assert!(win.0.find("here").is_some());
+    win.type_keys("books\n");
+    let second = win.state().current.as_ref().unwrap().id.clone();
+    assert_ne!(first, second);
+    assert_eq!(win.state().tabs.len(), 1, "no new tab");
+    // The note that was just left is first in line, so going back is two keys.
+    win.send(Key::Command('o'));
+    win.send(Key::Enter);
+    assert_eq!(win.state().current.as_ref().unwrap().id, first);
+    // Escape changes nothing.
+    win.send(Key::Command('o'));
+    win.type_keys("\x1b\x1b");
+    assert!(win.0.find("editor").is_some());
+    assert_eq!(win.state().current.as_ref().unwrap().id, first);
+}
+#[test]
+fn a_picture_is_saved_the_way_it_is_shown() {
+    use crate::pictures::{Pose, WHOLE};
+    let d = tempdir().unwrap();
+    let from = d.path().join("a.jpg");
+    png(&from);
+    let limits = rune::ImageLimits::new;
+    let size = |p: &std::path::Path| {
+        let data = fs::read(p).unwrap();
+        let (w, h, _) = rune::raster_rgba_contain(&data, 9999, 9999, limits()).unwrap();
+        (w as f32, h as f32)
+    };
+    let (w, h) = size(&from);
+    let turned = Pose::default().turned();
+    let half = [0., 0., 0.5, 1.];
+    for (crop, pose, want) in [
+        (WHOLE, Pose::default(), (w, h)),
+        (WHOLE, turned, (h, w)),
+        (half, turned, (h, w * 0.5)),
+    ] {
+        let mut win = Window::new();
+        let (from, to) = (from.clone(), d.path().join("out.png"));
+        let out = to.clone();
+        win.0
+            .update(move |s, tx| s.export_picture(from, None, (crop, pose), to, tx));
+        assert_eq!(win.state().error, "");
+        let got = size(&out);
+        assert!(
+            (got.0 - want.0).abs() <= 1. && (got.1 - want.1).abs() <= 1.,
+            "{got:?} {want:?}"
+        );
+    }
+}
+/// Fetches the real 2.4.0 from GitHub: `cargo test published -- --ignored`.
+#[test]
+#[ignore = "needs the network"]
+fn a_published_version_can_be_fetched_and_installed() {
+    let d = tempdir().unwrap();
+    let app = d.path().join("Hush.app");
+    fs::create_dir_all(app.join("Contents")).unwrap();
+    fs::write(app.join("Contents/Info.plist"), "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>xyz.srlgpta.hush</string></dict></plist>").unwrap();
+    let release = crate::update::Release {
+        version: "2.4.0".into(),
+        sha256: "286edb7e09fb34f89daf75a9ccdf044d4509e97c90c3f60b977f6f04539f6699".into(),
+    };
+    crate::update::get(&release, &app).unwrap();
+    assert!(app.join("Contents/MacOS/Hush").is_file());
+}
