@@ -1,201 +1,100 @@
-/* Colours come from the chosen theme. app.js replaces these seven values, and because they are
-   typed, the whole page crosses over together. */
-@property --bg { syntax: "<color>"; inherits: true; initial-value: #10121b; }
-@property --pop { syntax: "<color>"; inherits: true; initial-value: #191c29; }
-@property --ink { syntax: "<color>"; inherits: true; initial-value: #f4f3fa; }
-@property --body { syntax: "<color>"; inherits: true; initial-value: #d6d7e4; }
-@property --soft { syntax: "<color>"; inherits: true; initial-value: #a0a4b9; }
-@property --accent { syntax: "<color>"; inherits: true; initial-value: #a9baff; }
-@property --match { syntax: "<color>"; inherits: true; initial-value: #ffbd94; }
-:root {
-  color-scheme: dark;
-  --bg: #10121b;
-  --pop: #191c29;
-  --ink: #f4f3fa;
-  --body: #d6d7e4;
-  --soft: #a0a4b9;
-  --accent: #a9baff;
-  --match: #ffbd94;
-  --line: color-mix(in srgb, var(--ink) 11%, transparent);
-  --panel: color-mix(in srgb, var(--pop) 55%, var(--bg));
-  --text: color-mix(in srgb, var(--body) 78%, var(--bg));
-  --ease: cubic-bezier(0.23, 1, 0.32, 1);
-  transition: --bg 0.5s ease, --pop 0.5s ease, --ink 0.5s ease, --body 0.5s ease, --soft 0.5s ease, --accent 0.5s ease, --match 0.5s ease;
-}
-/* The first visit follows the system: Fuji Dawn by day, Fuji Dusk by night. */
-@media (prefers-color-scheme: light) {
-  :root { color-scheme: light; --bg: #FAF8F6; --pop: #FFFFFF; --ink: #1C1C2A; --body: #36364A; --soft: #68697E; --accent: #535B9E; --match: #B44621; }
-}
 @font-face {
-  font-family: "Paper Mono";
-  src: url("fonts/PaperMono.woff2") format("woff2");
-  font-weight: 100 800;
+  font-family: Geist;
+  src: url(fonts/Geist.woff2) format("woff2");
+  font-weight: 100 900;
   font-display: swap;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; scroll-padding-top: 72px; -webkit-text-size-adjust: 100%; }
+:root {
+  color-scheme: light dark;
+  --room: #a8d5bc;
+  --ink: #0e2219;
+  --soft: #2a4c3b;
+  --edge: clamp(20px, 3.4vw, 48px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --room: #0e2219;
+    --ink: #c4e6d2;
+    --soft: #8fb8a1;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
 body {
-  background: var(--bg);
-  color: var(--text);
-  font: 400 15px/1.6 "Host Grotesk", ui-sans-serif, system-ui, sans-serif;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--edge);
+  background: var(--room);
+  color: var(--ink);
+  font: 400 16px/1.55 Geist, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
 }
-img { display: block; max-width: 100%; height: auto; }
-a { color: inherit; }
-::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
-.skip { position: absolute; left: -999px; }
-.skip:focus { left: 16px; top: 16px; z-index: 5; padding: 8px 12px; background: var(--bg); }
-
-header, main, footer { width: min(1040px, calc(100% - 64px)); margin: 0 auto; }
-header { display: flex; align-items: center; justify-content: space-between; padding: 24px 0; font-size: 14px; }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: none; }
-.brand img { border-radius: 5px; }
-nav { display: flex; align-items: center; gap: 28px; color: var(--soft); }
-nav a { padding: 6px 0; text-decoration: none; transition: color 0.15s; }
-nav .mark { display: grid; place-items: center; width: 36px; height: 36px; margin: 0 -8px 0 -10px; padding: 0; }
-
-h1, h2 { color: var(--ink); font-weight: 500; text-wrap: balance; }
-h1 { font-size: clamp(28px, 3.4vw, 36px); line-height: 1.2; letter-spacing: -0.03em; }
-h2 { font-size: 16px; line-height: 1.5; letter-spacing: -0.01em; }
-p { text-wrap: pretty; }
-
-.hero { padding: 88px 0 72px; }
-.lead { max-width: 30em; margin-top: 16px; }
-.btn { margin-top: 28px; }
-.note { margin-left: 16px; color: var(--soft); font-size: 13px; }
-/* The cursor takes no room, so the headline never shifts while it types. */
-.caret { position: relative; }
-.caret::after {
-  content: "";
-  position: absolute;
-  left: 1px;
-  bottom: 0.02em;
-  width: 2px;
-  height: 1.05em;
-  border-radius: 1px;
-  background: var(--accent);
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 72px;
 }
-.rest { visibility: hidden; }
-.btn {
-  display: inline-block;
-  padding: 8px 16px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: 14px;
+.name { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+nav a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -13px;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+nav a:active { transform: scale(0.95); }
+a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+main { flex: 1; display: flex; flex-direction: column; }
+/* The meter runs from one side of the window to the other. */
+canvas {
+  flex: 1 1 0;
+  min-height: 220px;
+  width: calc(100% + 2 * var(--edge));
+  margin: 0 calc(-1 * var(--edge));
+  display: block;
+}
+.words {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 32px;
+  padding-top: 32px;
+}
+h1 {
+  font-size: clamp(32px, 4vw, 52px);
   font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: transform 0.16s var(--ease), background-color 0.15s;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
-.btn:active { transform: scale(0.97); }
-
-/* The painting is the wall; the app hangs in front of it and runs off the bottom. */
-.stage { position: relative; overflow: hidden; border-radius: 8px; }
-.stage > picture { position: absolute; inset: 0; }
-.stage > picture img { width: 100%; height: 100%; object-fit: cover; object-position: 60% 0; }
-.window { position: relative; overflow: hidden; width: 88%; margin: 7% auto -5%; border-radius: 9px; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 28px 60px -12px rgb(0 0 0 / 0.5); }
-.window::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: 2.7%;
-  left: 1.6%;
-  width: 4.5%;
-  aspect-ratio: 54 / 13;
-  background: radial-gradient(circle closest-side, color-mix(in srgb, var(--ink) 34%, transparent) 94%, transparent) 0 0 / 33.33% 100%;
-}
-.window img { width: 100%; }
-.old { position: absolute; inset: 0 auto auto 0; transition: opacity 0.5s ease; }
-.old.fading { opacity: 0; }
-
-.scene-name { margin-top: 28px; color: var(--soft); font-size: 13px; }
-.scene-name b { color: var(--ink); font-weight: 500; }
-.scenes { display: grid; grid-template-columns: repeat(16, 1fr); gap: 12px; margin-top: 10px; }
-.scenes button { padding: 4px 0; border: 0; background: none; cursor: pointer; transition: transform 0.16s var(--ease); }
-.scenes button:active { transform: scale(0.94); }
-.scenes img { width: 100%; aspect-ratio: 1; border-radius: 6px; object-fit: cover; object-position: 72% 50%; opacity: 0.8; transition: opacity 0.15s; }
-.scenes [aria-checked="true"] img { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
-
-/* What it is on the left, the thing itself on the right. */
-.row { display: grid; grid-template-columns: minmax(0, 344px) minmax(0, 1fr); align-items: start; gap: 56px; margin-top: 128px; }
-.about p { margin-top: 8px; }
-kbd { color: var(--ink); font: 500 14px/1.5 "Host Grotesk", ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.12em; white-space: nowrap; }
-/* The last key needs no space after it. */
-dd kbd { margin-right: -0.12em; }
-
-/* Small live pieces of the app, in the font the app uses. */
-.page, .finder, .finder input, .specimen { font: 400 14px/1.75 "Paper Mono", ui-monospace, monospace; }
-.page, .finder, .specimen { border-radius: 8px; background: var(--panel); }
-.page { min-height: 270px; padding: 40px 48px; color: var(--body); }
-.page div { min-height: 1.75em; }
-.page .title { margin-bottom: 12px; color: var(--ink); font-size: 18px; font-weight: 700; line-height: 1.5; text-align: center; }
-.page strong { color: var(--ink); font-weight: 700; }
-.page .dot { display: inline-block; width: 5px; height: 5px; margin: 0 12px 3px 2px; border-radius: 50%; background: var(--accent); }
-.page .box { display: inline-block; width: 13px; height: 13px; margin: 0 10px -2px 0; border: 1.2px solid var(--soft); border-radius: 4px; transition: background-color 0.2s, border-color 0.2s; }
-.page .done .box { border-color: var(--accent); background: var(--accent); }
-.page .done .box::after { content: ""; display: block; width: 3px; height: 6px; margin: 0.5px auto 0; border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.page .done s { color: var(--soft); }
-.page s { text-decoration: none; }
-.page .done s { text-decoration: line-through; }
-
-.finder label { display: flex; align-items: center; gap: 12px; padding: 20px 28px 12px; }
-.finder label span { color: var(--accent); }
-.finder input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); caret-color: var(--accent); }
-.finder input::placeholder { color: var(--soft); opacity: 1; }
-.finder output { color: var(--soft); font-size: 12px; }
-.finder ul { height: 244px; padding: 4px 12px 0; overflow: hidden; list-style: none; }
-.finder li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 6px 16px; border-radius: 5px; color: var(--body); white-space: nowrap; cursor: default; }
-.finder li div { overflow: hidden; text-overflow: ellipsis; }
-.finder li span { color: var(--soft); font-size: 12px; }
-.finder li[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
-.finder mark { background: none; color: var(--match); font-weight: 700; }
-
-.faces { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 20px; }
-.faces button { padding: 4px 0; border: 0; background: none; color: var(--soft); font-size: 13px; line-height: 1.5; cursor: pointer; transition: color 0.15s; }
-.faces [aria-pressed="true"] { color: var(--ink); text-decoration: underline 1.5px var(--accent); text-underline-offset: 6px; }
-.specimen { min-height: 180px; padding: 40px 48px; color: var(--ink); caret-color: var(--accent); font-size: 18px; line-height: 1.65; cursor: text; overflow-wrap: anywhere; }
-
-dl div { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 0; }
-dl div:first-child { padding-top: 0; }
-dd { display: flex; gap: 14px; }
-
-.view { position: relative; display: block; overflow: hidden; border-radius: 8px; }
-.view img { width: 100%; height: 240px; object-fit: cover; object-position: 60% 20%; }
-details { margin-top: 112px; font-size: 13px; }
-summary { width: fit-content; color: var(--soft); cursor: pointer; transition: color 0.15s; }
-details p { max-width: 44em; margin-top: 8px; }
-footer { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; padding: 20px 0 48px; color: var(--soft); font-size: 13px; }
-footer a { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; transition: color 0.15s; }
-footer .links { display: flex; gap: 20px; }
-
+p { max-width: 50ch; margin-top: 16px; color: var(--soft); text-wrap: pretty; }
+/* A fixed width, so the notches never shift as the word changes. */
+.level { display: flex; flex-direction: row-reverse; align-items: center; gap: 12px; padding-bottom: 4px; font-size: 14px; font-weight: 500; }
+.state { width: 52px; text-align: right; }
+.track { display: flex; gap: 3px; }
+.track i { width: 2px; height: 14px; border-radius: 1px; background: var(--ink); opacity: 0.22; transition: opacity 120ms ease-out; }
+.track i.on { opacity: 1; }
+footer { padding: 40px 0 28px; font-size: 14px; color: var(--soft); }
+footer a { transition: color 150ms ease-out; }
 @media (hover: hover) and (pointer: fine) {
-  nav a:hover, footer a:hover, .faces button:hover, summary:hover { color: var(--ink); }
-  .scenes button:hover img { opacity: 1; }
-  .btn:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+  footer a:hover { color: var(--ink); }
 }
-@media (max-width: 860px) {
-  .row { grid-template-columns: minmax(0, 1fr); gap: 28px; margin-top: 88px; }
-  .about { max-width: 34em; }
-  details { margin-top: 88px; }
+@media (max-width: 640px) {
+  .words { flex-direction: column-reverse; align-items: flex-start; gap: 24px; padding-top: 16px; }
+  .level { flex-direction: row; }
+  .state { text-align: left; }
+  footer { padding-top: 32px; }
 }
-@media (max-width: 760px) {
-  header, main, footer { width: calc(100% - 40px); }
-  header { padding: 16px 0; }
-  nav { gap: 20px; }
-  nav a[href="#writing"], nav a[href="#keys"] { display: none; }
-  .hero { padding: 48px 0; }
-  .window { width: 175%; margin: 12% 0 -6% 6%; }
-  .scenes { grid-template-columns: repeat(8, 1fr); gap: 2px 8px; }
-  .page, .specimen { padding: 28px 24px; }
-  .finder label { padding-inline: 24px; }
-  .finder li { padding-inline: 12px; }
-  .finder input { font-size: 16px; }
-  .view img { height: 180px; }
+@media (max-height: 560px) and (min-width: 641px) {
+  header { height: 56px; }
+  canvas { min-height: 110px; }
+  .words { padding-top: 8px; }
+  p { margin-top: 10px; }
+  footer { padding: 14px 0 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
   * { transition: none !important; }
 }

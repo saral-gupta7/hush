@@ -1,247 +1,151 @@
-// Picking a scene recolours the page and swaps every picture of the app.
-const root = document.documentElement;
-const names = ["bg", "pop", "ink", "body", "soft", "accent", "match"];
-const pictures = [...document.querySelectorAll("[data-shot], [data-art]")];
-const scenes = document.querySelector(".scenes");
-const label = document.querySelector(".scene-name b");
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let current = matchMedia("(prefers-color-scheme: light)").matches ? "fuji-dawn" : "fuji-dusk";
+// The meter: a string of bars. It starts loud and falls quiet from its ends inward, until only
+// the five bars of the mark are left standing. Moving, tapping and typing pluck the string.
+const canvas = document.getElementById("meter");
+const pen = canvas.getContext("2d");
+const state = document.querySelector(".state");
+const track = document.querySelector(".track");
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const MARK = [0.32, 0.68, 1, 0.68, 0.32];
+const NOTCHES = 14;
+const STEP = 1 / 120;
+const LOUD = 0.7; // seconds at full volume
+const FALL = 2.6; // seconds for the last bar to fall quiet
 
-// The old picture stays until the new one is ready, then fades out on top of it.
-async function swap(img, src, id) {
-  const next = new Image();
-  next.src = src;
-  try {
-    await next.decode();
-  } catch {
-    return;
+track.innerHTML = "<i></i>".repeat(NOTCHES);
+const notches = [...track.children];
+
+let w, h, n, gap, thick, ink;
+let at = new Float32Array(0); // how far each bar is pulled
+let go = new Float32Array(0); // and how fast it is moving
+let time = 0, last = 0, spare = 0, frame = 0, shown = -1;
+
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const smooth = (x) => x * x * (3 - 2 * x);
+
+function size() {
+  const box = canvas.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  w = box.width;
+  h = box.height;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gap = w < 640 ? 11 : 16;
+  thick = w < 640 ? 4 : 6;
+  // An odd number, so one bar stands exactly in the middle.
+  const next = Math.ceil(w / gap / 2) * 2 + 1;
+  if (next !== n) {
+    n = next;
+    at = new Float32Array(n);
+    go = new Float32Array(n);
   }
-  // A later pick wins.
-  if (id !== current) return;
-  // From here on the choice, not the system setting, decides the picture.
-  img.src = img.currentSrc || img.src;
-  img.parentNode.querySelector("source")?.remove();
-  const old = img.cloneNode();
-  old.removeAttribute("fetchpriority");
-  old.alt = "";
-  old.classList.add("old");
-  img.after(old);
-  img.src = src;
-  img.loading = "eager";
-  old.getBoundingClientRect();
-  old.classList.add("fading");
-  setTimeout(() => old.remove(), 550);
+  ink = getComputedStyle(document.documentElement).getPropertyValue("--ink");
+  draw();
 }
 
-function pick(theme, button) {
-  for (const b of scenes.children) {
-    const on = b === button;
-    b.setAttribute("aria-checked", on);
-    b.tabIndex = on ? 0 : -1;
-  }
-  label.textContent = theme.name;
-  if (theme.id === current) return;
-  current = theme.id;
-  names.forEach((n, i) => root.style.setProperty(`--${n}`, theme.colors[i]));
-  root.style.colorScheme = theme.light ? "light" : "dark";
-  document.querySelector('meta[name="theme-color"]').content = theme.colors[0];
-  for (const img of pictures) {
-    const src = "art" in img.dataset ? `art/${theme.id}.webp` : `shots/${img.dataset.shot}-${theme.id}.webp`;
-    swap(img, src, theme.id);
-  }
+// How much of the opening noise is left in a bar.
+function din(i) {
+  const out = Math.abs(i - (n - 1) / 2) / (n / 2);
+  return 1 - smooth(clamp((time - LOUD - (1 - out) * FALL * 0.5) / (FALL * 0.5)));
+}
+// Something like a crowd: slow swells with quick ones on top.
+function crowd(i) {
+  const swell = 0.5 + 0.5 * Math.sin(i * 0.17 - time * 2.1) * Math.sin(i * 0.061 + time * 1.3);
+  const chatter = Math.abs(Math.sin(i * 2.399 + time * 5.2) * Math.cos(i * 0.83 - time * 3.7));
+  return 0.12 + 0.88 * swell * chatter;
 }
 
-fetch("themes.json")
-  .then((r) => r.json())
-  .then((themes) => {
-    for (const theme of themes) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.setAttribute("role", "radio");
-      const img = new Image(640, 210);
-      img.loading = "lazy";
-      img.alt = "";
-      img.src = `art/${theme.id}-s.webp`;
-      b.title = theme.name;
-      b.setAttribute("aria-label", theme.name);
-      b.append(img);
-      b.onclick = () => pick(theme, b);
-      scenes.append(b);
-      if (theme.id === current) pick(theme, b);
-    }
-  });
+function draw() {
+  pen.clearRect(0, 0, w, h);
+  pen.fillStyle = ink;
+  const mid = (n - 1) / 2;
+  const tallest = Math.min(h * 0.94, 620);
+  const mark = Math.min(h * 0.42, w < 640 ? 96 : 150);
+  let sum = 0;
+  pen.beginPath();
+  for (let i = 0; i < n; i++) {
+    const left = still.matches ? 0 : din(i);
+    const noise = left > 0 ? left * crowd(i) : 0;
+    const pull = 1 - Math.exp(-Math.abs(at[i]) * 1.5);
+    const level = Math.max(noise, pull);
+    sum += level;
+    const rest = (MARK[i - mid + 2] || 0) * mark * (1 - left);
+    const tall = Math.max(thick, rest, level * tallest);
+    pen.roundRect(w / 2 + (i - mid) * gap - thick / 2, (h - tall) / 2, thick, tall, thick / 2);
+  }
+  pen.fill();
+  read(sum / n);
+  return sum / n;
+}
 
-scenes.addEventListener("keydown", (e) => {
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (!step) return;
-  e.preventDefault();
-  const all = [...scenes.children];
-  const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
-  next.focus();
-  next.click();
+function read(level) {
+  const on = level < 0.004 ? 0 : Math.min(NOTCHES, Math.ceil(level * 2.6 * NOTCHES));
+  if (on === shown) return;
+  shown = on;
+  notches.forEach((x, i) => x.classList.toggle("on", i < on));
+  state.textContent = on > 6 ? "Loud" : on > 0 ? "Hush…" : "Quiet";
+}
+
+// One step of a damped string.
+function step() {
+  for (let i = 0; i < n; i++) {
+    const l = i ? at[i - 1] : 0;
+    const r = i < n - 1 ? at[i + 1] : 0;
+    go[i] += ((l + r - 2 * at[i]) * 1500 - at[i] * 60 - go[i] * 3.4) * STEP;
+  }
+  for (let i = 0; i < n; i++) at[i] += go[i] * STEP;
+}
+
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  time += dt;
+  for (spare += dt; spare >= STEP; spare -= STEP) step();
+  const level = draw();
+  // Once it is quiet, nothing runs until it is disturbed.
+  if (time > LOUD + FALL && level < 0.002) {
+    at.fill(0);
+    go.fill(0);
+    draw();
+    frame = 0;
+  } else frame = requestAnimationFrame(tick);
+}
+function wake() {
+  if (frame || still.matches) return;
+  last = performance.now();
+  frame = requestAnimationFrame(tick);
+}
+
+function pluck(x, force, wide) {
+  if (still.matches) return;
+  const c = (x - w / 2) / gap + (n - 1) / 2;
+  for (let i = Math.max(0, Math.floor(c - wide * 3)); i < Math.min(n, c + wide * 3); i++) {
+    const next = at[i] + force * Math.exp(-(((i - c) / wide) ** 2));
+    at[i] = Math.max(-2, Math.min(2, next));
+  }
+  wake();
+}
+
+let px = null, py = 0;
+addEventListener("pointermove", (e) => {
+  if (px !== null) pluck(e.clientX, Math.min(0.5, Math.hypot(e.clientX - px, e.clientY - py) / 90), 2);
+  px = e.clientX;
+  py = e.clientY;
+}, { passive: true });
+addEventListener("pointerdown", (e) => {
+  px = e.clientX;
+  py = e.clientY;
+  pluck(e.clientX, 1.6, 2.5);
+});
+document.addEventListener("pointerleave", () => (px = null));
+// Each key has its own place along the string.
+addEventListener("keydown", (e) => {
+  if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  pluck((((e.key.charCodeAt(0) * 0.618034) % 1) * 0.8 + 0.1) * w, 1.3, 2);
 });
 
-// Fonts: the specimen can be edited, so you can try your own words.
-const faces = document.querySelector(".faces");
-const specimen = document.querySelector(".specimen");
-const web = { "Geist Mono": 1, Geist: 1, "Host Grotesk": 0, Inter: 1 };
-let loaded = false;
-function loadFaces() {
-  if (loaded) return;
-  loaded = true;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  const family = Object.keys(web).filter((n) => web[n]).map((n) => `family=${n.replace(" ", "+")}`);
-  link.href = `https://fonts.googleapis.com/css2?${family.join("&")}&display=swap`;
-  document.head.append(link);
-}
-new IntersectionObserver((seen, watch) => {
-  if (seen.some((s) => s.isIntersecting)) {
-    loadFaces();
-    watch.disconnect();
-  }
-}, { rootMargin: "600px" }).observe(faces);
-for (const name of ["Paper Mono", ...Object.keys(web)]) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.textContent = name;
-  b.style.fontFamily = `"${name}", sans-serif`;
-  b.setAttribute("aria-pressed", name === "Paper Mono");
-  b.onclick = () => {
-    for (const x of faces.children) x.setAttribute("aria-pressed", x === b);
-    specimen.style.fontFamily = `"${name}", sans-serif`;
-  };
-  faces.append(b);
-}
-
-const wait = (ms) => new Promise((done) => setTimeout(done, still ? 0 : ms));
-const onSight = (el, run) =>
-  new IntersectionObserver((seen, watch) => {
-    if (!seen.some((s) => s.isIntersecting)) return;
-    watch.disconnect();
-    run();
-  }, { threshold: 0.6 }).observe(el);
-
-// The headline writes itself once.
-const title = document.querySelector("h1");
-if (!still) {
-  const text = title.textContent;
-  const typed = document.createElement("span");
-  const caret = document.createElement("span");
-  const rest = document.createElement("span");
-  caret.className = "caret";
-  // A word joiner gives the cursor a place on the line it follows, even where the line wraps.
-  caret.textContent = "\u2060";
-  rest.className = "rest";
-  title.setAttribute("aria-label", text);
-  title.replaceChildren(typed, caret, rest);
-  (async () => {
-    for (let i = 0; i <= text.length; i++) {
-      typed.textContent = text.slice(0, i);
-      rest.textContent = text.slice(i);
-      await wait(i ? 42 : 350);
-    }
-  })();
-}
-
-// A note being written, drawn the way the editor draws it.
-const page = document.querySelector(".page");
-const note = ["# Sunday market", "Things for **the week**, before noon.", "", "- Tea from Uji", "- Washi, two sheets", "- [ ] Bring cash", "- [ ] Call the framer"];
-function draw(lines) {
-  page.innerHTML = lines
-    .map((raw, i) => {
-      const last = i === lines.length - 1;
-      const line = raw.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      const end = last ? '<span class="caret"></span>' : "";
-      if (/^# /.test(line)) return `<div class="title">${line.slice(2)}${end}</div>`;
-      const task = line.match(/^- \[([ x])\] (.*)/);
-      if (task) return `<div class="${task[1] === "x" ? "done" : ""}"><span class="box"></span><s>${task[2]}</s>${end}</div>`;
-      if (/^- (?!\[)/.test(line)) return `<div><span class="dot"></span>${line.slice(2)}${end}</div>`;
-      return `<div>${line}${end}</div>`;
-    })
-    .join("");
-}
-async function write() {
-  const lines = [];
-  for (const raw of still ? [] : note) {
-    lines.push("");
-    for (const letter of raw) {
-      lines[lines.length - 1] += letter;
-      draw(lines);
-      await wait(36);
-    }
-    await wait(160);
-  }
-  await wait(500);
-  draw(note.map((raw) => raw.replace("[ ] Bring", "[x] Bring")));
-}
-draw([""]);
-onSight(page, write);
-
-// The finder works: letters match in order, arrows move, and a new name offers a new note.
-const box = document.querySelector(".finder input");
-const list = document.querySelector(".finder ul");
-const count = document.querySelector(".finder output");
-const notes = [["Travel", "Kyoto after dark"], ["Travel", "Tokyo listening bars"], ["Reading", "The art of noticing"], ["Journal", "The first ferry"], ["Travel", "Kyoto on foot"], ["Journal", "Morning pages"]];
-let at = 0;
-function match(name, query) {
-  const out = [];
-  let from = 0;
-  const whole = name.toLowerCase().indexOf(query);
-  if (whole >= 0) from = whole;
-  for (const letter of query) {
-    const i = name.toLowerCase().indexOf(letter, from);
-    if (i < 0) return null;
-    out.push(i);
-    from = i + 1;
-  }
-  return out;
-}
-function search() {
-  const query = box.value.trim().toLowerCase();
-  const hits = notes.map(([folder, name]) => ({ folder, name, on: match(name, query) })).filter((n) => n.on);
-  at = Math.max(0, Math.min(at, hits.length - 1));
-  count.textContent = `${hits.length}/${notes.length}`;
-  list.replaceChildren(
-    ...(hits.length ? hits : [{ folder: "New", name: box.value.trim(), on: [] }]).map((hit, i) => {
-      const li = document.createElement("li");
-      const folder = document.createElement("span");
-      const name = document.createElement("div");
-      folder.textContent = hits.length ? `${hit.folder}/` : "New note";
-      [...hit.name].forEach((letter, k) => {
-        if (!hit.on.includes(k)) return name.append(letter);
-        const mark = document.createElement("mark");
-        mark.textContent = letter;
-        name.append(mark);
-      });
-      li.append(name, folder);
-      if (i === at) li.setAttribute("aria-current", "true");
-      return li;
-    }),
-  );
-}
-let mine = false;
-box.addEventListener("focus", () => {
-  if (mine) return;
-  mine = true;
-  box.value = "";
-  search();
-});
-box.addEventListener("input", () => { at = 0; search(); });
-box.addEventListener("keydown", (e) => {
-  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-  if (!step) return;
-  e.preventDefault();
-  at += step;
-  search();
-});
-search();
-onSight(list, async () => {
-  await wait(500);
-  for (const letter of "kyo") {
-    if (mine) return;
-    box.value += letter;
-    search();
-    await wait(260);
-  }
-});
+new ResizeObserver(size).observe(canvas);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", size);
+still.addEventListener("change", () => { at.fill(0); go.fill(0); draw(); });
+size();
+wake();
