@@ -331,7 +331,7 @@ fn headless_all_palettes_and_long_vault() {
     let mut win = Window::new();
     let list: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("../assets/themes.json")).unwrap();
-    assert_eq!(list.len(), 29);
+    assert_eq!(list.len(), 43);
     for t in list {
         let id = t["id"].as_str().unwrap();
         win.0
@@ -2580,7 +2580,7 @@ fn the_block_cursor_blinks_only_while_it_waits() {
 fn every_story_brings_its_picture_sign_and_words() {
     let mut win = Window::new();
     let stories = || finder::THEMES.iter().filter(|t| !t.of.is_empty());
-    assert_eq!(stories().count(), 21);
+    assert_eq!(stories().count(), 35);
     for t in stories() {
         assert!(worlds::thumb(t).is_some(), "{} has no picture", t.id);
         assert!(!t.icon.is_empty() && t.said.len() == 2 && t.quip.len() == 2);

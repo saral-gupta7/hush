@@ -1608,7 +1608,8 @@ impl State {
                             }
                         };
                         if self.model.page == "editor" {
-                            return Ok(self.goto("editor", tx));
+                            self.goto("editor", tx);
+                            return Ok(());
                         }
                         self.panel.clear();
                         self.refresh();

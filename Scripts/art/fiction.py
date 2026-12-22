@@ -999,7 +999,7 @@ def bebop(rng):
 SCENES = dict(spider=spider, nevermore=nevermore, knight=knight, grand=grand, soul=soul, hunter=hunter, leafy=leafy, wisteria=wisteria, walls=walls, notebook=notebook, domain=domain, unit=unit, upside=upside, desert=desert, arrakis=arrakis, ring=ring, castle=castle, twin=twin, railway=railway, winter=winter, bebop=bebop)
 
 
-def main():
+def main(SCENES=SCENES):
     OUT.mkdir(parents=True, exist_ok=True)
     for name in sys.argv[1:] or SCENES:
         rng = np.random.default_rng(sum(map(ord, name)))

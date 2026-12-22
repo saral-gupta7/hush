@@ -63,6 +63,20 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
         // Not every cell holds something.
         a += max(one, 0.0) * step(0.35, chance(id + 11.0 + n)) * near;
     }
+    if (kind == 7u) {
+        // Marks of dots in columns, each falling at its own pace. The lowest is brightest, and they
+        // keep changing.
+        let grid = vec2<f32>(11.0, 14.0);
+        let place = floor(at / grid);
+        let r = chance(vec2<f32>(place.x, 3.0));
+        let long = 190.0 + 170.0 * r;
+        let fall = (place.y * grid.y - t * (46.0 + 70.0 * chance(vec2<f32>(place.x, 8.0)))) / long + r * 5.0;
+        let dot = floor((at - place * grid) / 1.25);
+        let mark = floor(t * 1.2 + chance(place) * 9.0) + place.y * 7.0 + place.x * 13.0;
+        let inside = step(dot.x, 4.5) * step(dot.y, 6.5);
+        a = inside * step(0.5, chance(dot * 3.0 + mark)) * pow(fract(fall), 5.0)
+            * step(0.6, chance(vec2<f32>(place.x, floor(fall)))) * 0.8;
+    }
     a = clamp(a, 0.0, 1.0) * smoothstep(1.0, 0.55, in.uv.y) * smoothstep(0.0, 0.12, in.uv.y);
     let c = rune_linear_to_srgb(vec3<f32>(rune_param(4u), rune_param(5u), rune_param(6u)));
     return rune_from_srgb(vec4<f32>(c, a * select(0.8, 0.5, kind == 1u || kind == 5u)));

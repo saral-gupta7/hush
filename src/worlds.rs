@@ -23,7 +23,8 @@ macro_rules! paintings {
 }
 paintings!("spider" "nevermore" "knight" "grand" "soul" "hunter" "leafy" "wisteria" "walls"
     "notebook" "domain" "unit" "upside" "desert" "arrakis" "ring" "castle" "twin" "railway"
-    "winter" "bebop");
+    "winter" "bebop" "gargantua" "construct" "offworld" "neotokyo" "comet" "flowers" "shadows"
+    "sevenstars" "camphor" "baker" "airtemple" "exchange" "undercity" "severed");
 
 macro_rules! skies {
     ($($id:literal)*; $($hour:literal)*) => {
@@ -283,7 +284,7 @@ impl State {
     /// Whether weather is falling over the page on screen.
     fn weather(&self) -> Option<f32> {
         let kinds = [
-            "rain", "snow", "petals", "leaves", "embers", "spores", "sand",
+            "rain", "snow", "petals", "leaves", "embers", "spores", "sand", "code",
         ];
         let kind = kinds.iter().position(|k| *k == self.theme().weather)?;
         (self.settings.weather
@@ -517,12 +518,12 @@ fn lights(s: &State, w: f32, tall: f32, bar: f32, p: Palette) -> El {
             ),
     )
 }
-/// Rain, snow, petals, leaves, embers, spores or sand, drawn by the graphics card.
+/// Rain, snow, petals, leaves, embers, spores, sand or code, drawn by the graphics card.
 fn falling(s: &State, kind: f32, w: f32, tall: f32, p: Palette) -> El {
     let c = match kind as u32 {
         2 => p.accent.mix(hex("#ffd6ee").unwrap(), 0.55),
         3 => p.accent.mix(p.match_color, 0.35),
-        4 => p.accent,
+        4 | 7 => p.accent,
         0 => p.body,
         1 => hex("#ffffff").unwrap(),
         _ if p.light => p.soft,

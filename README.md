@@ -8,12 +8,12 @@
 - **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
 - **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
 - **The day, overhead.** Home opens under a slim painted sky. Each note you touched today is a light at its hour, and a line marks now.
-- **The hush.** Keep typing and everything but your words fades. Move the pointer and it comes back.
-- **Twenty-nine themes.** Eight classics, and twenty-one drawn from stories: a web over the city, a straw-hat sea, a thirteenth moon. Each has its own painting, weather, emblem and words.
+- **The hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
+- **Forty-three themes.** Eight classics, and thirty-five drawn from stories: a web over the city, a black hole at sea, a field of blue flowers. Each has its own painting, weather, emblem and words.
 - **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
-- **Splits.** ⌘D and ⇧⌘D ask which note to open beside this one, up to six panes, and ⌃H J K L moves between them.
+- **Splits.** ⌘D and ⇧⌘D open a pane that asks which note it should hold, up to six, and ⌃H J K L moves between them.
 - **Quick capture.** A small sheet over any app, on a shortcut you choose, saving to a folder you choose.
-- **Pictures, not their paths.** An image in a note shows as the image alone. Your own photo can be a banner, if you want one.
+- **Pictures, not their paths.** An image in a note shows as the image alone, and its edge drags to resize it. Your own photo can be a banner, if you want one.
 - **Tabs, a sidebar and pinned notes,** out of the way until you want them.
 - **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
 
@@ -41,23 +41,25 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 ![A note open in the editor](docs/editor.webp)
 
-**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
+**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders: press a folder’s number to open it, then a number again for what is inside, and Escape to go back up. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
 
 **Themes.** ⇧⌘T opens them, and moving through the list tries each one on. The story themes can be found by the show as well as by name. Every painting and emblem is original work made for Hush by the scripts in `Scripts/art`; the themes are fan tributes, not connected to or endorsed by the owners of those stories.
 
 **Art, and less of it.** A trace of the painting sits behind the top of a note, with the theme’s emblem in the corner. *Picture on home*, *Art behind notes*, *Weather* and *Blinking cursor* each have a switch in Settings.
 
-**Splits.** ⌘D opens the finder and puts the note you pick on the right; ⇧⌘D puts it below. Escape leaves the page as it was. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
+**Splits.** ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
 
 **Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
 
-**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Backspace or `x` removes it whole, and Return in Normal mode shows its text. They are read in the background, so a long note opens at once.
+**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Drag its right edge to resize it, and double-click the edge for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. They are read in the background, so a long note opens at once.
 
 **Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
 
-**The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. ⌘. starts or ends it at any time, and Settings → Writing turns the automatic part off.
+**The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. Settings → Writing turns this off. ⌘. is the stronger form: only the page, whatever you do, until you press it again.
 
-**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ slides it in and out.
+**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
+
+**Searching.** ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, typing `jk` quickly in a search goes to Normal mode: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
 
 **When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
 
@@ -74,7 +76,7 @@ Press ⌘/ in the app for the full list.
 | Notes | |
 | --- | --- |
 | ⌘K | Find a note by name |
-| ⇧⌘K | Also search the text inside notes |
+| ⇧⌘K | Search the text inside notes |
 | ⌘N | New note |
 | ⌘P | Pin or unpin |
 | ⇧⌘H | Home |
@@ -93,18 +95,18 @@ Press ⌘/ in the app for the full list.
 | Window | |
 | --- | --- |
 | ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
-| ⌘D / ⇧⌘D | Open a note to the right / below |
+| ⌘D / ⇧⌘D | Split to the right / below |
 | ⌃H ⌃J ⌃K ⌃L, or ⌥⌘ and an arrow | Move between panes |
 | ⌘W | Close the pane, or the tab |
-| ⌘. | Hush: fade everything but the note |
-| ⌘\ | Show or hide the sidebar (in the finder, its preview) |
+| ⌘. | Only the page, until pressed again |
+| ⌘\ or ⌃⌘S | Show or hide the sidebar (in the finder, its preview) |
 | ⌘= / ⌘− / ⌘0 | Zoom the whole app |
 | ⌃= / ⌃− / ⌃0 | Size of the note's text |
 | ⇧⌘P | Run a command |
 | ⇧⌘T / ⇧⌘F | Choose a theme / font |
 | ⇧⌘O | Open a folder |
 
-On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `d` moves a note to the Trash (it asks first), `f` lists folders and `t` opens themes.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `d` moves a note to the Trash (it asks first), `f` lists folders and `t` opens themes.
 
 ### Markdown
 
