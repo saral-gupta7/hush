@@ -75,7 +75,7 @@ fn result(s: &State, i: usize, room: f32, p: Palette) -> El {
     let spans = |text: &str, at: &[[usize; 2]]| {
         at.iter()
             .filter(|[a, b]| text.get(*a..*b).is_some())
-            .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
+            .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(540.))
             .collect::<Vec<_>>()
     };
     let command = n.folder == "Command";
@@ -297,7 +297,7 @@ fn glance(s: &State, i: usize, room: f32, p: Palette) -> El {
     let mark = |text: &str, at: &[[usize; 2]]| {
         at.iter()
             .filter(|[a, b]| text.get(*a..*b).is_some())
-            .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
+            .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(540.))
             .collect::<Vec<_>>()
     };
     let mut r = row()
@@ -663,24 +663,26 @@ fn strip(t: &'static Theme, p: Palette) -> El {
 /// A font family the picker offers.
 pub struct Face {
     pub name: String,
-    pub mono: bool,
     pub bundled: bool,
 }
-/// The families that come with the app, and whether they are monospaced.
-pub const BUNDLED: [(&str, bool); 5] = [
-    ("Geist", false),
-    ("Inter", false),
-    ("Host Grotesk", false),
-    ("Geist Mono", true),
-    ("Paper Mono", true),
+/// The families that come with the app.
+pub const BUNDLED: [&str; 9] = [
+    "Geist",
+    "Inter",
+    "Host Grotesk",
+    "Instrument Sans",
+    "Figtree",
+    "Hanken Grotesk",
+    "Onest",
+    "Manrope",
+    "DM Sans",
 ];
 /// Bundled families first, then everything installed that can set text. Listing what is installed
 /// takes a while, so nothing on the way to the first page may ask for this.
 pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
     let mut all: Vec<Face> = BUNDLED
-        .map(|(name, mono)| Face {
+        .map(|name| Face {
             name: name.into(),
-            mono,
             bundled: true,
         })
         .into();
@@ -697,31 +699,25 @@ pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
     ];
     for f in rune::text::installed_families() {
         let name = f.name().to_lowercase();
-        if !SKIP.iter().any(|x| name.contains(x))
+        // One width for every letter suits code, and code has a face of its own.
+        if !f.monospace()
+            && !SKIP.iter().any(|x| name.contains(x))
             && !all.iter().any(|x| x.name.to_lowercase() == name)
         {
             all.push(Face {
                 name: f.name().into(),
-                mono: f.monospace(),
                 bundled: false,
             })
         }
     }
     all
 });
-/// The text and code families for a chosen font. Code stays monospaced either way.
+/// The text and code families for a chosen font.
 pub fn families(name: &str) -> (String, String) {
-    let list = format!("\"{}\", \"Geist\"", name.replace('"', ""));
-    let mono = match BUNDLED.iter().find(|f| f.0 == name) {
-        Some(f) => f.1,
-        None => FONTS.iter().any(|f| f.name == name && f.mono),
-    };
-    let code = if mono {
-        list.clone()
-    } else {
-        "Geist Mono".into()
-    };
-    (list, code)
+    (
+        format!("\"{}\", \"Geist\"", name.replace('"', "")),
+        "Geist Mono".into(),
+    )
 }
 /// Fonts for the picker. With no query: the current font, the bundled ones, then installed.
 pub fn font_matches(q: &str, current: &str) -> Vec<&'static Face> {
@@ -735,7 +731,6 @@ pub fn font_matches(q: &str, current: &str) -> Vec<&'static Face> {
         .filter_map(|f| {
             workspace::fuzzy(&f.name, &q)
                 .map(|x| x.0)
-                .or_else(|| (f.mono && "mono".starts_with(&q)).then_some(1))
                 .map(|score| (score, f))
         })
         .collect();
@@ -935,15 +930,12 @@ pub fn fonts(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             _ => (list[i - 1].bundled != f.bundled).then(|| kind(f)),
         };
         // Every name is set in its own face.
-        let mut body = row().items_center().gap(12.).child(
+        let body = row().items_center().gap(12.).child(
             pick_label(&f.name, i == s.pick, p)
                 .span_family(0..f.name.len(), f.name.as_str())
                 .grow(1.)
                 .min_w(0.),
         );
-        if f.mono {
-            body = body.child(code("mono", 10.5, p.soft.alpha(0.8)))
-        }
         choice(s, i, head, &f.name, s.settings.font == f.name, body, p)
     };
     picker(s, base, (&TYPE, "Font…", count), n, make, p, (w, h))

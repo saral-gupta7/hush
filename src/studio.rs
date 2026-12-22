@@ -1158,18 +1158,25 @@ fn writer(s: &State, m: &Marking, this: &Mark, (w, h): (f32, f32)) -> El {
     let [_, _, cw, ch] = m.pose.seen(m.crop);
     let size = this.size * (w / cw).max(h / ch);
     let white = hex("#ffffff").unwrap();
-    let field = text_input(&s.prompt, font(size.max(6.), 600.))
-        .key("mark-words")
-        .label("Words on the picture")
-        .autofocus()
-        .color(white.alpha(0.))
-        .caret(white.alpha(0.), white.alpha(0.))
-        .on_edit(|s: &mut State| &mut s.prompt)
-        .on_input_key(workspace::keys)
-        .on_input_change(|s: &mut State, tx| {
-            s.words_changed();
-            tx.instant()
-        });
+    let field = text_input(
+        &s.prompt,
+        tok::TextStyle {
+            // As heavy as the letters that are saved into the picture.
+            weight: 600.,
+            ..font(size.max(6.), 600.)
+        },
+    )
+    .key("mark-words")
+    .label("Words on the picture")
+    .autofocus()
+    .color(white.alpha(0.))
+    .caret(white.alpha(0.), white.alpha(0.))
+    .on_edit(|s: &mut State| &mut s.prompt)
+    .on_input_key(workspace::keys)
+    .on_input_change(|s: &mut State, tx| {
+        s.words_changed();
+        tx.instant()
+    });
     let before = &s.prompt.text[..s.prompt.text.floor_char_boundary(s.prompt.focus)];
     let line = before.matches('\n').count() as f32;
     let x = size * EDGE + long(before.rsplit('\n').next().unwrap_or(""), size);

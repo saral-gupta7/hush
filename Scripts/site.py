@@ -38,7 +38,7 @@ def shoot(name):
     with tempfile.TemporaryDirectory() as d:
         for shot, scene in SHOTS.items():
             png = f"{d}/{shot}.png"
-            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1020x680", "--scale", "1.5",
+            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1440x900", "--scale", "1.25",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
             im = Image.open(png)
             (lit(im) if shot == "home" else im.convert("RGB")).save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)

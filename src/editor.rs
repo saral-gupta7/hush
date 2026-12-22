@@ -313,10 +313,10 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                     } else {
                         out.hidden.push(label.clone())
                     }
-                    out.spans.push(Span::new(after, b).weight(650.).color(c))
+                    out.spans.push(Span::new(after, b).weight(550.).color(c))
                 } else {
                     out.spans
-                        .push(Span::new(label.start, label.end).weight(700.).color(c))
+                        .push(Span::new(label.start, label.end).weight(570.).color(c))
                 }
                 out.fills.push(panel(a, b, c));
                 continue;
@@ -349,7 +349,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 if content < b {
                     out.spans.push(
                         Span::new(content, b)
-                            .weight(640.)
+                            .weight(500.)
                             .size(size * TITLE)
                             .color(p.ink),
                     )
@@ -366,7 +366,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
             if content < b {
                 out.spans.push(
                     Span::new(content, b)
-                        .weight([700., 660., 640., 620., 620., 600.][level - 1])
+                        .weight([520., 510., 500., 500., 500., 490.][level - 1])
                         .size(size * heading_scale(level))
                         .color(if level >= 5 { p.soft } else { p.ink }),
                 )
@@ -437,7 +437,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                     out.faces.push((keep, "Hush Task"));
                 } else {
                     out.spans
-                        .push(Span::new(i, j).mono().weight(700.).color(tone));
+                        .push(Span::new(i, j).mono().weight(560.).color(tone));
                 }
                 let rest = body + m.get(0).unwrap().end();
                 if (done || cancel) && rest < b {
@@ -453,7 +453,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 out.faces.push((at, face));
             } else {
                 out.spans
-                    .push(Span::new(at.start, at.end).weight(600.).color(p.accent))
+                    .push(Span::new(at.start, at.end).weight(520.).color(p.accent))
             }
         }
         inline(&mut out, source, body, b, active, p);
@@ -489,11 +489,11 @@ fn inline(out: &mut Styles, source: &str, a: usize, b: usize, active: Option<usi
             hide(out, j - k..j);
         } else if cap.name("bi").is_some() {
             out.spans
-                .push(Span::new(i, j).weight(680.).italic().color(p.ink));
+                .push(Span::new(i, j).weight(560.).italic().color(p.ink));
             hide(out, i..i + 3);
             hide(out, j - 3..j);
         } else if cap.name("b").is_some() {
-            out.spans.push(Span::new(i, j).weight(680.).color(p.ink));
+            out.spans.push(Span::new(i, j).weight(560.).color(p.ink));
             hide(out, i..i + 2);
             hide(out, j - 2..j);
         } else if cap.name("i").is_some() {
@@ -1537,6 +1537,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         page = page.child(art);
     }
     let mut column = col().w(width).pt(top);
+    let away = top + size * TITLE * 1.3 - 44. / s.settings.zoom;
     if !own || reading {
         let big = size * TITLE;
         // Every title has the same line height, so those of neighbouring panes sit level.
@@ -1594,7 +1595,16 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         .key("page")
         .w_full()
         .h_full()
-        .scroll(ScrollSpec::default());
+        .scroll(ScrollSpec::default())
+        .on_scroll_offset_state(move |s: &mut State, at: rune::ScrollPos, tx| {
+            // Once the heading has gone up under the bar, the bar shows it.
+            let gone = live && at.offset[1] > away;
+            if live && s.passed != gone {
+                s.passed = gone
+            } else {
+                tx.live_only()
+            }
+        });
     let out = panes::arrive(s, uid, w, h, view.child(page.child(column)));
     if live {
         return out;

@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORK = ROOT / ".build/site"
 OUT = ROOT / "web/clips"
 APP = ROOT / "target/debug/hush"
-W, H, FPS, SCALE = 1020, 680, 60, 1.5
+W, H, FPS, SCALE = 1440, 900, 60, 1.25
 THEME = "vague"
 SIGNS = {"cmd": "⌘", "shift": "⇧", "Escape": "esc", "Enter": "↵", "ArrowRight": "→", "ArrowLeft": "←", "ArrowDown": "↓", "ArrowUp": "↑"}
 PICTURES = {"river": ("railway", 0.5), "field": ("camphor", 1), "coast": ("flowers", 1)}
@@ -239,7 +239,7 @@ def crop(c):
 def beside(c):
     c.wait(0.6)
     first = edges(c, RIVER)
-    field = RIVER + len("![The river|260](river.jpg)\n\n")
+    field = RIVER + len("![The river|320](river.jpg)\n\n")
     x, y, r, b = edges(c, field)
     from_ = ((x + r) / 2, (y + b) / 2)
     c.move(from_, 0.8)
@@ -251,12 +251,15 @@ def turn(c):
     c.wait(0.7).press("rr", 0.8).press("rr", 0.6).press("f", 0.9).press("f", 1.2)
 
 
+K = (H - 116) / 564  # how large a picture stands when it is marked up
+
+
 def mark(c):
     c.wait(0.6).press("m", 0.9)
     x, y = c.where("mark-sheet")
-    c.move((x + 124, y - 78), 0.7).drag(-106, 97, 1.0, 0.4)
-    c.press("2", 0.4).move((x + 157, y + 71), 0.6).drag(186, 106, 0.9, 0.4)
-    c.press("4", 0.4).move((x - 208, y - 18), 0.7).drag(122, 76, 0.9, 0.6).away()
+    c.move((x + 124 * K, y - 78 * K), 0.7).drag(-106 * K, 97 * K, 1.0, 0.4)
+    c.press("2", 0.4).move((x + 157 * K, y + 71 * K), 0.6).drag(186 * K, 106 * K, 0.9, 0.4)
+    c.press("4", 0.4).move((x - 208 * K, y - 18 * K), 0.7).drag(122 * K, 76 * K, 0.9, 0.6).away()
     c.key("Enter", after=2.0)
 
 
@@ -264,10 +267,18 @@ def words(c):
     c.wait(0.6).press("m", 0.9)
     x, y = c.where("mark-sheet")
     c.press("t", 0.5).type("our stop", 0.11).wait(0.4).key("Enter", after=0.5).press("p", 0.5)
-    # Once and a bit around the island, then a tail up to the words.
-    ring = [(x - 26 + 65 * math.cos(a) * (1 + a / 90), y + 36 + 38 * math.sin(a) * (1 + a / 70)) for a in (0.4 + i * 0.13 for i in range(54))]
+    # Once around the island and a little more.
+    turns = (0.4 + i * 0.13 for i in range(54))
+    ring = [(x + K * (65 * math.cos(a) * (1 + a / 90) - 26), y + K * (38 * math.sin(a) * (1 + a / 70) + 36)) for a in turns]
     c.draw(ring, 1.7, 0.5).away().wait(0.3)
     c.key("Enter", after=2.0)
+
+
+def hush(c):
+    c.wait(1.3).key(".", "cmd", after=1.7)
+    for _ in range(3):
+        c.press("jj", 0.16).wait(1.1)
+    c.press("kk", 0.16).wait(1.0).key(".", "cmd", after=1.4)
 
 
 def table(c):
@@ -325,7 +336,7 @@ CLIPS = {"home": (home, "home"), "write": (write, "write"), "code": (code, "code
          "find": (find, "home"), "here": (here, "note"),
          "folders": (folders, "home"),
          "split": (split, "vim"), "vim": (vim, "vim"),
-         "table": (table, "table"), "tidy": (tidy, "messy"), "launch": (launch, "vim")}
+         "table": (table, "table"), "tidy": (tidy, "messy"), "launch": (launch, "vim"), "hush": (hush, "hush")}
 
 
 def make(name):

@@ -226,6 +226,8 @@ pub struct State {
     /// The open note's name in the page header, and whether it has been typed in.
     title: TextEdit,
     titling: bool,
+    /// While reading, the title has gone up out of sight.
+    passed: bool,
     search: TextEdit,
     prompt: TextEdit,
     capture: TextEdit,
@@ -329,10 +331,15 @@ pub struct State {
 }
 /// Fonts shipped with the app. The last five draw list markers.
 const FACES: &[&[u8]] = &[
-    include_bytes!("../assets/fonts/PaperMono.ttf"),
     include_bytes!("../assets/fonts/GeistMono.ttf"),
     include_bytes!("../assets/fonts/Geist.ttf"),
     include_bytes!("../assets/fonts/HostGrotesk.ttf"),
+    include_bytes!("../assets/fonts/InstrumentSans.ttf"),
+    include_bytes!("../assets/fonts/Figtree.ttf"),
+    include_bytes!("../assets/fonts/HankenGrotesk.ttf"),
+    include_bytes!("../assets/fonts/Onest.ttf"),
+    include_bytes!("../assets/fonts/Manrope.ttf"),
+    include_bytes!("../assets/fonts/DMSans.ttf"),
     include_bytes!("../assets/fonts/Inter.ttf"),
     include_bytes!("../assets/fonts/HushDisc.ttf"),
     include_bytes!("../assets/fonts/HushRing.ttf"),
@@ -513,7 +520,12 @@ impl State {
 fn font(size: f32, weight: f32) -> tok::TextStyle {
     tok::TextStyle {
         size,
-        weight: if weight < 500. { 400. } else { weight },
+        // Told apart by ink first. What leads is only a little heavier than the rest.
+        weight: if weight < 500. {
+            400.
+        } else {
+            400. + (weight - 400.) * 0.4
+        },
         line_height: size * 1.32,
         // Letters stand closer as they grow, and a little apart when small.
         tracking: match size {
@@ -931,10 +943,16 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         (_, _, true) => 232.,
         _ => 146.,
     };
+    let reading = editor && s.reading && w >= 860. * k;
     let count = s.tabs.len();
+    let mut ends = used;
     if count > 0 {
         // As many as stay readable, keeping the open one in view.
-        let room = w - used - tail - 44. * k;
+        // While reading, the middle is kept for the heading.
+        let room = match reading {
+            true => (w * 0.5 - MIDDLE * 0.5 * k - used).max(112. * k),
+            false => w - used - tail - 44. * k,
+        };
         let fit = ((room / (112. * k)) as usize).clamp(1, count);
         let room = if count > fit { room - 34. * k } else { room };
         let most = (room / fit as f32 - 2. * k).clamp(68. * k, 200. * k);
@@ -956,7 +974,8 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
                 p.soft,
             )))
         }
-        left = left.child(strip)
+        left = left.child(strip);
+        ends += fit as f32 * (most + 2. * k) + if count > fit { 30. * k } else { 0. }
     }
     if editor {
         left = left.child(
@@ -1007,6 +1026,49 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         .child(left)
         .child(space().h_full().window_drag())
         .child(right)
+        .children(
+            reading
+                .then(|| heading(s, p, (w, h, k), ends.max(tail)))
+                .flatten(),
+        )
+}
+/// Room kept in the middle of the bar for a heading.
+const MIDDLE: f32 = 240.;
+/// The heading of the note being read, once it has gone up out of sight. A press goes back to it.
+fn heading(s: &State, p: Palette, (w, h, k): (f32, f32, f32), side: f32) -> Option<El> {
+    let room = (w - (side + 40. * k) * 2.).min(520. * k);
+    if room < 120. * k {
+        return None;
+    }
+    let first = s.edit.text.lines().next().unwrap_or("");
+    let name = match first.strip_prefix("# ") {
+        Some(_) => vault::plain(first),
+        None => s.title.text.clone(),
+    };
+    let words = row()
+        .key("pinned")
+        .role("button")
+        .label("Back to the top")
+        .help("Back to the top")
+        .max_w(room)
+        .px(8. * k)
+        .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to_y("page", 0.))
+        .child(label(name, 13. * k, 520., p.ink).min_w(0.))
+        .opacity_motion(rune::Spring::new(0.3, 0.));
+    let words = if s.passed {
+        words
+    } else {
+        words.opacity(0.).inert()
+    };
+    Some(
+        row()
+            .key("middle")
+            .absolute((w - room) * 0.5, 0.)
+            .size(room, h)
+            .items_center()
+            .justify_center()
+            .child(words),
+    )
 }
 const TABLES: &str = "# Market list\n\nWhat it came to, on **Sunday**.\n\n| Stall | What we took | Price |\n|:--|:-:|--:|\n| Tofu | Two blocks, *silken* | 300 |\n| **Uji** | `sencha` \\| matcha | 1,850 |\n| ~~Kraft~~ | [paper](https://example.com) | |\n\nAnd the longer version.\n\n| Place | Notes |\n|---|---|\n| Nishiki | Go early. By eleven the lane is full, the good knives are gone and the tofu stall has shut its shutter for the day. |\n| Teramachi | Quiet until noon |\n\nThat is all.\n";
 /// Short-lived confirmation pill.
@@ -1294,6 +1356,7 @@ pub fn spec() -> AppSpec<State> {
             ("shot-all", |s| *s = State::shot("all")),
             ("shot-vim", |s| *s = State::shot("vim")),
             ("shot-table", |s| *s = State::shot("table")),
+            ("shot-hush", |s| *s = State::shot("hush")),
             ("shot-messy", |s| *s = State::shot("messy")),
             ("shot-page", |s| *s = State::shot("page")),
             ("shot-note", |s| *s = State::shot("note")),

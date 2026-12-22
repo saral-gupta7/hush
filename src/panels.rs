@@ -48,11 +48,9 @@ impl State {
         let list = finder::BUNDLED;
         let i = list
             .iter()
-            .position(|f| f.0 == self.settings.font)
+            .position(|f| *f == self.settings.font)
             .unwrap_or(0) as isize;
-        self.settings.font = list[(i + delta).rem_euclid(list.len() as isize) as usize]
-            .0
-            .into();
+        self.settings.font = list[(i + delta).rem_euclid(list.len() as isize) as usize].into();
         self.persist()
     }
     /// Step the saved theme forwards or backwards through the curated list.
