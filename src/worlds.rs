@@ -183,6 +183,19 @@ impl Easel {
     }
 }
 
+/// Part of a painting, to stand in for a photo on the sample pages.
+pub fn photo() -> Option<Pixels> {
+    let (w, h, data) =
+        rune::raster_rgba_contain(files("railway")?.0, 1800, 600, ImageLimits::new()).ok()?;
+    let wide = (h * 7 / 4).min(w);
+    let from = ((w - wide) / 2) as usize * 4;
+    let cut = data
+        .chunks(w as usize * 4)
+        .flat_map(|line| &line[from..from + wide as usize * 4])
+        .copied()
+        .collect();
+    Some(Pixels::from_rgba(wide, h, cut))
+}
 fn clock(t: impl Timelike) -> f32 {
     t.hour() as f32 + t.minute() as f32 / 60. + t.second() as f32 / 3600.
 }

@@ -580,9 +580,20 @@ pub fn carried(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> Option<El> {
     )
 }
 impl State {
-    /// A sample tab held over the page.
-    pub fn demo_carry(&mut self, tab: usize, at: (f32, f32)) {
-        self.panes.room.set((1180., 702.));
+    /// A sample tab held over the page, that far across and down it.
+    pub fn demo_carry(&mut self, tab: usize, (x, y): (f32, f32)) {
+        // The scene is set before there is a window, so its size comes from the command line.
+        let size = std::env::args()
+            .skip_while(|a| a != "--size")
+            .nth(1)
+            .and_then(|a| {
+                let (w, h) = a.split_once('x')?;
+                Some((w.parse().ok()?, h.parse().ok()?))
+            });
+        let (w, h): (f32, f32) = size.unwrap_or((1180., 780.));
+        let room = (w, h - 78.);
+        self.panes.room.set(room);
+        let at = (room.0 * x, room.1 * y);
         let aim = self.aim(tab, at);
         self.carried = Some(Carry { tab, at, aim })
     }

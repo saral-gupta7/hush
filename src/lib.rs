@@ -443,7 +443,8 @@ impl State {
         self.demo_editor();
         self.size.set((1180., 780.));
         let file = std::path::PathBuf::from("/sample/moon.jpg");
-        self.pics.put(&file, false, sample());
+        self.pics
+            .put(&file, false, worlds::photo().unwrap_or_else(sample));
         self.found
             .insert(("Travel".into(), "moon.jpg".into()), file);
         let text = format!(
@@ -1172,18 +1173,18 @@ pub fn spec() -> AppSpec<State> {
                     s.open(n)
                 }
                 s.model.page = "editor".into();
-                s.demo_carry(0, (840., 420.))
+                s.demo_carry(0, (0.7, 0.55))
             }),
             ("carry-quarter", |s| {
                 *s = State::demo();
                 s.demo_splits(&[&[0], &[2]]);
                 let n = s.library.notes[4].clone();
                 s.tabs.push(Tab::new(n));
-                s.demo_carry(2, (900., 560.))
+                s.demo_carry(2, (0.7, 0.78))
             }),
             ("cropping", |s| {
                 *s = State::demo();
-                s.demo_picture("![Moon over the river|560](moon.jpg)");
+                s.demo_picture("![Moon over the river|430](moon.jpg)");
                 s.begin_crop(s.edit.focus);
                 if let Some(c) = &mut s.cropping {
                     c.now = [0.18, 0.1, 0.56, 0.74]
