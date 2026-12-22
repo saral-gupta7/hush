@@ -393,7 +393,8 @@ impl State {
                 Some(Aim::Stand(side)) => self.stand(h.at, side, tx),
                 None => {}
             }
-            return tx.animated();
+            // It is simply there, the way a thing put down is.
+            return tx.instant();
         }
         if self.haul.is_none() && d.dx.hypot(d.dy) < FAR || self.reading {
             return;
@@ -435,9 +436,16 @@ impl State {
     }
     fn aim_picture(&self, h: &Haul) -> Option<Aim> {
         let [x, y] = h.to;
-        let over = h.spots.iter().find(|(at, [l, t, w, high])| {
-            *at != h.at && x >= *l && x <= l + w && y >= *t && y <= t + high
-        });
+        // The nearest picture level with the pointer, so the empty space beside a small one counts too.
+        const NEAR: f32 = 12.;
+        let off = |l: f32, w: f32| (l - x).max(x - l - w).max(0.);
+        let level = |r: &[f32; 4]| y >= r[1] - NEAR && y <= r[1] + r[3] + NEAR;
+        let over = h
+            .spots
+            .iter()
+            .filter(|(_, r)| level(r))
+            .min_by(|a, b| off(a.1[0], a.1[2]).total_cmp(&off(b.1[0], b.1[2])))
+            .filter(|s| s.0 != h.at);
         if let Some((at, [l, _, w, _])) = over {
             let row = self.row_at(*at);
             let mine = row.iter().any(|r| r.0 == h.at);

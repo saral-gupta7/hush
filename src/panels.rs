@@ -81,7 +81,7 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         (
             "Writing",
-            vec!["size", "blink", "soften", "vim", "sync", "counts"],
+            vec!["size", "tidy", "blink", "soften", "vim", "sync", "counts"],
         ),
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Capture", vec!["capture", "jot-to", "record"]),
@@ -132,27 +132,61 @@ fn section_icon(name: &str) -> &'static Icon {
         _ => &PAGE,
     }
 }
+/// Every control at the end of a row is this high, and ends on the same line.
+const CONTROL: f32 = 22.;
 fn switch(on: bool, p: Palette) -> El {
+    const WIDE: f32 = 36.;
+    const EDGE: f32 = 3.;
+    const KNOB: f32 = CONTROL - EDGE * 2.;
     let knob = el()
-        .size(16., 16.)
-        .radius(8.)
+        .absolute(EDGE, EDGE)
+        .size(KNOB, KNOB)
+        .radius(KNOB * 0.5)
         .fill(if on {
             hex("#ffffff").unwrap()
         } else {
-            p.ink.alpha(0.8)
+            p.ink.alpha(0.72)
         })
-        .shadow(1., 3., p.shade().alpha(0.25))
-        .offset(if on { 14. } else { 0. }, 0.)
+        .offset(if on { WIDE - KNOB - EDGE * 2. } else { 0. }, 0.)
         .offset_motion(tok::motion::SNAPPY);
-    row()
-        .w(34.)
-        .h(20.)
-        .px(2.)
-        .radius(10.)
-        .items_center()
-        .fill(if on { p.accent } else { p.ink.alpha(0.16) })
+    el().size(WIDE, CONTROL)
+        .radius(CONTROL * 0.5)
+        .fill(if on { p.accent } else { p.ink.alpha(0.13) })
         .motion(tok::motion::SNAPPY)
         .child(knob)
+}
+/// A value between two buttons, in one quiet strip.
+fn dial(value: &str, wide: f32, ends: [(&'static Icon, &str, &str); 2], p: Palette) -> El {
+    let end = |(sign, what, act): (&'static Icon, &str, &str)| {
+        let to = act.to_owned();
+        row()
+            .key(act.replace(':', "-"))
+            .role("button")
+            .label(what.to_owned())
+            .size(26., CONTROL)
+            .radius(CONTROL * 0.5)
+            .center()
+            .hover_fill(p.ink.alpha(0.1))
+            .press_scale(0.94)
+            .motion(tok::motion::SNAPPY)
+            .on_press(move |s: &mut State| s.act(&to))
+            .child(icon(sign, 12.).color(p.body))
+    };
+    let [less, more] = ends;
+    row()
+        .h(CONTROL)
+        .radius(CONTROL * 0.5)
+        .items_center()
+        .fill(p.ink.alpha(0.07))
+        .child(end(less))
+        .child(
+            row()
+                .w(wide)
+                .h(CONTROL)
+                .center()
+                .child(code(value, 12., p.body)),
+        )
+        .child(end(more))
 }
 fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p: Palette) -> El {
     let rows = setting_rows(s);
@@ -186,35 +220,14 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
 }
 /// A value with arrows on each side, changed by h/l or ←/→.
 fn stepper(value: &str, id: &'static str, p: Palette) -> El {
-    let arrow = |glyph: &'static str, dir: &'static str| {
-        let act = format!("{id}:{dir}");
-        row()
-            .key(format!("{id}-{dir}"))
-            .size(22., 22.)
-            .center()
-            .radius(3.)
-            .role("button")
-            .hover_fill(p.hover)
-            .on_press(move |s: &mut State| s.act(&act))
-            .child(label(glyph, 14., 500., p.soft))
-    };
-    row()
-        .items_center()
-        .gap(2.)
-        .mr(-7.)
-        .child(arrow("‹", "-1"))
-        .child(row().w(104.).center().child(code(value, 12.5, p.body)))
-        .child(arrow("›", "1"))
+    let (back, on) = (format!("{id}:-1"), format!("{id}:1"));
+    let ends = [(&LESS, "Before", &*back), (&MORE, "Next", &*on)];
+    dial(value, 104., ends, p)
 }
 /// A size with minus and plus beside it.
 fn amount(value: String, [less, more]: [&'static str; 2], p: Palette) -> El {
-    row()
-        .items_center()
-        .gap(2.)
-        .mr(-8.)
-        .child(button(label("−", 17., 500., p.accent), less, "Smaller", p))
-        .child(row().w(42.).center().child(code(value, 12.5, p.body)))
-        .child(button(label("+", 17., 500., p.accent), more, "Larger", p))
+    let ends = [(&MINUS, "Smaller", less), (&PLUS, "Larger", more)];
+    dial(&value, 44., ends, p)
 }
 fn section(name: &str, p: Palette) -> El {
     row()
@@ -319,6 +332,11 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "Weather",
                 "rain, snow and petals on home",
                 switch(set.weather, p),
+            ),
+            "tidy" => (
+                "Format on save",
+                "lists, tables and spacing",
+                switch(set.tidy, p),
             ),
             "blink" => ("Blinking cursor", "in every mode", switch(set.blink, p)),
             "glass" => ("Glass", "the desktop shows through", switch(set.glass, p)),
@@ -528,6 +546,7 @@ fn keymap(s: &State, p: Palette) -> El {
             "Anywhere",
             &[
                 (&["⌘K"], "Find a note"),
+                (&["⌘0"], "Open anything"),
                 (&["⌘O"], "Open in this tab"),
                 (&["⇧⌘K"], "Search inside notes"),
                 (&["⇧⌘P"], "Commands"),
@@ -536,7 +555,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["⇧⌘O"], "Open folder"),
                 (&["⇧⌘T"], "Themes"),
                 (&["⇧⌘F"], "Fonts"),
-                (&["⌘=", "⌘−"], "Zoom the app"),
+                (&["⌘=", "⌘−", "⇧⌘0"], "Zoom in, out, not at all"),
                 (&["⌃=", "⌃−"], "Note text size"),
                 (&["⌘\\", "⌃⌘S"], "Sidebar"),
                 (&["⌘,"], "Settings"),
@@ -622,6 +641,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["⇧⌘L"], "Headings"),
                 (&["tab", "⇧tab"], "Nest list item"),
                 (&["⇧⌘C"], "Copy code block"),
+                (&["⇧⌘I"], "Format the note"),
             ],
         ))
         .child(group(
@@ -634,7 +654,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["m"], "Mark up"),
                 (&["y", "⌘C"], "Copy as shown"),
                 (&["J", "K"], "Join a row, leave it"),
-                (&["h", "l"], "Along a row"),
+                (&["h", "j", "k", "l"], "Along a row"),
                 (&["<", ">"], "Left, centre, right"),
             ],
         ));

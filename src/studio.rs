@@ -1,6 +1,7 @@
 //! A picture across the whole window, drawing on it, and taking it out of the note as it is shown.
 use super::*;
 use crate::pictures::{Look, Part, Pose, WHOLE, show, with_file};
+use rune::text::{SystemFontFamily, SystemFontStyle, SystemTextEngine};
 use rune::{LineCap, Shape};
 use sky::marks::{self, Image, Kind, Mark, TONES};
 use std::path::{Path, PathBuf};
@@ -31,9 +32,42 @@ fn png(i: &Image) -> Option<Vec<u8>> {
 struct Memory {
     from: String,
     marks: Vec<(u8, [f32; 4], u8)>,
+    /// What only words and pen strokes have, by their place in the list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    more: Vec<More>,
 }
-const KINDS: [Kind; 4] = [Kind::Arrow, Kind::Frame, Kind::Light, Kind::Blur];
+#[derive(serde::Serialize, Deserialize, Default)]
+#[serde(default)]
+struct More {
+    of: usize,
+    path: Vec<[f32; 2]>,
+    words: String,
+    size: f32,
+    turn: u8,
+    flip: bool,
+}
+const KINDS: [Kind; 6] = [
+    Kind::Arrow,
+    Kind::Frame,
+    Kind::Light,
+    Kind::Blur,
+    Kind::Text,
+    Kind::Pen,
+];
 fn remember(from: &str, marks: &[Mark]) -> String {
+    let more = marks
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m.kind, Kind::Text | Kind::Pen))
+        .map(|(of, m)| More {
+            of,
+            path: m.path.clone(),
+            words: m.words.clone(),
+            size: m.size,
+            turn: m.turn,
+            flip: m.flip,
+        })
+        .collect();
     let marks = marks
         .iter()
         .map(|m| {
@@ -42,7 +76,7 @@ fn remember(from: &str, marks: &[Mark]) -> String {
         })
         .collect();
     let from = from.to_owned();
-    serde_json::to_string(&Memory { from, marks }).unwrap_or_default()
+    serde_json::to_string(&Memory { from, marks, more }).unwrap_or_default()
 }
 /// The original of a marked picture and its marks, when the original is still beside it.
 fn recall(path: &Path) -> Option<(PathBuf, Vec<Mark>)> {
@@ -50,18 +84,143 @@ fn recall(path: &Path) -> Option<(PathBuf, Vec<Mark>)> {
     let memory: Memory = serde_json::from_str(&marks::inscribed(&data)?).ok()?;
     // Only ever a name in the same folder.
     let from = path.with_file_name(Path::new(&memory.from).file_name()?);
-    let marks = memory
+    let mut marks: Vec<Mark> = memory
         .marks
         .into_iter()
-        .filter(|m| m.1.iter().all(|v| v.is_finite()))
         .map(|(kind, [a, b, c, d], tone)| Mark {
             kind: KINDS[kind as usize % KINDS.len()],
             a: [a, b],
             b: [c, d],
             tone,
+            ..Default::default()
         })
         .collect();
+    for x in memory.more {
+        if let Some(m) = marks.get_mut(x.of) {
+            m.path = x.path;
+            m.words = x.words;
+            m.size = x.size.clamp(0.002, 1.);
+            (m.turn, m.flip) = (x.turn % 4, x.flip)
+        }
+    }
+    marks.retain(|m| {
+        let all = m.path.iter().chain([&m.a, &m.b]).flatten();
+        all.into_iter().all(|v| v.is_finite())
+            && (m.kind != Kind::Pen || !m.path.is_empty())
+            && (m.kind != Kind::Text || !m.words.trim().is_empty())
+    });
     from.is_file().then_some((from, marks))
+}
+/// How tall new words are beside the picture, how far apart their lines stand, and the room around them.
+const WORDS: f32 = 0.032;
+const LEAD: f32 = 1.24;
+const EDGE: f32 = 0.16;
+fn engine<T>(f: impl FnOnce(&mut SystemTextEngine) -> Option<T>) -> Option<T> {
+    thread_local!(static ENGINE: std::cell::RefCell<Option<SystemTextEngine>> =
+        const { std::cell::RefCell::new(None) });
+    ENGINE.with_borrow_mut(|e| {
+        if e.is_none() {
+            *e = SystemTextEngine::new()
+        }
+        f(e.as_mut()?)
+    })
+}
+fn style(size: f32) -> SystemFontStyle<'static> {
+    SystemFontStyle::new(size.clamp(1., 1000.))
+        .with_family(SystemFontFamily::Sans)
+        .with_weight(600)
+}
+fn long(line: &str, size: f32) -> f32 {
+    if line.is_empty() {
+        return 0.;
+    }
+    engine(|e| e.shape_line(line, style(size))).map_or(0., |l| l.width)
+}
+/// The room words take at a size, the space around them included.
+fn extent(words: &str, size: f32) -> (f32, f32) {
+    let wide = words.split('\n').map(|l| long(l, size)).fold(0., f32::max);
+    let n = words.split('\n').count() as f32;
+    (wide + size * EDGE * 2., size * (n * LEAD + EDGE * 2.))
+}
+/// Words in their colour, over a soft shade that keeps them readable on anything.
+fn lettered(words: &str, size: f32, tone: [u8; 3]) -> Option<Image> {
+    let (w, h) = extent(words, size);
+    let (w, h) = (w.ceil() as usize, h.ceil() as usize);
+    if w * h == 0 || w * h > 64 << 20 {
+        return None;
+    }
+    let edge = size * EDGE;
+    let mut ink = vec![0u8; w * h];
+    engine(|e| {
+        for (i, line) in words.split('\n').enumerate().filter(|l| !l.1.is_empty()) {
+            let set = e.shape_line(line, style(size))?;
+            let over = (size * LEAD - set.ascent - set.descent) * 0.5;
+            let base = edge + i as f32 * size * LEAD + over + set.ascent;
+            for g in &set.glyphs {
+                let Some(mask) = e.rasterize_placement(g, size) else {
+                    continue;
+                };
+                let x0 = (edge + g.x).round() as i32 + mask.left;
+                let y0 = (base + g.y - set.baseline_y).round() as i32 - mask.top;
+                let wide = mask.width.max(1) as usize;
+                for (y, row) in mask.pixels.chunks(wide).enumerate() {
+                    for (x, v) in row.iter().enumerate() {
+                        let (x, y) = (x0 + x as i32, y0 + y as i32);
+                        if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+                            let to = &mut ink[y as usize * w + x as usize];
+                            *to = (*to).max(*v)
+                        }
+                    }
+                }
+            }
+        }
+        Some(())
+    })?;
+    // The shade is the letters themselves, spread out once along each row and once down.
+    let reach = ((size * 0.09).round() as usize).max(1);
+    let spread = |from: &[f32], along: bool| {
+        let (n, m, step, next) = if along { (w, h, 1, w) } else { (h, w, w, 1) };
+        let mut out = vec![0f32; w * h];
+        for j in 0..m {
+            let mut sum = 0f32;
+            for i in 0..n + reach {
+                if i < n {
+                    sum += from[j * next + i * step]
+                }
+                if i > reach * 2 {
+                    sum -= from[j * next + (i - reach * 2 - 1) * step]
+                }
+                if i >= reach {
+                    out[j * next + (i - reach) * step] = sum / (reach * 2 + 1) as f32
+                }
+            }
+        }
+        out
+    };
+    let full: Vec<f32> = ink.iter().map(|v| *v as f32 / 255.).collect();
+    let shade = spread(&spread(&full, true), false);
+    let px = full
+        .iter()
+        .zip(shade)
+        .flat_map(|(ink, shade)| {
+            let under = (shade * 1.5).min(1.) * 0.5 * (1. - ink);
+            let all = ink + under;
+            let c = tone.map(|c| (c as f32 * ink / all.max(1e-4)).round() as u8);
+            [c[0], c[1], c[2], (all * 255.).round() as u8]
+        })
+        .collect();
+    Some(Image { w, h, px })
+}
+/// A mark's words the way they stand on the picture itself, which may be turned on the page.
+fn letters(m: &Mark, (w, h): (f32, f32)) -> Option<Image> {
+    let tone = TONES[m.tone as usize % TONES.len()];
+    let up = lettered(&m.words, m.size * w.max(h), tone)?;
+    let back = up.posed(WHOLE, false, (4 - m.turn) % 4);
+    Some(if m.flip {
+        back.posed(WHOLE, true, 0)
+    } else {
+        back
+    })
 }
 /// Drawing on a picture.
 pub struct Marking {
@@ -78,10 +237,24 @@ pub struct Marking {
     /// The picked mark came from a key and hasn't been touched.
     fresh: bool,
     warned: bool,
-    /// The picked mark when a drag began.
-    held: Option<Mark>,
+    /// The picked mark when a drag began, and which of its ends is held, across and down.
+    held: Option<(Mark, Option<[bool; 2]>)>,
     crop: Part,
     pose: Pose,
+    /// How large the picture itself is.
+    whole: (f32, f32),
+    /// The words being typed.
+    pub writing: Option<usize>,
+    /// Where the pen has been since it was put down.
+    trail: Vec<[f32; 2]>,
+    /// This press only ended the typing.
+    spent: bool,
+    /// Words as they were last drawn.
+    drawn: std::cell::RefCell<Vec<(Mark, u32, Pixels)>>,
+}
+/// Whether a mark is as large as its own words make it.
+fn lettering(m: &Mark) -> bool {
+    m.kind == Kind::Text
 }
 impl Marking {
     fn step(&mut self) {
@@ -107,14 +280,99 @@ impl Marking {
         } else {
             self.tone
         };
-        self.marks.push(Mark { kind, a, b, tone });
+        self.marks.push(Mark {
+            kind,
+            a,
+            b,
+            tone,
+            size: WORDS,
+            turn: self.pose.turn,
+            flip: self.pose.flip,
+            ..Default::default()
+        });
         self.pick = Some(self.marks.len() - 1)
+    }
+    /// Make a mark as large as its words are, from its own top left corner.
+    fn fit(&mut self, i: usize) {
+        let whole = self.whole;
+        let Some(m) = self.marks.get_mut(i).filter(|m| lettering(m)) else {
+            return;
+        };
+        let pose = Pose {
+            turn: m.turn,
+            flip: m.flip,
+            ..Default::default()
+        };
+        let [l, t, r, b] = m.bounds();
+        let [l, t, ..] = pose.seen([l, t, r - l, b - t]);
+        let (pw, ph) = pose.size(whole);
+        let (w, h) = extent(&m.words, m.size * pw.max(ph));
+        let [x, y, w, h] = pose.source([l, t, w / pw, h / ph]);
+        (m.a, m.b) = ([x, y], [x + w, y + h])
+    }
+    /// The places a mark can be taken hold of, and the ends each of them moves.
+    fn grips(&self, m: &Mark) -> Vec<([f32; 2], [bool; 2])> {
+        let (a, b) = (self.seen(m.a), self.seen(m.b));
+        let at = |e: [bool; 2]| {
+            [
+                if e[0] { b[0] } else { a[0] },
+                if e[1] { b[1] } else { a[1] },
+            ]
+        };
+        let ends: &[[bool; 2]] = match m.kind {
+            Kind::Arrow => &[[false, false], [true, true]],
+            _ => &[[false, false], [true, false], [false, true], [true, true]],
+        };
+        ends.iter().map(|e| (at(*e), *e)).collect()
+    }
+    /// Move the held ends of a mark by shares of what is on show. Words keep their shape.
+    fn pull(&mut self, i: usize, was: &Mark, ends: [bool; 2], by: [f32; 2]) {
+        let (mut a, mut b) = (self.seen(was.a), self.seen(was.b));
+        if lettering(was) {
+            let hold = [0, 1].map(|k| if ends[k] { b[k] } else { a[k] });
+            let stay = [0, 1].map(|k| if ends[k] { a[k] } else { b[k] });
+            let way = [hold[0] - stay[0], hold[1] - stay[1]];
+            let all = (way[0] * way[0] + way[1] * way[1]).max(1e-6);
+            let k = 1. + (by[0] * way[0] + by[1] * way[1]) / all;
+            let mut m = was.clone();
+            m.size = (was.size * k).clamp(0.008, 0.3);
+            self.marks[i] = m;
+            self.fit(i);
+            // The corner across from the held one stays put.
+            let m = &self.marks[i];
+            let (a, b) = (self.seen(m.a), self.seen(m.b));
+            let to = [0, 1].map(|k| {
+                let (lo, hi) = (a[k].min(b[k]), a[k].max(b[k]));
+                stay[k] - if way[k] > 0. { lo } else { hi }
+            });
+            let shift = |p: [f32; 2]| self.source([p[0] + to[0], p[1] + to[1]]);
+            let (a, b) = (shift(a), shift(b));
+            (self.marks[i].a, self.marks[i].b) = (a, b);
+            return;
+        }
+        for k in 0..2 {
+            let end = if ends[k] { &mut b[k] } else { &mut a[k] };
+            *end = (*end + by[k]).clamp(0., 1.)
+        }
+        self.marks[i] = Mark {
+            a: self.source(a),
+            b: self.source(b),
+            ..was.clone()
+        }
     }
     /// Move or stretch the picked mark by shares of what is on show.
     fn nudge(&mut self, by: [f32; 2], stretch: bool) {
-        let Some(m) = self.pick.and_then(|i| self.marks.get(i).copied()) else {
+        let Some((i, m)) = self
+            .pick
+            .and_then(|i| Some((i, self.marks.get(i)?.clone())))
+        else {
             return;
         };
+        self.fresh = false;
+        if stretch && lettering(&m) {
+            self.marks[i].size = (m.size * (1. + (by[0] + by[1]) * 4.)).clamp(0.008, 0.3);
+            return self.fit(i);
+        }
         let hold = |v: f32| v.clamp(0., 1.);
         let (a, b) = (self.seen(m.a), self.seen(m.b));
         let to = |p: [f32; 2]| [hold(p[0] + by[0]), hold(p[1] + by[1])];
@@ -132,10 +390,7 @@ impl Marking {
             b: self.source(b),
             ..m
         };
-        if let Some(i) = self.pick {
-            self.marks[i] = m
-        }
-        self.fresh = false
+        self.marks[i] = m
     }
 }
 fn letter(e: &KeyEvent) -> &str {
@@ -304,7 +559,9 @@ impl State {
         }
         if e.mods.cmd || matches!(e.key, Key::Command(_)) {
             // Zooming the app leaves it up. Anything else is about the note again.
-            if !matches!(e.key, Key::Command('=' | '+' | '-' | '_' | '0')) {
+            if !matches!(e.key, Key::Command('=' | '+' | '-' | '_' | ')'))
+                && !(e.is_command('0') && e.mods.shift)
+            {
                 self.leave_view()
             }
             return false;
@@ -351,6 +608,10 @@ impl State {
         if !self.demo {
             self.pics.want(&base, true, self.wake.as_ref())
         }
+        let whole = self.pics.ready(&base).map_or((3., 2.), |px| {
+            let (w, h) = px.size();
+            (w as f32, h as f32)
+        });
         self.enlarge(at);
         self.marking = Some(Marking {
             at,
@@ -367,7 +628,62 @@ impl State {
             held: None,
             crop,
             pose,
+            whole,
+            writing: None,
+            trail: vec![],
+            spent: false,
+            drawn: Default::default(),
         })
+    }
+    /// Type into a mark, or again into one that has words.
+    fn begin_words(&mut self, i: usize, tx: &mut Tx) {
+        let Some(m) = &mut self.marking else { return };
+        m.pick = Some(i);
+        m.fresh = false;
+        m.writing = Some(i);
+        self.prompt = TextEdit::new(&m.marks[i].words);
+        self.prompt.set_caret(self.prompt.text.len());
+        tx.focus_when_shown("mark-words", false)
+    }
+    fn words_changed(&mut self) {
+        let Some(m) = &mut self.marking else { return };
+        if let Some(i) = m.writing.filter(|i| *i < m.marks.len()) {
+            m.marks[i].words = self.prompt.text.clone();
+            m.fit(i);
+            // Words that would run past the side start further to the left, while there is room.
+            let (a, b) = (m.seen(m.marks[i].a), m.seen(m.marks[i].b));
+            let over = a[0].max(b[0]) - 1.;
+            let by = over.min(a[0].min(b[0]).max(0.));
+            if by > 0. {
+                let to = |p: [f32; 2]| m.source([p[0] - by, p[1]]);
+                (m.marks[i].a, m.marks[i].b) = (to(a), to(b))
+            }
+        }
+    }
+    /// Done typing. A mark without a word goes again.
+    fn end_words(&mut self, tx: &mut Tx) {
+        let Some(m) = &mut self.marking else { return };
+        if let Some(i) = m.writing.take()
+            && m.marks.get(i).is_some_and(|m| m.words.trim().is_empty())
+        {
+            m.marks.remove(i);
+            m.pick = None;
+            m.past.pop();
+        }
+        // The field goes with the words. Letting go of it here would hand this key to the page as well.
+        tx.instant()
+    }
+    fn words_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
+        tx.instant();
+        match e.key {
+            Key::Enter if e.mods.shift => {
+                self.prompt.insert("\n");
+                self.words_changed()
+            }
+            Key::Enter | Key::Escape | Key::Tab => self.end_words(tx),
+            _ => return false,
+        }
+        true
     }
     /// Keep what was drawn as a picture beside the original, and show that one in the note.
     pub fn end_marks(&mut self, keep: bool, tx: &mut Tx) {
@@ -387,7 +703,7 @@ impl State {
                 h: h as usize,
                 px,
             };
-            i.draw(&m.marks);
+            i.draw(&m.marks, letters);
             let path = m.base.with_extension("marked.png");
             self.pics.put(&path, false, Pixels::from_rgba(w, h, i.px));
             self.leave_view();
@@ -409,7 +725,7 @@ impl State {
                 }
                 let sorry = |why: &str| std::io::Error::other(why.to_owned());
                 let mut i = read(&m.base, px).ok_or_else(|| sorry("That picture can’t be read"))?;
-                i.draw(&marks);
+                i.draw(&marks, letters);
                 let data = png(&i).ok_or_else(|| sorry("That picture is too large"))?;
                 let name = m.base.file_name().unwrap_or_default().to_string_lossy();
                 let data = marks::inscribe(&data, &remember(&name, &marks));
@@ -466,6 +782,9 @@ impl State {
         let Some(m) = &mut self.marking else {
             return false;
         };
+        if m.writing.is_some() {
+            return self.words_key(e, tx);
+        }
         tx.instant();
         if e.is_command('z') || letter(e) == "u" {
             if let Some(past) = m.past.pop() {
@@ -496,6 +815,25 @@ impl State {
                 m.add(m.tool, [0.36, 0.3 + off], [0.62, 0.5 + off]);
                 m.fresh = true
             }
+            (_, "5" | "t") => {
+                m.tool = Kind::Text;
+                let off = (m.marks.len() % 5) as f32 * 0.08;
+                m.add(m.tool, [0.4, 0.3 + off], [0.4, 0.3 + off]);
+                let i = m.marks.len() - 1;
+                m.fit(i);
+                self.begin_words(i, tx)
+            }
+            // The pen waits for the pointer.
+            (_, "6" | "p") => {
+                m.tool = Kind::Pen;
+                m.pick = None
+            }
+            (_, "i" | "e") => {
+                if let Some(i) = m.pick.filter(|i| lettering(&m.marks[*i])) {
+                    m.step();
+                    self.begin_words(i, tx)
+                }
+            }
             (Key::Tab, _) | (_, "n") => {
                 let n = m.marks.len();
                 if n > 0 {
@@ -521,6 +859,9 @@ impl State {
     /// something would be lost.
     fn leave_marks(&mut self, tx: &mut Tx) {
         let Some(m) = &mut self.marking else { return };
+        if m.writing.is_some() {
+            return self.end_words(tx);
+        }
         if m.pick.take().is_some() {
             return;
         }
@@ -540,10 +881,25 @@ impl State {
     }
     /// A drag over the picture: it moves the mark it began on, or draws a new one.
     fn mark_drag(&mut self, d: &rune::Drag, (w, h): (f32, f32), tx: &mut Tx) {
-        let Some(m) = &mut self.marking else { return };
         tx.instant();
         let at = |x: f32, y: f32| [(x / w).clamp(0., 1.), (y / h).clamp(0., 1.)];
         let from = [d.start_x, d.start_y];
+        if d.phase == rune::Phase::Down
+            && self.marking.as_ref().is_some_and(|m| m.writing.is_some())
+        {
+            // The press puts the words down. With none typed yet, it is about where they go.
+            let empty = self.prompt.text.trim().is_empty();
+            self.end_words(tx);
+            if let Some(m) = &mut self.marking {
+                m.spent = !empty
+            }
+        }
+        let Some(m) = &mut self.marking else { return };
+        if m.spent {
+            m.spent = d.phase != rune::Phase::Up;
+            return;
+        }
+        let tap = d.dx.hypot(d.dy) < 5.;
         match d.phase {
             rune::Phase::Down => {
                 let p = at(from[0], from[1]);
@@ -552,54 +908,147 @@ impl State {
                     let e = [10. / w, 10. / h];
                     (0..2).all(|k| p[k] > a[k].min(b[k]) - e[k] && p[k] < a[k].max(b[k]) + e[k])
                 };
-                // The picked one first, then whatever is on top.
-                let hit = m
-                    .pick
-                    .filter(|i| m.marks.get(*i).is_some_and(near))
-                    .or_else(|| m.marks.iter().rposition(near));
-                m.held = hit.map(|i| m.marks[i]);
-                if hit.is_some() {
-                    m.pick = hit;
-                    m.step()
-                } else {
-                    if m.fresh {
-                        // The one a key put there was only waiting for this.
-                        m.pick.map(|i| m.marks.remove(i));
+                let picked = m.pick.filter(|i| *i < m.marks.len());
+                let grip = picked.and_then(|i| {
+                    let far = |g: &[f32; 2]| ((g[0] - p[0]) * w).hypot((g[1] - p[1]) * h);
+                    let all = m.grips(&m.marks[i]).into_iter().filter(|g| far(&g.0) < 14.);
+                    all.min_by(|a, b| far(&a.0).total_cmp(&far(&b.0)))
+                });
+                // The picked one first, then whatever is on top. A pen writes over anything else.
+                let hit = picked
+                    .filter(|i| grip.is_some() || near(&m.marks[*i]))
+                    .or_else(|| match m.tool {
+                        Kind::Pen => None,
+                        _ => m.marks.iter().rposition(near),
+                    });
+                m.held = hit.map(|i| (m.marks[i].clone(), grip.map(|g| g.1)));
+                if m.held.is_none() && m.fresh {
+                    // The one a key put there was only waiting for this.
+                    m.pick.take().map(|i| m.marks.remove(i));
+                }
+                m.trail.clear();
+                match m.tool {
+                    _ if hit.is_some() => {
+                        m.pick = hit;
+                        m.step()
                     }
-                    m.add(m.tool, p, p)
+                    Kind::Text => m.pick = None,
+                    Kind::Pen => {
+                        m.add(Kind::Pen, p, p);
+                        m.trail.push(m.source(p));
+                        let i = m.marks.len() - 1;
+                        m.marks[i].trace(&m.trail);
+                        m.pick = None
+                    }
+                    kind => m.add(kind, p, p),
                 }
                 m.fresh = false
             }
             _ if d.cancelled => {
-                if let Some(past) = m.past.pop() {
-                    m.marks = past;
-                    m.pick = None
+                if m.held.is_some() || m.tool != Kind::Text {
+                    m.marks = m.past.pop().unwrap_or_default()
                 }
+                m.pick = None
             }
             phase => {
-                let Some(i) = m.pick.filter(|i| *i < m.marks.len()) else {
-                    return;
-                };
-                match m.held {
-                    Some(was) => {
-                        m.marks[i] = was;
-                        // By an end, or as a whole.
-                        let end = m.seen(was.b);
-                        let grip = (from[0] - end[0] * w).hypot(from[1] - end[1] * h) < 16.;
-                        m.nudge([d.dx / w, d.dy / h], grip)
+                let up = phase == rune::Phase::Up;
+                if let Some((was, grip)) = m.held.clone() {
+                    let Some(i) = m.pick.filter(|i| *i < m.marks.len()) else {
+                        return;
+                    };
+                    m.marks[i] = was.clone();
+                    let by = [d.dx / w, d.dy / h];
+                    match grip {
+                        Some(ends) => m.pull(i, &was, ends, by),
+                        None => m.nudge(by, false),
                     }
-                    None => m.marks[i].b = m.source(at(from[0] + d.dx, from[1] + d.dy)),
+                    if up && tap {
+                        // A press only picks, or with the text tool opens words to type in again.
+                        m.marks[i] = was;
+                        if m.tool == Kind::Text && lettering(&m.marks[i]) {
+                            return self.begin_words(i, tx);
+                        }
+                        m.past.pop();
+                    }
+                    return;
                 }
-                if phase == rune::Phase::Up && d.dx.hypot(d.dy) < 5. {
-                    // A press: it picks a mark, or lets go of one.
-                    m.past.pop();
-                    if m.held.is_none() {
-                        m.marks.remove(i);
-                        m.pick = None
+                let to = at(from[0] + d.dx, from[1] + d.dy);
+                match m.tool {
+                    Kind::Text if up => {
+                        // The pointer is at the middle of the first line.
+                        let long = m.whole.0.max(m.whole.1);
+                        let (_, tall) = m.pose.size(m.whole);
+                        let [.., ch] = m.pose.seen(m.crop);
+                        let half = WORDS * long * (LEAD * 0.5 + EDGE) / tall / ch;
+                        let p = [to[0], (to[1] - half).max(0.)];
+                        m.add(Kind::Text, p, p);
+                        let i = m.marks.len() - 1;
+                        m.fit(i);
+                        self.begin_words(i, tx)
+                    }
+                    Kind::Text => {}
+                    Kind::Pen => {
+                        let last = m.trail.last().map(|p| m.seen(*p)).unwrap_or(to);
+                        if ((to[0] - last[0]) * w).hypot((to[1] - last[1]) * h) > 1.5 {
+                            m.trail.push(m.source(to));
+                            if let Some(mark) = m.marks.last_mut() {
+                                mark.trace(&m.trail)
+                            }
+                        }
+                        if up && tap {
+                            // A press picks the stroke under it. On nothing, it leaves a dot.
+                            let new = m.marks.pop();
+                            let p = at(from[0], from[1]);
+                            let on = |mark: &Mark| {
+                                let far = |q: [f32; 2]| {
+                                    let q = m.seen(q);
+                                    ((q[0] - p[0]) * w).hypot((q[1] - p[1]) * h)
+                                };
+                                mark.kind == Kind::Pen && mark.track().any(|q| far(q) < 9.)
+                            };
+                            m.pick = m.marks.iter().rposition(on);
+                            match m.pick {
+                                Some(_) => {
+                                    m.past.pop();
+                                }
+                                None => m.marks.extend(new),
+                            }
+                        }
+                    }
+                    _ => {
+                        let Some(i) = m.pick.filter(|i| *i < m.marks.len()) else {
+                            return;
+                        };
+                        m.marks[i].b = m.source(to);
+                        if up && tap {
+                            m.past.pop();
+                            m.marks.remove(i);
+                            m.pick = None
+                        }
                     }
                 }
             }
         }
+    }
+}
+impl Marking {
+    /// A mark's words as they are seen now, on a picture whose longer side is this long on screen.
+    fn lettered(&self, m: &Mark, long: f32) -> Option<Pixels> {
+        let long = (long * 2.).round();
+        let mut drawn = self.drawn.borrow_mut();
+        let like = |x: &Mark| {
+            (&x.words, x.tone, x.size, x.turn, x.flip) == (&m.words, m.tone, m.size, m.turn, m.flip)
+        };
+        if let Some(i) = drawn.iter().position(|x| x.1 == long as u32 && like(&x.0)) {
+            return Some(drawn[i].2.clone());
+        }
+        let i = letters(m, (long, 1.))?.posed(WHOLE, self.pose.flip, self.pose.turn);
+        let px = Pixels::from_rgba(i.w as u32, i.h as u32, i.px);
+        if drawn.len() >= 24 {
+            drawn.remove(0);
+        }
+        drawn.push((m.clone(), long as u32, px.clone()));
+        Some(px)
     }
 }
 /// A mark as the page draws it. The one that is saved is drawn the same way into the picture.
@@ -642,6 +1091,21 @@ fn mark(m: &Marking, i: usize, px: &Pixels, (w, h): (f32, f32)) -> El {
                 None => part.fill(tone.alpha(0.5)),
             }
         }
+        Kind::Pen => {
+            let p: Vec<_> = this.track().map(point).collect();
+            let mut p = marks::smooth(&p);
+            if let [only] = p[..] {
+                p.push([only[0] + 0.1, only[1]])
+            }
+            el().absolute(0., 0.)
+                .size(w, h)
+                .inert()
+                .shape(Shape::new().stroke(p, thick * marks::PEN, tone))
+        }
+        Kind::Text => match m.lettered(this, (w / cw).max(h / ch)) {
+            Some(px) => part.pixels_fit(&px, rune::SurfaceFit::Fill),
+            None => part,
+        },
         Kind::Arrow => {
             let (end, head) = marks::arrow(a, b, thick);
             el().absolute(0., 0.).size(w, h).inert().shape(
@@ -684,6 +1148,43 @@ fn cell(
         c = c.child(label(what, 12.5, 480., white.alpha(0.88)))
     }
     c.child(chord(keys, 11.5, white.alpha(0.5)))
+}
+/// The field words are typed in. It is clear: the letters over it are drawn as they will be saved, and
+/// so is the cursor between them.
+fn writer(s: &State, m: &Marking, this: &Mark, (w, h): (f32, f32)) -> El {
+    let (a, b) = (m.seen(this.a), m.seen(this.b));
+    let (l, t) = (a[0].min(b[0]) * w, a[1].min(b[1]) * h);
+    let (bw, bh) = ((a[0] - b[0]).abs() * w, (a[1] - b[1]).abs() * h);
+    let [_, _, cw, ch] = m.pose.seen(m.crop);
+    let size = this.size * (w / cw).max(h / ch);
+    let white = hex("#ffffff").unwrap();
+    let field = text_input(&s.prompt, font(size.max(6.), 600.))
+        .key("mark-words")
+        .label("Words on the picture")
+        .autofocus()
+        .color(white.alpha(0.))
+        .caret(white.alpha(0.), white.alpha(0.))
+        .on_edit(|s: &mut State| &mut s.prompt)
+        .on_input_key(workspace::keys)
+        .on_input_change(|s: &mut State, tx| {
+            s.words_changed();
+            tx.instant()
+        });
+    let before = &s.prompt.text[..s.prompt.text.floor_char_boundary(s.prompt.focus)];
+    let line = before.matches('\n').count() as f32;
+    let x = size * EDGE + long(before.rsplit('\n').next().unwrap_or(""), size);
+    let wide = (size * 0.07).max(1.5);
+    el().absolute(l, t)
+        .size(bw.max(size), bh.max(size))
+        .child(field.w(bw.max(size) + size).h(bh.max(size)))
+        .child(
+            el().key("words-caret")
+                .absolute(x, size * (EDGE + line * LEAD + (LEAD - 1.) * 0.5))
+                .size(wide, size)
+                .radius(wide * 0.5)
+                .fill(white)
+                .shadow(0., 3., hex("#000000").unwrap().alpha(0.6)),
+        )
 }
 /// A picture across the window, with what can be done to it along the foot.
 pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
@@ -740,33 +1241,31 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
                 over = over.child(mark(m, i, px, size))
             }
             pic = pic.child(over);
-            if let Some(this) = m.pick.and_then(|i| m.marks.get(i)) {
-                let (a, b) = (m.seen(this.a), m.seen(this.b));
-                let (l, t) = (a[0].min(b[0]) * size.0, a[1].min(b[1]) * size.1);
-                let (bw, bh) = ((a[0] - b[0]).abs() * size.0, (a[1] - b[1]).abs() * size.1);
-                pic = pic
-                    .child(
-                        el().key("picked-mark")
-                            .absolute(l - 7., t - 7.)
-                            .size(bw + 14., bh + 14.)
-                            .radius(4.)
-                            .inert()
-                            .border(1., white.alpha(0.6)),
-                    )
-                    .child(
-                        el().absolute(b[0] * size.0 - 5., b[1] * size.1 - 5.)
-                            .size(10., 10.)
-                            .radius(5.)
+            if let Some(i) = m.writing.filter(|i| *i < m.marks.len()) {
+                pic = pic.child(writer(s, m, &m.marks[i], size))
+            } else if let Some(this) = m.pick.and_then(|i| m.marks.get(i)) {
+                // Only dots to take hold of it by: a line around it would hide what it is over.
+                for (n, (at, _)) in m.grips(this).into_iter().enumerate() {
+                    pic = pic.child(
+                        el().key(format!("grip-{n}"))
+                            .absolute(at[0] * size.0 - 4.5, at[1] * size.1 - 4.5)
+                            .size(9., 9.)
+                            .radius(4.5)
                             .inert()
                             .fill(white)
-                            .shadow(0., 4., black.alpha(0.6)),
+                            .shadow(0., 4., black.alpha(0.55)),
                     )
+                }
             }
             pic = pic.child(
                 el().key("mark-sheet")
                     .absolute(0., 0.)
                     .size(size.0, size.1)
-                    .cursor(rune::Cursor::Crosshair)
+                    .cursor(if m.tool == Kind::Text {
+                        rune::Cursor::Text
+                    } else {
+                        rune::Cursor::Crosshair
+                    })
                     .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| s.mark_drag(d, size, tx)),
             )
         } else {
@@ -780,8 +1279,8 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
     let alt = if e.alt.is_empty() { "Picture" } else { &e.alt };
     let mut head = row()
         .absolute(0., 0.)
-        .size(w, PAD.1)
-        .pl(86. / s.settings.zoom)
+        .size(w, 44. / s.settings.zoom)
+        .pl(92. / s.settings.zoom)
         .pr(12.)
         .gap(12.)
         .items_center()
@@ -800,12 +1299,14 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         .gap(2.)
         .center();
     if let Some(m) = &s.marking {
-        let named = w > 760.;
-        let tools: [(&'static Icon, &str); 4] = [
+        let named = w > 980.;
+        let tools: [(&'static Icon, &str); 6] = [
             (&ARROW, "Arrow"),
             (&FRAME, "Box"),
             (&LIGHT, "Highlight"),
             (&SMEAR, "Blur"),
+            (&LETTER, "Text"),
+            (&SCRIBBLE, "Pen"),
         ];
         for (n, (sign, what)) in tools.into_iter().enumerate() {
             let on = m.tool == KINDS[n];
@@ -822,7 +1323,10 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
             )
         }
         foot = foot.child(el().size(1., 16.).mx(8.).fill(white.alpha(0.16)));
-        let now = m.pick.map_or(m.tone, |i| m.marks[i].tone);
+        let now = m
+            .pick
+            .and_then(|i| m.marks.get(i))
+            .map_or(m.tone, |x| x.tone);
         for (n, c) in TONES.iter().enumerate() {
             let tone = hex(&format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).unwrap();
             let on = n == now as usize;
@@ -920,10 +1424,25 @@ impl State {
                 (Kind::Blur, 0, [0.06, 0.74], [0.3, 0.9]),
                 (Kind::Frame, 0, [0.52, 0.12], [0.72, 0.46]),
                 (Kind::Arrow, 0, [0.36, 0.66], [0.5, 0.42]),
+                (Kind::Text, 4, [0.24, 0.68], [0.24, 0.68]),
+                (Kind::Pen, 1, [0.6, 0.6], [0.9, 0.8]),
             ] {
                 m.tone = tone;
-                m.add(kind, a, b)
+                m.add(kind, a, b);
+                let i = m.marks.len() - 1;
+                if kind == Kind::Text {
+                    m.marks[i].words = "Wait here".into();
+                    m.fit(i)
+                } else if kind == Kind::Pen {
+                    m.marks[i].path = (0..=40)
+                        .map(|i| {
+                            let t = i as f32 / 40.;
+                            [t, 0.5 + 0.5 * (t * 14.).sin()]
+                        })
+                        .collect()
+                }
             }
+            m.pick = Some(m.marks.len() - 2);
             m.tool = Kind::Arrow
         }
     }

@@ -2,17 +2,17 @@
 
     cargo build && python Scripts/clips.py [--strip] [clip ...]     (needs Pillow, NumPy, SciPy and ffmpeg)
 
-The app draws every frame from a list of key presses and drags. Only the pointer is added here,
-since a window drawn off screen has none. The keys go to web/clips.js, to be shown under the film.
+The app draws every frame from a list of key presses and drags. Only the pointer and the window's three
+buttons are added here, since a window drawn off screen has neither. The keys go to web/clips.js, to be shown under the film.
 """
-import json, os, pathlib, subprocess, sys, tempfile
+import json, math, os, pathlib, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORK = ROOT / ".build/site"
 OUT = ROOT / "web/clips"
 APP = ROOT / "target/debug/hush"
-W, H, FPS, SCALE = 1296, 864, 60, 1.5
+W, H, FPS, SCALE = 1200, 800, 60, 1.5
 THEME = "wisteria"
 SIGNS = {"cmd": "⌘", "shift": "⇧", "Escape": "esc", "Enter": "↵", "ArrowRight": "→", "ArrowLeft": "←", "ArrowDown": "↓", "ArrowUp": "↑"}
 PICTURES = {"river": ("railway", 0.5), "field": ("camphor", 1), "coast": ("flowers", 1)}
@@ -119,6 +119,19 @@ class Clip:
         self.path.append((self.t, (x + dx, y + dy)))
         return self.wait(after)
 
+    def draw(self, points, dur=1.2, after=0.5):
+        """Hold the button down and go through some points, as a hand with a pen does."""
+        self.move(points[0], 0.5)
+        x, y = points[0]
+        self.events.append({"t": round(self.t, 4), "type": "down", "x": x, "y": y})
+        for i, (x, y) in enumerate(points[1:], 1):
+            t = self.t + dur * i / (len(points) - 1)
+            self.events.append({"t": round(t, 4), "type": "move", "x": x, "y": y})
+            self.path.append((t, (x, y)))
+        self.t += dur
+        self.events.append({"t": round(self.t + 0.03, 4), "type": "up", "x": x, "y": y})
+        return self.wait(after)
+
     def away(self):
         self.shown[-1][1] = self.t
         return self
@@ -143,14 +156,14 @@ class Clip:
                 t = i / FPS
                 seen = any(a <= t and (b is None or t < b) for a, b in self.shown)
                 x, y = self.at(t) if seen else (-99, -99)
-                lines.append(f"{max(0, t - 0.004):.4f} overlay x {x * SCALE:.1f}, overlay y {y * SCALE:.1f};")
+                lines.append(f"{max(0, t - 0.004):.4f} overlay@hand x {x * SCALE:.1f}, overlay@hand y {y * SCALE:.1f};")
             pathlib.Path(f"{d}/p.txt").write_text("\n".join(lines))
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-i", WORK / "pointer.png", "-filter_complex",
-                            f"[0]sendcmd=f={d}/p.txt[v];[v][1]overlay=x=-99:y=-99,format=yuv420p", "-r", "60", "-an", "-c:v", "libx264",
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-i", WORK / "pointer.png", "-i", WORK / "lights.png", "-filter_complex",
+                            f"[0][2]overlay=0:0[w];[w]sendcmd=f={d}/p.txt[v];[v][1]overlay@hand=x=-99:y=-99,format=yuv420p", "-r", "60", "-an", "-c:v", "libx264",
                             "-preset", "slow", "-crf", "25", "-movflags", "+faststart", OUT / f"{self.name}.mp4"], check=True)
             from PIL import Image
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-frames:v", "1", f"{d}/f.png"], check=True)
-            Image.open(f"{d}/f.png").convert("RGB").save(OUT / f"{self.name}.webp", quality=76, method=6)
+            lit(Image.open(f"{d}/f.png")).save(OUT / f"{self.name}.webp", quality=76, method=6)
 
 
 def pointer():
@@ -163,6 +176,24 @@ def pointer():
     d.polygon(shape, fill=(12, 12, 14, 255))
     d.line(shape + shape[:2], fill=(255, 255, 255, 255), width=int(1.9 * k), joint="curve")
     im.resize((22, 32), Image.LANCZOS).save(WORK / "pointer.png")
+
+
+def lights():
+    """The window's buttons, where src/main.rs puts them."""
+    from PIL import Image, ImageDraw
+    k = 8
+    im = Image.new("RGBA", (round(90 * SCALE) * k, round(44 * SCALE) * k))
+    d = ImageDraw.Draw(im)
+    for i, tone in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+        x, y, r = (18 + 7 + 23 * i) * SCALE * k, 22 * SCALE * k, 7 * SCALE * k
+        d.ellipse((x - r, y - r, x + r, y + r), fill=tone)
+    return im.resize((im.width // k, im.height // k), Image.LANCZOS)
+
+
+def lit(im):
+    im = im.convert("RGB")
+    im.paste(lights(), (0, 0), lights())
+    return im
 
 
 def home(c):
@@ -221,10 +252,34 @@ def turn(c):
 def mark(c):
     c.wait(0.6).press("m", 0.9)
     x, y = c.where("mark-sheet")
-    c.move((x - 360, y - 20), 0.7).drag(240, 130, 1.0, 0.4)
-    c.press("2", 0.4).move((x + 214, y + 128), 0.6).drag(206, 140, 0.9, 0.4).away()
-    c.press("4", 0.5).press("hhh", 0.14).press("JJ", 0.14).wait(0.4)
+    c.move((x + 150, y - 95), 0.7).drag(-128, 118, 1.0, 0.4)
+    c.press("2", 0.4).move((x + 190, y + 86), 0.6).drag(226, 128, 0.9, 0.4)
+    c.press("4", 0.4).move((x - 252, y - 22), 0.7).drag(148, 92, 0.9, 0.6).away()
     c.key("Enter", after=2.0)
+
+
+def words(c):
+    c.wait(0.6).press("m", 0.9)
+    x, y = c.where("mark-sheet")
+    c.press("t", 0.5).type("our stop", 0.11).wait(0.4).key("Enter", after=0.5).press("p", 0.5)
+    # Once and a bit around the island, then a tail up to the words.
+    ring = [(x - 32 + 78 * math.cos(a) * (1 + a / 90), y + 44 + 46 * math.sin(a) * (1 + a / 70)) for a in (0.4 + i * 0.13 for i in range(54))]
+    c.draw(ring, 1.7, 0.5).away().wait(0.3)
+    c.key("Enter", after=2.0)
+
+
+def table(c):
+    c.wait(1.1).press("jjj", 0.4).wait(0.3).press("jj", 0.4).wait(1.6).press("kk", 0.45).press("jj", 0.45).wait(1.4)
+
+
+def tidy(c):
+    c.wait(1.6).key("i", "shift", "cmd", after=1.8).press("j", 0.3).press("j", 2.0)
+
+
+def launch(c):
+    c.wait(0.8).key("0", "cmd", after=0.9)
+    c.key("ArrowDown", after=0.35).key("ArrowDown", after=0.35).key("ArrowDown", after=0.6)
+    c.type("ferry", 0.15).wait(0.6).key("Enter", after=1.7)
 
 
 def large(c):
@@ -263,11 +318,12 @@ def vim(c):
 
 CLIPS = {"home": (home, "home"), "write": (write, "write"), "code": (code, "code"),
          "size": (size, "size"), "crop": (crop, "note"), "beside": (beside, "row"),
-         "turn": (turn, "size"), "mark": (mark, "note"), "large": (large, "all"),
+         "turn": (turn, "size"), "mark": (mark, "note"), "words": (words, "note"), "large": (large, "all"),
          "compact": (compact, "home"), "pick": (pick, "home"),
          "find": (find, "home"), "here": (here, "note"),
          "folders": (folders, "home"),
-         "split": (split, "vim"), "vim": (vim, "vim")}
+         "split": (split, "vim"), "vim": (vim, "vim"),
+         "table": (table, "table"), "tidy": (tidy, "messy"), "launch": (launch, "vim")}
 
 
 def make(name):
@@ -282,6 +338,7 @@ if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     pictures()
     pointer()
+    lights().save(WORK / "lights.png")
     names = [a for a in sys.argv[1:] if a[0] != "-"] or list(CLIPS)
     with ThreadPoolExecutor(3) as pool:
         done = dict(pool.map(make, names))

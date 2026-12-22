@@ -11,7 +11,8 @@ fn main() {
         .titlebar(Titlebar::new(44.))
         .chrome(rune::Chrome {
             full_size_content: true,
-            traffic_lights: Some((18., 16.)),
+            // Their middles, and so the bar's, are 22 points down.
+            traffic_lights: Some((18., 15.)),
             drag_regions: true,
         })
         // Replaces the standard Close item: a tab closes first, then the window.

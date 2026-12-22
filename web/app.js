@@ -3,16 +3,20 @@ const VIEWS = {
   home: ["Home", "Hush at home: a painting, a search field, folders and a list of notes."],
   page: ["Only the page", "A note with everything gone but the words."],
   write: ["Markdown, as it is typed", "A heading, a bold word and a list of tasks are typed, and the last task is ticked."],
+  table: ["Tables", "The cursor leaves a table written in Markdown, and it is set in columns."],
+  tidy: ["Putting a note in order", "A key is pressed. Lists, numbers, spacing and a table are put in order."],
   code: ["Copying a block of code", "A press on the button in the corner of a block of code copies it."],
   size: ["Sizing a picture, and choosing its side", "A picture is pulled by its corner, then dragged to the middle of the page."],
   crop: ["Cropping", "A frame is drawn in and moved over a picture, and the rest of it goes."],
   beside: ["Two in a row", "A picture is dropped beside another. The gap between them is dragged to change the split."],
   turn: ["Rotating and flipping", "A picture is turned four times and flipped twice."],
   mark: ["Marking up", "An arrow, a box and a blur are put on a picture, which is saved beside the original."],
+  words: ["Words and a pen", "Two words are typed on a picture, and a ring is drawn by hand around an island."],
   large: ["Across the window", "A picture fills the window, and the arrow keys go to the next one."],
   compact: ["Home, compact and back", "Home draws in to a narrow column of names, then opens out again."],
   pick: ["Picking several", "Three notes are picked at home, and Hush asks before moving them to the Trash."],
   find: ["A few letters of a name", "The letters ferry are typed in the search field, and the note opens."],
+  launch: ["Notes and commands", "A small list opens over the note. A few letters narrow it, and the chosen note opens."],
   here: ["Another note, same tab", "A small search opens over the note. The chosen note takes its place in the tab."],
   split: ["Three notes at once", "A second note opens beside the first, and a third below it."],
   vim: ["Normal mode", "A word is changed, a line is cut and brought back, all with Vim’s keys."],
@@ -24,7 +28,9 @@ root.classList.add("js");
 const frame = $(".window");
 const said = $("#said");
 const steps = [...document.querySelectorAll(".tour [data-view]")];
-const shot = (t, v) => `app/${t.id}-${v}.webp`;
+// A new version is a new address, so an old copy isn’t shown.
+const V = "?v=260";
+const shot = (t, v) => `app/${t.id}-${v}.webp${V}`;
 const load = (src) => Object.assign(new Image(), { src }).decode().catch(() => {});
 let theme = THEMES[0];
 let view = "home";
@@ -43,8 +49,8 @@ const typed = $("#typed");
 // A film of the real app. Without motion it waits to be played.
 function reelOf(name) {
   const v = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, preload: "auto", controls: calm.matches });
-  v.poster = `clips/${name}.webp`;
-  v.src = `clips/${name}.mp4`;
+  v.poster = `clips/${name}.webp${V}`;
+  v.src = `clips/${name}.mp4${V}`;
   v.setAttribute("aria-label", VIEWS[name][1]);
   return v;
 }
@@ -54,7 +60,7 @@ async function draw() {
   const name = hushed ? "page" : view;
   // Home is filmed in the first theme. The others have a picture of it.
   const clip = CLIPS[name] && (name !== "home" || theme === THEMES[0]);
-  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1944, 1296), { src: shot(theme, name), alt: VIEWS[name][1] }));
+  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1800, 1200), { src: shot(theme, name), alt: VIEWS[name][1] }));
   await (clip ? load(next.poster) : next.decode().catch(() => {}));
   if (wanted !== next) return;
   say(said, VIEWS[name][0]);
@@ -71,7 +77,7 @@ let last = "";
 function follow() {
   const v = frame.lastElementChild;
   if (v?.tagName !== "VIDEO") return;
-  const name = v.src.split("/").pop().replace(".mp4", "");
+  const name = v.src.split("/").pop().split(".")[0];
   const now = CLIPS[name].keys.filter(([t]) => v.currentTime >= t && v.currentTime < t + 0.9).slice(-4);
   const id = name + now.map(([t]) => t);
   if (id === last) return;
@@ -99,7 +105,7 @@ function read(next) {
   step = next;
   for (const s of steps) s.classList.toggle("now", s === step);
   show(step.dataset.view);
-  for (const b of step.querySelectorAll("[data-show]")) load(`clips/${b.dataset.show}.webp`);
+  for (const b of step.querySelectorAll("[data-show]")) load(`clips/${b.dataset.show}.webp${V}`);
 }
 const narrow = matchMedia("(max-width: 820px)");
 let eye;
@@ -190,6 +196,12 @@ for (const a of document.querySelectorAll("[download]")) {
     setTimeout(() => (get.classList.remove("going"), say(get.firstElementChild, "Download for Mac")), 3200);
   });
 }
+
+$("#copy").onclick = (e) => {
+  const b = e.currentTarget;
+  const done = (words) => (say(b, words), setTimeout(() => say(b, "Copy"), 1800));
+  navigator.clipboard.writeText($("pre code").textContent).then(() => done("Copied"), () => done("Couldn’t copy"));
+};
 
 // How many times it has been downloaded, as GitHub counts it. Says nothing until there is something to say.
 fetch("https://api.github.com/repos/saral-gupta7/hush/releases?per_page=100")

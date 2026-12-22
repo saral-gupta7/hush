@@ -4,17 +4,18 @@ default-members = [".", "sky"]
 
 [package]
 name = "hush"
-version = "2.5.0"
+version = "2.6.0"
 edition = "2024"
 license = "MIT"
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", features = ["native-file-dialog"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+rune = { git = "https://github.com/anomalyco/rune", features = ["native-file-dialog", "text-system-core"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 chrono = "0.4"
 tempfile = "3"
 unicode-segmentation = "1"
+unicode-width = "0.2"
 regex = "1"
 trash = "5"
 notify = "8"

@@ -214,7 +214,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hush"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "arboard",
  "chrono",
@@ -228,6 +228,7 @@ dependencies = [
  "tempfile",
  "trash",
  "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
@@ -1634,6 +1635,12 @@ name = "unicode-segmentation"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "urlencoding"

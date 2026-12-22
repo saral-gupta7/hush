@@ -335,18 +335,22 @@ impl State {
 /// A soft ground under the bar, so its words read over any picture.
 fn shade(w: f32, bar: f32, p: Palette, much: f32) -> El {
     el().absolute(0., 0.)
-        .size(w, bar * 1.5)
+        .size(w, bar * 2.)
         .inert()
         .linear_gradient(
             std::f32::consts::PI,
-            [(0., p.bg.alpha(much)), (1., p.bg.alpha(0.))],
+            [
+                (0., p.bg.alpha(much)),
+                (0.5, p.bg.alpha(much * 0.82)),
+                (1., p.bg.alpha(0.)),
+            ],
         )
 }
 /// The picture across the top of home, with a light for every note at the hour it was begun.
 pub fn over_home(s: &State, w: f32, tall: f32, bar: f32, p: Palette) -> Option<El> {
     if s.home_banner().is_some() {
         let art = library::banner(s, w, tall, p, false)?;
-        return Some(art.child(shade(w, bar, p, 0.6)));
+        return Some(art.child(shade(w, bar, p, 0.78)));
     }
     let (file, y) = match s.painting() {
         Some(painting) => painting,
@@ -362,7 +366,7 @@ pub fn over_home(s: &State, w: f32, tall: f32, bar: f32, p: Palette) -> Option<E
         .absolute(0., 0.)
         .size(w, tall)
         .child(pictures::crop(&px, frame, w, tall).mask_fade_y(0., 0.42))
-        .child(shade(w, bar, p, 0.5));
+        .child(shade(w, bar, p, 0.74));
     if let Some(kind) = s.weather() {
         out = out.child(falling(s, kind, w, tall, p))
     }
@@ -407,7 +411,7 @@ pub fn over_note(s: &State, w: f32, bar: f32, split: bool, p: Palette) -> Option
                         0.62
                     }),
             )
-            .child(shade(w, bar, p, 0.6)),
+            .child(shade(w, bar, p, 0.78)),
     )
 }
 /// The theme's emblem, large and barely there, in the corner of the page.

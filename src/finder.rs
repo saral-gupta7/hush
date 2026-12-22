@@ -317,10 +317,6 @@ fn glance(s: &State, i: usize, room: f32, p: Palette) -> El {
     if chosen {
         r = r.fill(p.accent.alpha(if p.light { 0.13 } else { 0.17 }))
     }
-    if !command {
-        let tone = if chosen { p.accent } else { p.soft.alpha(0.75) };
-        r = r.child(icon(if n.pinned { &PIN } else { n.kind.icon() }, 13.).color(tone))
-    }
     let title = rich(n.title.clone(), mark(&n.title, &n.hits))
         .font(font(13.5, if chosen { 540. } else { 460. }))
         .color(if chosen { p.ink } else { p.body })
@@ -337,28 +333,39 @@ fn glance(s: &State, i: usize, room: f32, p: Palette) -> El {
         );
     }
     r = r.child(title.min_w(0.).grow(1.));
-    let place = n.folder.rsplit('/').next().unwrap_or("");
-    if command || place.is_empty() {
+    // Among notes a command says that it is one. In a list of them that goes without saying.
+    let place = if command && s.model.query.starts_with('>') {
+        ""
+    } else {
+        n.folder.as_str()
+    };
+    if place.is_empty() {
         return r;
     }
-    r.child(code(place, 12., p.soft).max_w(120.))
+    r.child(label(place, 12.5, 400., p.soft).max_w(room * 0.42))
 }
-/// The small window over the page, for another note in the same tab: home's search line and its list,
-/// no larger than they need to be.
+/// The small window over the page: a line to type in and a plain list, no larger than they need to be.
+/// ⌘O brings it up over the open note's pane, for another note in that tab. ⌘0 brings it up over any
+/// page, and there it finds commands as well.
 pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El {
     const LINE: f32 = 44.;
     const FOOT: f32 = 32.;
     let m = &s.model;
-    // Over the pane it opens in.
-    let left = if s.framed(w) { sidebar::WIDE } else { 0. };
+    let any = s.launch;
+    // Over the pane it opens in, or the whole window.
+    let left = if s.framed(w) && !any {
+        sidebar::WIDE
+    } else {
+        0.
+    };
     let (pw, ph) = (w - left, h - bar - editor::LOW);
     let [x, y, pw, ph] = s
         .panes
         .rects(pw, ph)
         .into_iter()
-        .find(|r| r.1)
+        .find(|r| r.1 && !any)
         .map_or([0., 0., pw, ph], |r| r.2);
-    let width = 440f32.min(pw - 24.).max(220.);
+    let width = if any { 520f32 } else { 460. }.min(pw - 24.).max(220.);
     let rows = m.notes.len().clamp(1, 8) as f32;
     let list = (rows * TALL + 12.).min(ph - LINE - FOOT - 24.).max(TALL);
     let high = LINE + list + FOOT + 2.;
@@ -366,6 +373,8 @@ pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El
     let rule = || el().w_full().h(1.).fill(p.line);
     let ask = if m.query.starts_with('>') {
         "Command"
+    } else if any {
+        "Open a note or run a command"
     } else {
         "Open in this tab"
     };
@@ -373,14 +382,10 @@ pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El
         .h(LINE)
         .w_full()
         .pl(16.)
-        .pr(10.)
+        .pr(11.)
         .gap(10.)
         .items_center()
-        .child(if s.easy {
-            crate::library::sigil(s, p)
-        } else {
-            icon(&FIND, 14.).color(p.accent)
-        })
+        .child(crate::library::sigil(s, p))
         .child(crate::library::query(s, "query", ask, 14., p).h(18.5))
         .child(crate::library::inside(s, p));
     let body = if m.notes.is_empty() {
@@ -430,9 +435,17 @@ pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El
             )
     };
     let mut keys = row().h(FOOT).w_full().px(16.).gap(16.).items_center();
-    keys = keys.child(press("↵", "this tab", p));
+    let over = s.base() == "editor";
+    keys = keys.child(press("↵", if any { "open" } else { "this tab" }, p));
     if width > 300. {
-        keys = keys.child(press("⌘↵", "new tab", p))
+        keys = match (any, over) {
+            (true, true) => keys.child(press("⌘↵", "this tab", p)),
+            (true, false) => keys,
+            _ => keys.child(press("⌘↵", "new tab", p)),
+        }
+    }
+    if any && width > 400. {
+        keys = keys.child(press("⌘N", "new", p))
     }
     keys = keys.child(space()).child(press("esc", "close", p));
     let card = col()

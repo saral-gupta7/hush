@@ -212,3 +212,30 @@ pub static RINGS: [Icon; 5] = [
         body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="m8.3 12.3 2.6 2.5 4.8-5.3"/></g>"##,
     },
 ];
+/// Words on a picture.
+pub static LETTER: Icon = Icon {
+    name: "hush-letter",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M5 7.5V5h14v2.5M12 5v14M9.5 19h5"/></g>"##,
+};
+/// A pen's stroke.
+pub static SCRIBBLE: Icon = Icon {
+    name: "hush-scribble",
+    view: 24.,
+    body: r##"<path d="M3.5 15.5c3-8 6.500-11 7.500-9s-4.500 9.500-2.500 10.500 5-7 7-6-1.500 5 .5 6 3.500-1.500 4.500-3" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8"/>"##,
+};
+pub static MINUS: Icon = Icon {
+    name: "hush-minus",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M5 12h14"/></g>"#,
+};
+pub static LESS: Icon = Icon {
+    name: "hush-less",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="m14.5 5-7 7 7 7"/></g>"#,
+};
+pub static MORE: Icon = Icon {
+    name: "hush-more",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="m9.5 5 7 7-7 7"/></g>"#,
+};

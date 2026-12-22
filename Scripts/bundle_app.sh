@@ -5,12 +5,12 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 NAME="Hush"
 ID="xyz.srlgpta.hush"
-VERSION="2.5.0"
+VERSION="2.6.0"
 # A preview installs beside the released app, with its own name and preferences.
 if [[ "${1:-}" == "--preview" ]]; then
   NAME="Hush Preview"
   ID="xyz.srlgpta.hush.preview"
-  VERSION="2.5.0"
+  VERSION="2.6.0"
   export HUSH_PREVIEW=1
 else
   unset HUSH_PREVIEW
@@ -67,7 +67,7 @@ cat > "$CONTENTS/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>16</string>
+    <string>17</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>
@@ -111,5 +111,9 @@ if [[ "${1:-}" == "--dmg" ]]; then
   rm -f "$DIST_DIR/Hush.dmg"
   hdiutil create -quiet -volname "Hush" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DIST_DIR/Hush.dmg"
   hdiutil verify -quiet "$DIST_DIR/Hush.dmg"
+  # The hash that the site, the release and Homebrew check it against.
+  SUM="$(cd "$DIST_DIR" && shasum -a 256 Hush.dmg)"
+  echo "$SUM" > web/Hush.dmg.sha256
+  sed -i '' -e "s/^  version \".*/  version \"$VERSION\"/" -e "s/^  sha256 \".*/  sha256 \"${SUM%% *}\"/" Casks/hush.rb
   echo "==> Disk image: $DIST_DIR/Hush.dmg ($(du -h "$DIST_DIR/Hush.dmg" | cut -f1))"
 fi

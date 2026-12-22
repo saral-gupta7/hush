@@ -82,13 +82,44 @@ struct Styles {
     spans: Vec<Span>,
     hidden: Vec<Range<usize>>,
     fills: Vec<rune::LineFill>,
-    strikes: Vec<(usize, usize, Option<Color>)>,
+    strikes: Vec<Strike>,
     /// Ranges set in another family: the marker fonts that draw bullets, boxes and rules.
     faces: Vec<Face>,
     /// Pictures written into the text, outside code.
     embeds: Vec<Range<usize>>,
     /// Blocks of code: their first line, and what is in them.
     codes: Vec<(Range<usize>, Range<usize>)>,
+    /// Tables, from their first line to the end of their last.
+    tables: Vec<Range<usize>>,
+}
+/// A line through a range, in a colour of its own if it has one.
+pub type Strike = (usize, usize, Option<Color>);
+/// The words of a table's cell as they are read, with their looks.
+pub fn cell(src: &str, p: Palette) -> (String, Vec<Span>, Vec<Strike>) {
+    let mut md = Styles::default();
+    inline(&mut md, src, 0, src.len(), None, p);
+    for (i, _) in src.match_indices("\\|") {
+        md.hidden.push(i..i + 1)
+    }
+    let kept = |i: usize| !md.hidden.iter().any(|r| r.contains(&i));
+    let mut words = String::new();
+    // Where each byte went.
+    let mut to = Vec::with_capacity(src.len() + 1);
+    for (i, c) in src.char_indices() {
+        to.extend(std::iter::repeat_n(words.len(), c.len_utf8()));
+        if kept(i) {
+            words.push(c)
+        }
+    }
+    to.push(words.len());
+    let mut spans = md.spans;
+    for s in &mut spans {
+        s.start = to[s.start as usize] as u32;
+        s.end = to[s.end as usize] as u32
+    }
+    spans.retain(|s| s.start < s.end);
+    let strikes = md.strikes.into_iter().map(|(a, b, c)| (to[a], to[b], c));
+    (words, spans, strikes.collect())
 }
 /// Obsidian callout colours, softened toward the theme.
 fn callout_color(kind: &str, p: Palette) -> Color {
@@ -153,9 +184,18 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
         );
         start = source[..b.min(source.len())].len();
     }
+    let mut table = 0;
     for raw in source[start..].split_inclusive('\n') {
         let line = raw.trim_end_matches(['\n', '\r']);
         let a = start;
+        if fence.is_none() && a >= table && line.contains('|') {
+            let near = source[a..].split('\n').take_while(|l| l.contains('|'));
+            let near: Vec<_> = near.collect();
+            if let Some(n) = crate::tidy::table(&near, 0) {
+                table = a + near[..n].iter().map(|l| l.len() + 1).sum::<usize>();
+                out.tables.push(a..table - 1)
+            }
+        }
         let b = a + line.len();
         start += raw.len();
         let show = active.is_some_and(|i| (a..=b).contains(&i));
@@ -353,7 +393,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 }
             }
             continue;
-        } else if text.starts_with('|') {
+        } else if text.starts_with('|') || a < table {
             // Tables: mono with quiet pipes.
             out.spans
                 .push(Span::new(body, b).mono().size(size * 0.86).color(p.body));
@@ -1193,6 +1233,10 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     }
     // Pictures stand in for their text. One that can't be found stays as text.
     let mut pictures = vec![];
+    let held = live
+        .then(|| s.picture_at(s.edit.focus))
+        .flatten()
+        .map(|r| r.start);
     for range in std::mem::take(&mut md.embeds) {
         let Some(e) = crate::pictures::embeds(&src[range.clone()]).next() else {
             continue;
@@ -1201,7 +1245,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             continue;
         };
         let raw = !reading && s.raw == Some(range.start);
-        let on = !reading && !raw && (range.start..=range.end).contains(&s.edit.focus);
+        let on = !reading && !raw && held == Some(range.start);
         if !raw {
             md.hidden.push(range.clone())
         }
@@ -1260,6 +1304,26 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         }
     }
     let codes = std::mem::take(&mut md.codes);
+    // A table is drawn as one, unless the cursor or the selection is in it.
+    let mut tables = vec![];
+    for r in std::mem::take(&mut md.tables) {
+        let (lo, hi) = s.edit.range();
+        if !reading && lo <= r.end && hi >= r.start {
+            continue;
+        }
+        let Some((table, high)) = crate::tables::draw(src, r.clone(), size, width, !reading, p)
+        else {
+            continue;
+        };
+        // While editing, it hangs under the line before it.
+        let from = if reading {
+            r.start
+        } else {
+            r.start.saturating_sub(1)
+        };
+        md.hidden.push(from..r.end);
+        tables.push((from, table, high))
+    }
     let mut body = if reading {
         rich(src.to_owned(), md.spans).font(style).selectable(live)
     } else {
@@ -1344,6 +1408,14 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 el().size(width, 0.5)
                     .child(copy.absolute(width - 26., 0.25 - line * 0.5 - 13.)),
             )
+        }
+    }
+    for (at, table, high) in tables {
+        body = if reading {
+            let slot = rune::InlineBox::new(width, high).align(rune::InlineAlign::TextTop);
+            body.inline(at, slot, row().w_full().child(table))
+        } else {
+            body.line_widget(at, high, row().w_full().child(table))
         }
     }
     let mut pictures: Vec<_> = pictures.into_iter().map(Some).collect();

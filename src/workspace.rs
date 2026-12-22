@@ -132,6 +132,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                         | "vim"
                         | "sync"
                         | "counts"
+                        | "tidy"
                         | "split"
                         | "sidebar"
                         | "compact"
@@ -327,6 +328,7 @@ fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
+    ("launch", "Open anything"),
     ("here", "Open a note in this tab"),
     ("today", "Today’s note"),
     ("outline", "Headings in this note"),
@@ -354,6 +356,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("prev-tab", "Previous tab"),
     ("checkbox", "Turn line into a checkbox"),
     ("task", "Tick the checkbox"),
+    ("format", "Format this note"),
+    ("tidy", "Toggle formatting on save"),
     ("art", "Toggle art behind notes"),
     ("home-art", "Toggle the picture on home"),
     ("weather", "Toggle weather on home"),
@@ -387,6 +391,15 @@ const COMMANDS: &[(&str, &str)] = &[
     ("keys", "Keyboard shortcuts"),
     ("more", "Settings"),
 ];
+/// A command as a line of a list of notes.
+fn command((cmd, name): &(&str, &str)) -> Note {
+    Note {
+        id: format!(":{cmd}"),
+        title: name.to_string(),
+        folder: "Command".into(),
+        ..Default::default()
+    }
+}
 /// The folder a folder is in.
 pub fn parent(folder: &str) -> &str {
     folder.rsplit_once('/').map_or("", |x| x.0)
@@ -458,6 +471,7 @@ impl State {
         self.panes = Default::default();
         self.trail.clear();
         self.here = false;
+        self.launch = false;
         self.found.clear();
         self.finding = false;
         self.model.folder.clear();
@@ -477,9 +491,15 @@ impl State {
         self.index();
         self.load_banners();
         // The small window lists what was left last, so two notes are a key apart.
-        let here = self.here && self.model.page == "finder";
+        let launch = self.launch && self.model.page == "finder";
+        let here = launch || self.here && self.model.page == "finder";
         let mine = self.current.as_ref().map(|n| n.id.clone());
-        let left = |id: &str| self.trail.iter().rposition(|x| x == id);
+        // From home the note last open is one of those that were left, and the latest.
+        let away = self.base() != "editor";
+        let left = |id: &str| match mine.as_deref() {
+            Some(open) if away && open == id => Some(usize::MAX),
+            _ => self.trail.iter().rposition(|x| x == id),
+        };
         let m = &mut self.model;
         m.preview = self.settings.preview;
         let pins = self.settings.pins.get(&self.settings.root);
@@ -500,12 +520,7 @@ impl State {
             m.notes = COMMANDS
                 .iter()
                 .filter(|(_, name)| name.to_lowercase().contains(term.trim()))
-                .map(|(cmd, name)| Note {
-                    id: format!(":{cmd}"),
-                    title: name.to_string(),
-                    folder: "Command".into(),
-                    ..Default::default()
-                })
+                .map(command)
                 .collect()
         } else {
             let mut found = Vec::new();
@@ -518,7 +533,7 @@ impl State {
                 })
                 .flatten();
             for n in &self.library.notes {
-                if here && Some(&n.id) == mine.as_ref() {
+                if here && !away && Some(&n.id) == mine.as_ref() {
                     continue;
                 }
                 if !finder
@@ -588,7 +603,20 @@ impl State {
                     }
                     n
                 })
-                .collect()
+                .collect();
+            // Commands come after the notes, and only for what is typed.
+            if launch && !q.is_empty() {
+                let words: Vec<_> = q.split_whitespace().collect();
+                let fits = |name: &str| {
+                    let name = name.to_lowercase();
+                    words
+                        .iter()
+                        .all(|w| name.split_whitespace().any(|x| x.starts_with(w)))
+                };
+                let some = COMMANDS.iter().filter(|(cmd, _)| *cmd != "launch");
+                m.notes
+                    .extend(some.filter(|(_, name)| fits(name)).take(6).map(command))
+            }
         }
         if m.notes.is_empty() && !finder && !self.finding && !self.loading {
             self.quip = crate::lists::quip(&if self.demo {
@@ -662,6 +690,7 @@ impl State {
         }
     }
     pub fn changed(&mut self, tx: &mut Tx) {
+        self.touched = true;
         let due = tx.clock() + 0.35;
         self.dirty = Some(due);
         tx.wake_at(due)
@@ -825,6 +854,7 @@ impl State {
         };
         self.edit = std::mem::take(&mut t.edit);
         self.reading = t.reading;
+        self.touched = false;
         self.current = Some(t.note.clone());
         self.vim.reset(self.settings.vim);
         self.vim.leave_note();
@@ -987,6 +1017,9 @@ impl State {
         if !self.error.is_empty() {
             return None;
         }
+        if self.marking.as_ref().is_some_and(|m| m.writing.is_some()) {
+            return Some("mark-words");
+        }
         match self.panel.as_str() {
             _ if self.recording => None,
             "" => match self.model.page.as_str() {
@@ -1031,8 +1064,11 @@ impl State {
             self.act("close-tab")
         } else if self.model.page == "finder" || !self.panel.is_empty() {
             self.act("close")
-        } else if self.flush() {
-            tx.close_window()
+        } else {
+            self.tidy_leaving(tx);
+            if self.flush() {
+                tx.close_window()
+            }
         }
     }
     pub fn demo_editor(&mut self) {
@@ -1073,7 +1109,8 @@ impl State {
         self.finding = false;
         if page != "finder" {
             self.model.query.clear();
-            self.here = false
+            self.here = false;
+            self.launch = false
         }
         self.drop_split();
         self.easy = false;
@@ -1232,6 +1269,23 @@ impl State {
     }
     pub fn dispatch(&mut self, action: &str, tx: &mut Tx) -> std::io::Result<()> {
         let (cmd, id) = action.split_once(':').unwrap_or((action, ""));
+        if matches!(
+            cmd,
+            "all"
+                | "home"
+                | "back"
+                | "new"
+                | "create"
+                | "open"
+                | "tab"
+                | "next-tab"
+                | "prev-tab"
+                | "quit"
+                | "quit-all"
+                | "close-tab"
+        ) {
+            self.tidy_leaving(tx)
+        }
         if matches!(
             cmd,
             "all"
@@ -1599,12 +1653,29 @@ impl State {
                 }
                 self.panel.clear();
                 self.here = true;
+                self.launch = false;
                 self.deep = self.settings.inside;
                 if self.model.page != "finder" {
                     self.previous = "editor".into();
                     self.search = TextEdit::default();
                     self.model.query.clear()
                 }
+                self.goto("finder", tx)
+            }
+            // The same window over any page, for notes and commands alike.
+            "launch" => {
+                if self.launch || !self.flush() {
+                    return self.dispatch("close", tx);
+                }
+                self.panel.clear();
+                if self.model.page != "finder" {
+                    self.previous = self.model.page.clone()
+                }
+                self.here = false;
+                self.launch = true;
+                self.deep = self.settings.inside;
+                self.search = TextEdit::default();
+                self.model.query.clear();
                 self.goto("finder", tx)
             }
             "find" if self.model.page != "finder" => {
@@ -1638,7 +1709,7 @@ impl State {
             }
             "open" => {
                 if let Some(command) = id.strip_prefix(':')
-                    && self.model.query.starts_with('>')
+                    && (self.launch || self.model.query.starts_with('>'))
                 {
                     self.dispatch(if self.finding { "unfind" } else { "close" }, tx)?;
                     return self.dispatch(command, tx);
@@ -1699,6 +1770,9 @@ impl State {
                 self.persist()
             }
             "save" => {
+                if self.settings.tidy && self.model.page == "editor" && !self.reading {
+                    self.tidy_up(tx);
+                }
                 self.flush();
             }
             "copy" => {
@@ -1950,6 +2024,11 @@ impl State {
                 self.settings.counts = !self.settings.counts;
                 self.persist()
             }
+            "tidy" => {
+                self.settings.tidy = !self.settings.tidy;
+                self.persist()
+            }
+            "format" => self.format_note(tx),
             "larger" | "smaller" => {
                 self.settings.size =
                     (self.settings.size + if cmd == "larger" { 1. } else { -1. }).clamp(11., 28.);
@@ -2254,6 +2333,10 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
+    // Letters typed on a picture are words, not shortcuts.
+    if s.marking.as_ref().is_some_and(|m| m.writing.is_some()) {
+        return s.mark_key(e, tx);
+    }
     if s.record(e, tx)
         || s.error.is_empty()
             && (s.framing_key(e)
@@ -2284,7 +2367,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         && let Some(act) = match c {
             '=' | '+' => Some("zoom-in"),
             '-' | '_' => Some("zoom-out"),
-            '0' => Some("zoom-reset"),
+            ')' => Some("zoom-reset"),
+            '0' if e.mods.shift => Some("zoom-reset"),
             _ => None,
         }
     {
@@ -2395,6 +2479,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         }
     } else if e.is_command('c') && shift && editor {
         "copy-code"
+    } else if e.is_command('i') && shift && editor {
+        "format"
     } else if e.is_command('y') && editor {
         "view"
     } else if e.is_command('w') && editor {
@@ -2411,8 +2497,10 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if whole { "zoom-in" } else { "larger" }
     } else if matches!(size_key, "-" | "_") {
         if whole { "zoom-out" } else { "smaller" }
+    } else if size_key == ")" || size_key == "0" && shift && whole {
+        "zoom-reset"
     } else if size_key == "0" {
-        if whole { "zoom-reset" } else { "reset-size" }
+        if whole { "launch" } else { "reset-size" }
     } else if e.is_command('n') {
         "new"
     } else if e.mods.ctrl && (e.is_command('s') || held && size_key == "s") {
@@ -2448,9 +2536,9 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if finding && *key == Key::Tab {
         return true;
     } else if !editor && *key == Key::Enter {
-        // With ⌘ it gets a tab of its own after all.
+        // With ⌘ it gets a tab of its own after all, and from the launcher the open one.
         if held {
-            s.here = false
+            s.here = s.launch && s.previous == "editor"
         }
         if s.selected.is_some() {
             "open"

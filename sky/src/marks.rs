@@ -14,15 +14,25 @@ pub enum Kind {
     Frame,
     Light,
     Blur,
+    Text,
+    Pen,
 }
 /// Something drawn on a picture, between two points given as shares of its width and height. An arrow
 /// points at the second.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Mark {
     pub kind: Kind,
     pub a: [f32; 2],
     pub b: [f32; 2],
     pub tone: u8,
+    /// Where a pen went, as shares of the way from `a` to `b`.
+    pub path: Vec<[f32; 2]>,
+    pub words: String,
+    /// How tall the words are, as a share of the picture's longer side.
+    pub size: f32,
+    /// How the picture was turned and mirrored when the words were put on it, so they stay upright.
+    pub turn: u8,
+    pub flip: bool,
 }
 pub const TONES: [[u8; 3]; 5] = [
     [255, 69, 58],
@@ -48,7 +58,49 @@ impl Mark {
             a[1].max(b[1]),
         ]
     }
+    /// The places a pen went on the picture itself.
+    pub fn track(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        let (a, b) = (self.a, self.b);
+        let at = move |p: &[f32; 2], k: usize| a[k] + (b[k] - a[k]) * p[k];
+        self.path.iter().map(move |p| [at(p, 0), at(p, 1)])
+    }
+    /// Take a pen's places on the picture, and stand between the corners around them.
+    pub fn trace(&mut self, all: &[[f32; 2]]) {
+        let side = |k: usize, pick: fn(f32, f32) -> f32, from: f32| {
+            all.iter().map(|p| p[k]).fold(from, pick)
+        };
+        self.a = [0, 1].map(|k| side(k, f32::min, 1.));
+        self.b = [0, 1].map(|k| side(k, f32::max, 0.));
+        let (a, b) = (self.a, self.b);
+        // Four places are finer than a pixel of any picture.
+        let share = |p: &[f32; 2], k: usize| {
+            ((p[k] - a[k]) / (b[k] - a[k]).max(1e-6) * 10_000.).round() / 10_000.
+        };
+        self.path = all.iter().map(|p| [share(p, 0), share(p, 1)]).collect()
+    }
 }
+/// A hand's rough line made smooth: it bends towards each place it was at and goes through the middles
+/// between them.
+pub fn smooth(p: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let [first, .., last] = p else {
+        return p.to_vec();
+    };
+    let mid = |a: [f32; 2], b: [f32; 2]| [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    let mut out = vec![*first];
+    for w in p.windows(3) {
+        let (a, b) = (mid(w[0], w[1]), mid(w[1], w[2]));
+        for i in 0..=4 {
+            let t = i as f32 / 4.;
+            let at =
+                |k: usize| (1. - t) * (1. - t) * a[k] + 2. * t * (1. - t) * w[1][k] + t * t * b[k];
+            out.push([at(0), at(1)])
+        }
+    }
+    out.push(*last);
+    out
+}
+/// How thick a pen writes beside other lines.
+pub const PEN: f32 = 1.15;
 /// Where an arrow's shaft ends, and the three corners of its head.
 pub fn arrow(a: [f32; 2], b: [f32; 2], t: f32) -> ([f32; 2], [[f32; 2]; 3]) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -165,8 +217,62 @@ impl Image {
             }
         }
     }
-    /// Draw every mark. Blurs go under the rest.
-    pub fn draw(&mut self, marks: &[Mark]) {
+    /// A line through these places, `half` thick to each side. It never darkens where it crosses itself.
+    fn scribble(&mut self, p: &[[f32; 2]], half: f32, tone: [u8; 3]) {
+        let pad = half + 1.;
+        let ends = |k: usize| {
+            let (lo, hi) = p
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[k]), b.max(p[k])));
+            (lo - pad, hi + pad)
+        };
+        let hold = |v: f32, most: usize| (v.max(0.) as usize).min(most);
+        let ((l, r), (t, b)) = (ends(0), ends(1));
+        let (x0, x1) = (hold(l, self.w), hold(r.ceil(), self.w));
+        let (y0, y1) = (hold(t, self.h), hold(b.ceil(), self.h));
+        let wide = x1.saturating_sub(x0);
+        let mut much = vec![0f32; wide * y1.saturating_sub(y0)];
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[(i + 1).min(p.len() - 1)]);
+            let xs =
+                hold(a[0].min(b[0]) - pad, x1).max(x0)..hold((a[0].max(b[0]) + pad).ceil(), x1);
+            let ys =
+                hold(a[1].min(b[1]) - pad, y1).max(y0)..hold((a[1].max(b[1]) + pad).ceil(), y1);
+            for y in ys {
+                for x in xs.clone() {
+                    let k = half + 0.5 - to_line([x as f32 + 0.5, y as f32 + 0.5], a, b);
+                    let v = &mut much[(y - y0) * wide + x - x0];
+                    *v = v.max(k)
+                }
+            }
+        }
+        let all = [x0 as f32, y0 as f32, x1 as f32, y1 as f32];
+        self.blend(all, tone, |p| {
+            much[(p[1] as usize - y0) * wide + p[0] as usize - x0]
+        })
+    }
+    /// Another picture laid over this one, from here down and to the right.
+    pub fn lay(&mut self, top: &Image, [l, t]: [f32; 2]) {
+        let (l, t) = (l.round() as isize, t.round() as isize);
+        for y in 0..top.h {
+            for x in 0..top.w {
+                let (i, j) = (l + x as isize, t + y as isize);
+                if i < 0 || j < 0 || i >= self.w as isize || j >= self.h as isize {
+                    continue;
+                }
+                let from = &top.px[(y * top.w + x) * 4..][..4];
+                let k = from[3] as f32 / 255.;
+                let to = &mut self.px[(j as usize * self.w + i as usize) * 4..][..4];
+                for c in 0..3 {
+                    to[c] = (to[c] as f32 + (from[c] as f32 - to[c] as f32) * k).round() as u8
+                }
+                to[3] = (to[3] as f32 + (255. - to[3] as f32) * k).round() as u8
+            }
+        }
+    }
+    /// Draw every mark. Blurs go under the rest. `letters` draws a mark's words the way they stand on
+    /// this picture.
+    pub fn draw(&mut self, marks: &[Mark], letters: impl Fn(&Mark, (f32, f32)) -> Option<Image>) {
         for m in marks.iter().filter(|m| m.kind == Kind::Blur) {
             self.smear(m.bounds())
         }
@@ -180,6 +286,17 @@ impl Image {
             let out = move |p: [f32; 2]| (l - p[0]).max(p[0] - r).max(u - p[1]).max(p[1] - d);
             match m.kind {
                 Kind::Blur => {}
+                Kind::Text => {
+                    if let Some(words) = letters(m, (w, h)) {
+                        self.lay(&words, [l, u])
+                    }
+                }
+                Kind::Pen => {
+                    let p: Vec<_> = m.track().map(|p| [p[0] * w, p[1] * h]).collect();
+                    if !p.is_empty() {
+                        self.scribble(&smooth(&p), t * 0.5 * PEN, tone)
+                    }
+                }
                 Kind::Light => self.blend([l, u, r, d], tone, |_| COVER),
                 Kind::Frame => {
                     let pad = t * 0.5 + 1.;
@@ -301,9 +418,9 @@ mod tests {
             kind: Kind::Blur,
             a: [0.25, 0.25],
             b: [0.75, 0.75],
-            tone: 0,
+            ..Default::default()
         };
-        i.draw(&[mark]);
+        i.draw(&[mark], |_, _| None);
         let row = &i.px[(100 * 400 + 110) * 4..(100 * 400 + 290) * 4];
         let (low, high) = row
             .as_chunks::<4>()
@@ -325,12 +442,51 @@ mod tests {
             a: [0.25, 0.25],
             b: [0.75, 0.75],
             tone,
+            ..Default::default()
         };
-        i.draw(&[mark(Kind::Arrow, 0)]);
+        i.draw(&[mark(Kind::Arrow, 0)], |_, _| None);
         assert_eq!(i.px[(100 * 400 + 200) * 4], 255, "on the shaft");
         assert_eq!(i.px[(20 * 400 + 20) * 4 + 3], 0, "nowhere else");
-        i.draw(&[mark(Kind::Frame, 2)]);
+        i.draw(&[mark(Kind::Frame, 2)], |_, _| None);
         assert!(i.px[(50 * 400 + 200) * 4 + 1] > 170, "on the edge");
+    }
+    #[test]
+    fn a_pen_draws_where_it_went_and_only_there() {
+        let mut m = Mark {
+            kind: Kind::Pen,
+            ..Default::default()
+        };
+        m.trace(&[[0.25, 0.5], [0.5, 0.5], [0.75, 0.5]]);
+        assert_eq!((m.a, m.b), ([0.25, 0.5], [0.75, 0.5]));
+        let mut i = Image {
+            w: 400,
+            h: 200,
+            px: vec![0; 400 * 200 * 4],
+        };
+        i.draw(std::slice::from_ref(&m), |_, _| None);
+        let at = |i: &Image, x: usize, y: usize| i.px[(y * 400 + x) * 4];
+        assert_eq!(at(&i, 200, 100), 255);
+        assert_eq!((at(&i, 200, 90), at(&i, 80, 100)), (0, 0));
+        // Moved by its corners, all of it moves.
+        (m.a[1], m.b[1]) = (0.25, 0.25);
+        assert!(m.track().all(|p| p[1] == 0.25));
+        // A single place is a dot, and one past the edge is no trouble.
+        m.trace(&[[1., 1.]]);
+        i.draw(&[m], |_, _| None);
+        assert!(at(&i, 399, 199) > 150)
+    }
+    #[test]
+    fn one_picture_lies_over_another() {
+        let mut i = image(4, 3);
+        let top = Image {
+            w: 2,
+            h: 2,
+            px: [[9, 9, 9, 255], [9, 9, 9, 0]].repeat(2).concat(),
+        };
+        i.lay(&top, [3., 1.]);
+        assert_eq!(i.px[(4 + 3) * 4], 9);
+        i.lay(&top, [-1., 0.]);
+        assert_eq!(i.px[0], 0, "what is clear covers nothing")
     }
     #[test]
     fn a_png_keeps_a_line_of_text() {

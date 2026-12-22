@@ -23,11 +23,11 @@
     <meta name="twitter:image:alt" content="Hush. A quiet place to write. A painted black hole over a dark sea." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://hush.srlgpta.xyz/" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.5.0", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.6.0", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=260" />
     <meta name="color-scheme" content="light dark" />
     <script defer src="/_vercel/insights/script.js"></script>
   </head>
@@ -52,18 +52,18 @@
         </header>
 
         <figure>
-          <div class="window"><img src="clips/home.webp" width="1944" height="1296" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
+          <div class="window"><img src="clips/home.webp?v=260" width="1800" height="1200" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
           <figcaption><span id="said" aria-live="polite">Home</span><span id="typed" aria-hidden="true"></span><button type="button" id="next" aria-label="Try another theme"><span>Wisteria House</span><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3"/></svg></button></figcaption>
         </figure>
 
         <div class="steps">
           <section data-view="write">
             <h2>Write</h2>
-            <p>Markdown is drawn <button type="button" data-show="write">as you type</button>, and the marks come back when your cursor does. A block of code has a button that <button type="button" data-show="code">copies it</button>.</p>
+            <p>Markdown is drawn <button type="button" data-show="write">as you type</button>, and the marks come back when your cursor does. <button type="button" data-show="table">Tables</button> are set in columns, and a block of code has a button that <button type="button" data-show="code">copies it</button>. <kbd>⇧ ⌘ I</kbd> puts an untidy note <button type="button" data-show="tidy">in order</button>, or have it done each time you save.</p>
           </section>
           <section data-view="beside">
             <h2>Pictures</h2>
-            <p>Paste one in. <button type="button" data-show="size">Pull a corner</button>, <button type="button" data-show="crop">crop it</button>, <button type="button" data-show="turn">turn it</button>, or drag it <button type="button" data-show="beside">beside another</button>. <button type="button" data-show="mark">Draw on it</button> to point something out, and press <kbd>space</kbd> to see it <button type="button" data-show="large">large</button>. The file you added is never changed.</p>
+            <p>Paste one in. <button type="button" data-show="size">Pull a corner</button>, <button type="button" data-show="crop">crop it</button>, <button type="button" data-show="turn">turn it</button>, or drag it <button type="button" data-show="beside">beside another</button>. <button type="button" data-show="mark">Mark it up</button> with an arrow or a blur, <button type="button" data-show="words">write on it</button> or draw with a pen, and press <kbd>space</kbd> to see it <button type="button" data-show="large">large</button>. The file you added is never changed.</p>
           </section>
           <section data-view="compact">
             <h2>Look over</h2>
@@ -71,7 +71,7 @@
           </section>
           <section data-view="find">
             <h2>Find</h2>
-            <p><kbd>⌘ K</kbd> and a few letters open <button type="button" data-show="find">any note</button>, or start one that isn’t there yet. <kbd>⌘ O</kbd> opens one in <button type="button" data-show="here">the tab you’re in</button>. <kbd>⇧ ⌘ K</kbd> looks for a word inside them all.</p>
+            <p><kbd>⌘ K</kbd> and a few letters open <button type="button" data-show="find">any note</button>, or start one that isn’t there yet. <kbd>⌘ O</kbd> opens one in <button type="button" data-show="here">the tab you’re in</button>. <kbd>⌘ 0</kbd> is <button type="button" data-show="launch">a small list</button> of notes and commands together. <kbd>⇧ ⌘ K</kbd> looks for a word inside them all.</p>
           </section>
           <section data-view="split">
             <h2>Side by side</h2>
@@ -110,8 +110,11 @@
             <li>Open it once. macOS will say it can’t check the app, because Hush isn’t notarized by Apple yet. Close that message.</li>
             <li>In System Settings, under Privacy &amp; Security, choose Open Anyway.</li>
           </ol>
-          <p>That is the only time. Hush tells you once when there is a new version, and puts it in place if you say so.</p>
-          <small>Version 2.5.0, 64 MB, Apple silicon and Intel.</small>
+          <p>Or with Homebrew:</p>
+          <pre><code><span>brew tap <i>saral-gupta7/hush</i> <i>https://github.com/saral-gupta7/hush</i></span>
+<span>brew install --cask <i>saral-gupta7/hush/hush</i></span></code><button type="button" class="link" id="copy">Copy</button></pre>
+          <p>You allow it only the first time. Hush tells you once when there is a new version, and puts it in place if you say so.</p>
+          <small>Version 2.6.0, 64 MB, Apple silicon and Intel.</small>
         </section>
 
         <section id="faq">
@@ -135,8 +138,8 @@
       <video width="1600" height="900" preload="none" playsinline controls poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
       <form method="dialog"><button class="link">Close</button></form>
     </dialog>
-    <script src="themes.js"></script>
-    <script src="clips.js"></script>
-    <script src="app.js"></script>
+    <script src="themes.js?v=260"></script>
+    <script src="clips.js?v=260"></script>
+    <script src="app.js?v=260"></script>
   </body>
 </html>

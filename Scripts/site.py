@@ -29,14 +29,16 @@ def paint(name):
 
 def shoot(name):
     from PIL import Image
+    from clips import lit
 
     env = {**os.environ, "HUSH_SCENE_THEME": name}
     with tempfile.TemporaryDirectory() as d:
         for shot, scene in SHOTS.items():
             png = f"{d}/{shot}.png"
-            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1296x864", "--scale", "1.5",
+            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1200x800", "--scale", "1.5",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
-            Image.open(png).convert("RGB").save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)
+            im = Image.open(png)
+            (lit(im) if shot == "home" else im.convert("RGB")).save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)
 
 
 if __name__ == "__main__":
