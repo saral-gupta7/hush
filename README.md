@@ -5,7 +5,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-home.webp" />
-  <img src="web/app/comet-home.webp" alt="The Hush home page: a painted sky, a search field, folders and a list of notes" />
+  <img src="web/app/gargantua-home.webp" alt="The Hush home page: a painted sky, a search field, folders and a list of notes" />
 </picture>
 
 Your notes stay as plain files in a folder you choose. There is no account, and everything works offline.
@@ -19,7 +19,7 @@ Your notes stay as plain files in a folder you choose. There is no account, and 
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-note.webp" />
-  <img src="web/app/comet-note.webp" alt="A note open in Hush, with a trace of the painting above it" />
+  <img src="web/app/gargantua-note.webp" alt="A note open in Hush, with a trace of the painting above it" />
 </picture>
 
 ## Install

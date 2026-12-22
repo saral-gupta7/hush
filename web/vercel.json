@@ -1,5 +1,12 @@
 {
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/Hush.dmg",
+      "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush.dmg",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
