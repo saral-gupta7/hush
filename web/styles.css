@@ -10,10 +10,6 @@
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: dark;
 }
-/* Where the subject clears the headline. */
-[data-theme="wisteria"] { --at: 30%; }
-[data-theme="airtemple"] { --at: 44%; }
-
 * { box-sizing: border-box; margin: 0; min-width: 0; }
 html { background: var(--bg); }
 body {
@@ -33,45 +29,48 @@ p { text-wrap: pretty; }
 small { display: block; margin-top: 12px; color: var(--body); font-size: 14px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 
-/* The painting: whole on the right, giving way to the words on the left and the page below. */
+/* The first screen is one sky. The painting rests at its foot, and its own top colour goes on up. */
+header {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  min-height: 600px;
+  max-height: 1100px;
+  background: linear-gradient(var(--sky) 72%, var(--bg));
+}
+.art, #weather { position: absolute; z-index: -1; left: 0; width: 100%; }
 .art {
-  position: absolute;
-  z-index: -2;
-  inset: 0 0 auto;
-  width: 100%;
-  height: clamp(460px, 35vw, 640px);
+  bottom: 0;
+  height: max(24vw, 46%);
   object-fit: cover;
-  object-position: var(--at, 74%) 50%;
-  mask-image: linear-gradient(#000 58%, transparent);
+  object-position: 74% 100%;
+  mask-image: linear-gradient(transparent, #000 38%, #000 74%, transparent);
 }
-body::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 auto;
-  height: clamp(460px, 35vw, 640px);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 74%, transparent) 12%, transparent 60%);
-  mask-image: linear-gradient(#000 70%, transparent);
-}
+#weather { top: 0; height: 100%; pointer-events: none; }
 .art.end {
   position: static;
   display: block;
   height: clamp(200px, 23.3vw, 420px);
-  margin-top: -24px;
+  margin-top: -8px;
   mask-image: linear-gradient(transparent, #000 60%);
 }
 
 nav { display: flex; justify-content: space-between; align-items: center; height: 72px; }
 .name { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 560; font-size: 17px; letter-spacing: -0.02em; text-decoration: none; }
-.git { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 60%, transparent); color: var(--ink); }
+.git { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; color: var(--ink); }
 
-.hero { padding: 52px 0 44px; }
-.hero p { max-width: 27em; margin: 16px 0 26px; font-size: 17px; }
+.hero { padding: clamp(28px, 9svh, 104px) 24px 0; color: var(--ink); text-align: center; }
+.hero p { margin: 14px 0 28px; font-size: 18px; }
+.hero small { color: var(--ink); }
+nav, .hero small { transition: opacity 260ms var(--out); }
+.hushed nav, .hushed .hero small { opacity: 0; transition-duration: 1400ms; }
 .get {
   display: inline-flex;
   align-items: center;
   height: 44px;
-  padding: 0 20px;
+  padding: 0 22px;
   border-radius: 8px;
   background: var(--ink);
   color: var(--bg);
@@ -81,10 +80,11 @@ nav { display: flex; justify-content: space-between; align-items: center; height
 }
 .get:active, #hush:active { transform: scale(0.97); }
 
+main { padding-top: clamp(56px, 7vw, 104px); }
 .themes { padding: 0; border: 0; }
-legend { padding: 0; font-size: 14px; }
+legend { margin-inline: auto; padding: 0; font-size: 15px; }
 legend b { color: var(--ink); font-weight: 560; }
-#tiles { display: flex; gap: 8px; margin: 12px -4px 20px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+#tiles { display: flex; gap: 8px; margin: 14px -4px 24px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
 #tiles label { position: relative; flex: 1 0 74px; cursor: pointer; }
 #tiles img {
   display: block;
@@ -107,7 +107,7 @@ legend b { color: var(--ink); font-weight: 560; }
   overflow: hidden;
   border-radius: 10px;
   background: var(--bg);
-  box-shadow: 0 0 0 1px var(--line), 0 24px 60px -24px rgb(0 0 0 / 0.3);
+  box-shadow: 0 0 0 1px var(--line), 0 24px 60px -32px rgb(0 0 0 / 0.3);
 }
 .window img { display: block; width: 100%; height: auto; }
 .window::after {
@@ -123,7 +123,7 @@ legend b { color: var(--ink); font-weight: 560; }
   box-shadow: 1.7cqw 0 #febc2e, 3.4cqw 0 #28c840;
 }
 
-section + section, figure + section { margin-top: clamp(88px, 10vw, 136px); }
+section + section, figure + section { margin-top: clamp(96px, 13vw, 184px); }
 .only { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 56px; align-items: center; }
 .only p { margin: 10px 0 22px; }
 #bare { position: absolute; inset: 0; opacity: 0; transition: opacity 260ms var(--out); }
@@ -177,11 +177,8 @@ footer a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
 }
 @media (max-width: 600px) {
   nav, main, footer { width: calc(100% - 40px); }
-  /* On a phone the words sit under the painting, not over it. */
-  .art { height: 270px; }
-  body::before { display: none; }
-  .hero { padding: 184px 0 40px; }
-  .hero p { font-size: 16px; }
+  .hero { padding-top: 12svh; }
+  .hero p { font-size: 17px; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   /* Closer in, so the app can be read. */
   .big img { height: 118vw; object-fit: cover; object-position: 30% 0; }

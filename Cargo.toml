@@ -6,6 +6,7 @@ default-members = [".", "sky"]
 name = "hush"
 version = "2.3.1"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", features = ["native-file-dialog"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }

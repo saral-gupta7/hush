@@ -36,6 +36,15 @@ def paint(name):
     im.save(WEB / f"art/{name}.webp", quality=74, method=6)
 
 
+def sky(name):
+    """The colour along the top of a painting, which the page carries on upwards."""
+    import numpy as np
+    from PIL import Image
+
+    top = np.asarray(Image.open(WEB / f"art/{name}.webp").convert("RGB"))[:60, :900].reshape(-1, 3)
+    return "#%02x%02x%02x" % tuple(int(v) for v in np.median(top, 0))
+
+
 def shoot(name):
     from PIL import Image
 
@@ -57,13 +66,13 @@ if __name__ == "__main__":
     names = sys.argv[1:] or THEMES
     for folder in ("art", "app"):
         (WEB / folder).mkdir(exist_ok=True)
-    known = {t["id"]: t for t in json.loads((ROOT / "assets/themes.json").read_text())}
-    keep = [{k: known[n][k] for k in ("id", "name", "light", "colors")} for n in THEMES]
-    rows = ",\n".join("  " + json.dumps(t, ensure_ascii=False) for t in keep)
-    (WEB / "themes.js").write_text(f"// Written by Scripts/site.py.\nconst THEMES = [\n{rows}\n];\n")
     with ThreadPoolExecutor(4) as pool:
         jobs = [pool.submit(subprocess.run, [sys.executable, __file__, "--paint", n], check=True) for n in names]
         jobs += [pool.submit(shoot, n) for n in names]
         for j in jobs:
             j.result()
+    known = {t["id"]: t for t in json.loads((ROOT / "assets/themes.json").read_text())}
+    keep = [{k: known[n][k] for k in ("id", "name", "light", "weather", "colors")} | {"sky": sky(n)} for n in THEMES]
+    rows = ",\n".join("  " + json.dumps(t, ensure_ascii=False) for t in keep)
+    (WEB / "themes.js").write_text(f"// Written by Scripts/site.py.\nconst THEMES = [\n{rows}\n];\n")
     print(sum(f.stat().st_size for d in ("art", "app") for f in (WEB / d).iterdir()) // 1024, "KB")

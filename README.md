@@ -1,75 +1,55 @@
-<p align="center"><img src="web/apple-touch-icon.png" width="88" alt="" /></p>
+<p align="center"><img src="web/apple-touch-icon.png" width="80" alt="" /></p>
 <h1 align="center">Hush</h1>
-<p align="center">A quiet, keyboard-first Markdown notebook for Mac.<br />Your notes stay as plain files in your own folder.</p>
-<p align="center"><a href="https://hush.srlgpta.xyz/Hush.dmg"><b>Download for Mac</b></a> · <a href="https://hush.srlgpta.xyz">Website</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#build-from-source">Build</a></p>
+<p align="center">A quiet place to write.<br />A keyboard-first Markdown notebook for Mac.</p>
+<p align="center"><a href="https://hush.srlgpta.xyz/Hush.dmg"><b>Download for Mac</b></a> &nbsp;·&nbsp; <a href="https://hush.srlgpta.xyz">Website</a> &nbsp;·&nbsp; <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp; <a href="#build-from-source">Build</a></p>
 
-![The Hush home page: a painted sky over a list of notes](docs/home.webp)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-home.webp" />
+  <img src="web/app/comet-home.webp" alt="The Hush home page: a painted sky, a search field, folders and a list of notes" />
+</picture>
 
-- **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
-- **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
-- **The day, overhead.** Home opens under a slim painted sky. Each note you touched today is a light at its hour, and a line marks now.
-- **The hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
-- **Forty-three themes.** Eight classics, and thirty-five drawn from stories: a web over the city, a black hole at sea, a field of blue flowers. Each has its own painting, weather, emblem and words.
-- **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
-- **Splits.** ⌘D and ⇧⌘D open a pane that asks which note it should hold, up to six, and ⌃H J K L moves between them.
-- **Quick capture.** A small sheet over any app, on a shortcut you choose, saving to a folder you choose.
-- **Pictures, not their paths.** An image in a note shows as the image alone, and its corners drag to resize it. Your own photo can be a banner, if you want one.
-- **Tabs, a sidebar and pinned notes,** out of the way until you want them.
-- **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
+Your notes stay as plain files in a folder you choose. There is no account, and everything works offline.
 
-![Four of the story themes on home](docs/themes.webp)
+- **Find.** ⌘K and a few letters open any note. ⇧⌘K looks inside all of them. If nothing matches, Return creates the note.
+- **Write.** Markdown is drawn as you type, and the file stays plain Markdown.
+- **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
+- **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six.
+- **Capture.** A small sheet over any app takes a thought and puts it away.
+- **Vim, if you want it.** Counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-note.webp" />
+  <img src="web/app/comet-note.webp" alt="A note open in Hush, with a trace of the painting above it" />
+</picture>
 
 ## Install
 
-1. Download [Hush.dmg](https://hush.srlgpta.xyz/Hush.dmg), open it, and drag Hush to Applications. It runs on Apple Silicon and Intel, on macOS 15 or later.
-2. Open Hush. macOS blocks the first launch because the app is not notarized by Apple.
-3. Go to **System Settings → Privacy & Security** and choose **Open Anyway**. Or run:
+Hush runs on Apple silicon and Intel, on macOS 15 or later.
+
+1. Open [Hush.dmg](https://hush.srlgpta.xyz/Hush.dmg) and drag Hush to Applications.
+2. Open Hush once. macOS will say it can’t check the app, because it isn’t notarized by Apple yet. Close that message.
+3. In **System Settings → Privacy & Security**, choose **Open Anyway**.
+
+<details>
+<summary>Or allow it from the Terminal</summary>
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Hush.app
 ```
 
-## First run
+</details>
 
-![Choosing a theme during setup](docs/welcome.webp)
+On a new Mac, Hush asks where your notes live, which theme you like, which keys open quick capture, and whether you want Vim. Every step can be skipped. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A new folder gets one `Welcome.md`; a folder you already have is left as it is.
 
-On a new Mac, Hush asks where your notes live, which theme you like, which keys open quick capture and where it saves, and whether you want Vim keys. Every step can be skipped. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A brand new folder gets one `Welcome.md`; a folder you already have is left as it is.
+## Themes
 
-If your notes folder later goes missing, for example because a drive isn't connected, Hush says so and lets you look again, choose another folder, or start a new one.
+![Twelve of the paintings that come with the themes](docs/themes.webp)
 
-## Using Hush
+There are forty-three: eight classics, and thirty-five drawn from stories, each with its own painting, weather, emblem and words. ⇧⌘T opens them, and moving through the list tries each one on.
 
-![A note open in the editor](docs/editor.webp)
+Every painting is original and drawn by the scripts in `Scripts/art`.
 
-**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders: press a folder’s number to open it, then a number again for what is inside, and Escape to go back up. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
-
-**Themes.** ⇧⌘T opens them, and moving through the list tries each one on. The story themes can be found by the show as well as by name. Every painting and emblem is original work made for Hush by the scripts in `Scripts/art`; the themes are fan tributes, not connected to or endorsed by the owners of those stories.
-
-**Art, and less of it.** A trace of the painting sits behind the top of a note, with the theme’s emblem in the corner. *Picture on home*, *Art behind notes*, *Weather* and *Blinking cursor* each have a switch in Settings.
-
-**Splits.** ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
-
-**Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
-
-**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Click it, or point at it, and drag any corner to resize it; double-click a corner for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. They are read in the background, so a long note opens at once.
-
-**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
-
-**The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. Settings → Writing turns this off. ⌘. is the stronger form: only the page, whatever you do, until you press it again.
-
-**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
-
-**Searching.** ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, typing `jk` quickly in a search goes to Normal mode: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
-
-**When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
-
-**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
-
-**Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
-
-**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
-
-### Shortcuts
+## Shortcuts
 
 Press ⌘/ in the app for the full list.
 
@@ -108,17 +88,55 @@ Press ⌘/ in the app for the full list.
 
 On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `d` moves a note to the Trash (it asks first), `f` lists folders and `t` opens themes.
 
-### Markdown
+## Guide
+
+**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders: press a folder’s number to open it, then a number again for what is inside, and Escape to go back up. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
+
+**Themes.** ⇧⌘T opens them, and moving through the list tries each one on. The story themes can be found by the show as well as by name.
+
+**Art, and less of it.** A trace of the painting sits behind the top of a note, with the theme’s emblem in the corner. *Picture on home*, *Art behind notes*, *Weather* and *Blinking cursor* each have a switch in Settings.
+
+**Splits.** ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
+
+**Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
+
+**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Click it, or point at it, and drag any corner to resize it; double-click a corner for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. They are read in the background, so a long note opens at once.
+
+**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
+
+**The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. Settings → Writing turns this off. ⌘. is the stronger form: only the page, whatever you do, until you press it again.
+
+**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
+
+**Searching.** ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, typing `jk` quickly in a search goes to Normal mode: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
+
+**When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
+
+**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
+
+**Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
+
+**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+
+If your notes folder goes missing, for example because a drive isn’t connected, Hush says so and lets you look again, choose another folder, or start a new one.
+
+<details>
+<summary><b>Markdown</b></summary>
 
 Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are drawn as you type. An opening `# Title` is set large at the top of the page. Marks come back when the cursor touches them. Return continues a list, and Return on an empty item ends it. Tables stay as text.
 
-### Vim
+</details>
+
+<details>
+<summary><b>Vim</b></summary>
 
 Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured word at the foot of the page show the mode.
 
 Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `space t` makes a checkbox and `space x` ticks it. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds and Vimscript are not included.
 
 Hush can also pick up a few simple mappings from your Neovim config: `jk` for Escape, `cw` to yank the inner word, and `cp` to replace the text inside double quotes. It never runs your Lua or loads plugins.
+
+</details>
 
 ## Build from source
 
@@ -157,7 +175,8 @@ cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap 
 
 Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `capture`, `outline`, `pictures`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
-### Where things are
+<details>
+<summary><b>Where things are</b></summary>
 
 | Path | |
 | --- | --- |
@@ -176,10 +195,18 @@ Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, 
 | `src/welcome.rs` | First run and the missing-folder page |
 | `src/vault.rs` | Files and preferences |
 | `assets/`, `Scripts/` | Themes, paintings, fonts, icon and bundling |
-| `web/` | The website |
+| `web/`, `Scripts/site.py` | The website, and the pictures it shows |
 
-## Credits
+</details>
 
-Built on [Rune](https://github.com/anomalyco/rune). Paper Mono, Geist, Geist Mono, Host Grotesk and Inter are bundled under the SIL Open Font License; see `assets/fonts/`.
+## Contributing
 
-Made by [Saral Gupta](https://x.com/srlgpt_a).
+Issues and pull requests are welcome. For anything larger than a fix, open an issue first so we can agree on the shape of it. Please run the checks above before you send a change.
+
+## Licence
+
+[MIT](LICENSE) © 2026 [Saral Gupta](https://x.com/srlgpt_a). It covers the code, paintings and emblems.
+
+Built on [Rune](https://github.com/anomalyco/rune), also MIT. Paper Mono, Geist, Geist Mono, Host Grotesk and Inter are bundled under the SIL Open Font License; see `assets/fonts/`.
+
+The story themes are fan tributes. They are not connected to or endorsed by the owners of those stories, whose names and marks remain their own.
