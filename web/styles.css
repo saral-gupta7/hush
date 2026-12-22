@@ -6,15 +6,18 @@
 }
 /* One weight and two sizes. Ink, body and soft do the work that bold and rules would. */
 :root {
-  color-scheme: light dark;
-  --bg: light-dark(#fbfbfa, #111112);
+  /* The colour of the page in Vague, the theme that is filmed, so the window has no edge against it. */
+  color-scheme: dark;
+  --bg: light-dark(#fbfbfa, #141415);
   --ink: light-dark(#1b1b1d, #ececea);
   --body: light-dark(#55555b, #a6a6ab);
   --soft: light-dark(#707077, #86868c);
   --wash: light-dark(rgb(0 0 0 / 0.055), rgb(255 255 255 / 0.08));
   --rule: light-dark(rgb(0 0 0 / 0.24), rgb(255 255 255 / 0.28));
   --out: cubic-bezier(0.23, 1, 0.32, 1);
-  --gap: 72px;
+  --gap: 96px;
+  --shot: 700px;
+  --side: 80px;
   --text: 336px;
   --wide: 1240px;
   interpolate-size: allow-keywords;
@@ -61,8 +64,8 @@ header p { margin-top: 12px; }
 @keyframes drop { 0% { translate: 0 0; opacity: 1; } 45% { translate: 0 5px; opacity: 0; } 46% { translate: 0 -5px; opacity: 0; } 100% { translate: 0 0; opacity: 1; } }
 
 /* The app, drawn by the app, stays in view while the words go by. */
-figure { grid-area: 1 / 2 / span 2; position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; justify-content: center; height: 100vh; transition: translate 600ms var(--out); }
-.window { position: relative; overflow: hidden; aspect-ratio: 3 / 2; border-radius: 12px; box-shadow: 0 30px 70px -40px rgb(0 0 0 / 0.5), 0 2px 8px -2px rgb(0 0 0 / 0.12); transition: box-shadow 500ms var(--out); }
+figure { grid-area: 1 / 2 / span 2; position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; justify-content: center; width: min(100%, var(--shot)); height: 100vh; margin-left: auto; transition: translate 600ms var(--out); }
+.window { position: relative; overflow: hidden; aspect-ratio: 3 / 2; border-radius: 12px; }
 .window :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 320ms var(--out), scale 700ms var(--out); }
 .window :is(img, video) + :is(img, video) { @starting-style { opacity: 0; scale: 1.012; } }
 figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; margin-top: 14px; color: var(--soft); font-size: 13px; transition: opacity 400ms var(--out); }
@@ -108,10 +111,10 @@ legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-pat
 /* ⌘. does to this page what it does in the app. The picture comes to the middle and all else goes. */
 nav, header, .steps, .rest, footer { transition: opacity 400ms var(--out), visibility 400ms; }
 .hushed :is(nav, header, .steps, .rest, footer) { opacity: 0; visibility: hidden; }
-.hushed figure { translate: calc((var(--text) + var(--gap)) / -2); }
+.hushed figure { translate: calc(50% - min(var(--wide), 100vw - var(--side)) / 2); }
 .hushed figcaption { opacity: 0; }
 /* Soft edges, so the note has none. The last line, cut by a status bar that has gone, goes as well. */
-.hushed .window { box-shadow: none; mask: linear-gradient(transparent, #000 6% 88%, transparent 91%), linear-gradient(90deg, transparent, #000 6% 94%, transparent); mask-composite: intersect; }
+.hushed .window { mask: linear-gradient(transparent, #000 6% 88%, transparent 91%), linear-gradient(90deg, transparent, #000 6% 94%, transparent); mask-composite: intersect; }
 #back { position: fixed; z-index: 2; inset: auto 0 28px; width: max-content; margin-inline: auto; padding: 8px; color: var(--soft); font-size: 13px; }
 #back:not([hidden]) { animation: swap 500ms 500ms var(--out) both; }
 
@@ -162,10 +165,10 @@ dialog :focus-visible { outline-color: #ececea; }
 nav a:hover { background: none; }
 
 @media (min-width: 1600px) and (min-height: 900px) {
-  :root { --wide: 1360px; --gap: 104px; }
+  :root { --wide: 1360px; --gap: 128px; --shot: 800px; }
 }
 @media (max-width: 1100px) {
-  :root { --gap: 52px; --text: 300px; }
+  :root { --gap: 64px; --text: 300px; --side: 56px; }
   body, nav { width: calc(100% - 56px); }
 }
 /* One column. The picture waits at the top while the words pass under it. */
@@ -174,7 +177,7 @@ nav a:hover { background: none; }
   nav { padding-top: 16px; gap: 16px; }
   .tour { display: block; max-width: 560px; margin-inline: auto; }
   header { min-height: 0; padding: 112px 0 48px; }
-  figure { z-index: 1; height: auto; margin-inline: -8px; padding: 12px 8px 10px; background: var(--bg); transition: background-color 500ms var(--out); }
+  figure { z-index: 1; width: auto; height: auto; margin-inline: -8px; padding: 12px 8px 10px; background: var(--bg); transition: background-color 500ms var(--out); }
   .hushed figure { translate: none; background: none; }
   figcaption { margin-top: 10px; }
   .steps { padding-bottom: 8vh; }

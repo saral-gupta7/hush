@@ -6,7 +6,7 @@ impl State {
         let mut s = Self::demo();
         s.settings.width = 640.;
         s.settings.hints = u8::MAX;
-        s.size.set((1200., 800.));
+        s.size.set((1020., 680.));
         s.library.notes.retain(|n| {
             [
                 "Kyoto after dark",
@@ -38,7 +38,7 @@ impl State {
                 "# Serving the page\n\nTwo lines are enough.\n\n```sh\ncd web\npython3 -m http.server\n```\n\nThen open it in a browser.\n"
             }
             "row" => {
-                "# Three days away\n\nThe line runs along the water.\n\n![The river|320](river.jpg)\n\n![The field|320](field.jpg)\n"
+                "# Three days away\n\nThe line runs along the water.\n\n![The river|260](river.jpg)\n\n![The field|260](field.jpg)\n"
             }
             "size" => {
                 "# Three days away\n\nThe line runs along the water.\n\n![The river|360](river.jpg)\n\nWe got off at the last stop.\n"
@@ -50,7 +50,7 @@ impl State {
                 "# Three days away\n\nWhat it came to.\n\n| Day | Where | Spent |\n| :-- | :-- | --: |\n| Friday | The river, by train | 1,850 |\n| Saturday | The field | 300 |\n| Sunday | *Nowhere at all* | 0 |\n\nWorth it.\n"
             }
             "messy" => {
-                "# Three days away\nWhat to bring:\n* The camera\n      * and its strap\n+ Two peaches\n## The plan\n1) Wake at five\n1) Catch the first ferry\n5) Sleep on the deck\n\n\n\n### What it came to\n|Day|Where|Spent|\n|-|-|-:|\n|Friday|The river, by train|1,850|\n|Saturday|The field|300|\n"
+                "# Three days away\nWhat to bring:\n* The camera\n      * and its strap\n+ Two peaches\n## The plan\n1) Wake at five\n1) Catch the first ferry\n\n\n\n|Day|Where|Spent|\n|-|-|-:|\n|Friday|The river, by train|1,850|\n|Saturday|The field|300|\n"
             }
             "vim" | "page" => {
                 "# Kyoto after dark\n\nWe crossed the river just as the lanterns came on.\n\nThe last bus had gone, so we walked.\n\nNobody minded.\n"
@@ -63,8 +63,15 @@ impl State {
         if let Some(name) = title(text) {
             let n = &mut s.library.notes[0];
             n.id = n.id.replace(&n.title, name);
-            n.title = name.into()
+            n.title = name.into();
+            n.content = text.into();
         }
+        // Begun late in the evening, and the sky stays that way when it is saved.
+        s.library.notes[0].born = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(22, 42, 0)
+            .and_then(|t| t.and_local_timezone(chrono::Local).single())
+            .map(Into::into);
         s.demo_editor();
         s.tabs.truncate(1);
         for (name, art) in [

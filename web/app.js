@@ -29,7 +29,7 @@ const frame = $(".window");
 const said = $("#said");
 const steps = [...document.querySelectorAll(".tour [data-view]")];
 // A new version is a new address, so an old copy isn’t shown.
-const V = "?v=260";
+const V = "?v=261";
 const shot = (t, v) => `app/${t.id}-${v}.webp${V}`;
 const load = (src) => Object.assign(new Image(), { src }).decode().catch(() => {});
 let theme = THEMES[0];
@@ -60,7 +60,7 @@ async function draw() {
   const name = hushed ? "page" : view;
   // Home is filmed in the first theme. The others have a picture of it.
   const clip = CLIPS[name] && (name !== "home" || theme === THEMES[0]);
-  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1800, 1200), { src: shot(theme, name), alt: VIEWS[name][1] }));
+  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1530, 1020), { src: shot(theme, name), alt: VIEWS[name][1] }));
   await (clip ? load(next.poster) : next.decode().catch(() => {}));
   if (wanted !== next) return;
   say(said, VIEWS[name][0]);
