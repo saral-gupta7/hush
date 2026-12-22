@@ -9,8 +9,7 @@ impl State {
     }
     fn show_theme(&mut self, id: &str) {
         let t = THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0]);
-        self.model.art = t.id.clone();
-        self.model.light = if self.living() { self.pale() } else { t.light };
+        self.model.light = t.light;
         self.model.colors = t.colors.clone()
     }
     /// Recolour the app for the highlighted theme without saving it. Fonts follow in `poll`.
@@ -74,15 +73,7 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Appearance",
             vec![
-                "theme",
-                "themes",
-                "font",
-                "home-style",
-                "banner",
-                "own-banner",
-                "glass",
-                "motion",
-                "zoom",
+                "theme", "themes", "font", "zoom", "motion", "glass", "banner",
             ],
         ),
         (
@@ -93,21 +84,16 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         ("Capture", vec!["capture", "jot-to", "record"]),
         ("Folder", vec!["vault", "mkdir", "keys"]),
     ];
-    if s.living() {
-        out[0].1.insert(2, "page")
+    if s.home_banner().is_some() {
+        out[0].1.push("no-banner")
     }
     if s.model.page == "editor" {
-        out.push((
-            "This note",
-            vec![
-                "note-banner",
-                "own-note-banner",
-                "frame",
-                "reading",
-                "rename",
-                "delete",
-            ],
-        ))
+        let mut rows = vec!["reading", "rename", "note-banner"];
+        if s.note_banner().is_some() {
+            rows.extend(["frame", "no-note-banner"])
+        }
+        rows.push("delete");
+        out.push(("This note", rows))
     }
     out
 }
@@ -182,18 +168,6 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
     r.child(label(detail, 13., 400., p.soft).grow(1.).min_w(0.))
         .child(right)
 }
-pub fn banner_name(id: &str) -> &'static str {
-    if id == day::OWN {
-        return "Its own light";
-    }
-    if id.starts_with("file:") {
-        return "Your picture";
-    }
-    crate::BANNERS
-        .iter()
-        .find(|b| b.0 == id)
-        .map_or("Match theme", |b| b.1)
-}
 /// A value with arrows on each side, changed by h/l or ←/→.
 fn stepper(value: &str, id: &'static str, p: Palette) -> El {
     let arrow = |glyph: &'static str, dir: &'static str| {
@@ -235,11 +209,11 @@ fn section(name: &str, p: Palette) -> El {
         .items_center()
         .child(eyebrow(name, p))
 }
-/// Every theme as its painting.
+/// Every theme as its own small meter.
 fn theme_grid(s: &State, p: Palette, width: f32) -> El {
     const GAP: f32 = 8.;
-    let cols = if width > 380. { 8 } else { 6 };
-    let tile = ((width - 24. - GAP * (cols as f32 - 1.)) / cols as f32).floor();
+    let cols = if width > 420. { 3 } else { 2 };
+    let wide = ((width - 24. - GAP * (cols as f32 - 1.)) / cols as f32).floor();
     let focused = setting_rows(s).get(s.cursor) == Some(&"themes");
     let mut grid = col()
         .key("themes")
@@ -251,47 +225,15 @@ fn theme_grid(s: &State, p: Palette, width: f32) -> El {
     if focused {
         grid = grid.fill(p.ink.alpha(0.05))
     }
-    // The living theme shows its sky as it is now, on a line of its own.
-    let (live, rest) = THEMES.split_at(1);
-    for chunk in std::iter::once(live).chain(rest.chunks(cols)) {
+    for chunk in THEMES.chunks(cols) {
         let mut line = row().gap(GAP);
         for t in chunk {
-            let on = s.settings.theme == t.id;
             let id = format!("pick:{}", t.id);
-            let mut b = el()
-                .key(id.clone())
-                .size(
-                    if t.id == day::LIVE { width - 24. } else { tile },
-                    if t.id == day::LIVE { 60. } else { 40. },
-                )
-                .radius(6.)
-                .role("button")
-                .label(t.name.clone())
-                .help(t.name.clone())
-                .press_scale(0.95)
-                .motion(tok::motion::SNAPPY)
-                .on_press(move |s: &mut State| s.act(&id));
-            b = if on {
-                b.border(2., p.accent)
-            } else {
-                b.border(1., p.ink.alpha(0.12))
-            };
-            if t.id == day::LIVE
-                && let Some(px) = s.painting(s.hour())
-            {
-                // The band from the sun at its highest down to the gate.
-                let wide = width - 24.;
-                let art = el()
-                    .absolute(0., -8.)
-                    .size(wide, wide * 0.329)
-                    .pixels_fit(&px, rune::SurfaceFit::Fill);
-                line = line.child(b.clip_rounded(6.).child(art));
-                continue;
-            }
-            line = line.child(match s.thumb(&t.id) {
-                Some(px) => b.pixels_fit(&px, rune::SurfaceFit::Fill),
-                None => b.fill(hex(&t.colors[0]).unwrap()),
-            })
+            line = line.child(
+                swatch(t, s.settings.theme == t.id, (wide, 38.), p)
+                    .key(id.clone())
+                    .on_press(move |s: &mut State| s.act(&id)),
+            )
         }
         grid = grid.child(line)
     }
@@ -322,25 +264,17 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         }
         let (title, detail, right) = match id {
             "theme" => ("Theme", current, key("⇧⌘T")),
-            "page" => (
-                "Page",
-                "under the sky",
-                stepper(
-                    match set.page.as_str() {
-                        "light" => "Light",
-                        "day" => "By the sun",
-                        _ => "Dark",
-                    },
-                    "page",
-                    p,
-                ),
-            ),
             "font" => ("Font", set.font.as_str(), key("⇧⌘F")),
             "banner" => (
-                "Banner",
-                "on the home page",
-                stepper(banner_name(&set.banner), "banner", p),
+                "Your picture on home",
+                if s.home_banner().is_some() {
+                    "choose another"
+                } else {
+                    "none"
+                },
+                el(),
             ),
+            "no-banner" => ("Remove the picture", "from home", el()),
             "glass" => ("Glass", "the desktop shows through", switch(set.glass, p)),
             "motion" => ("Animations", "springs and fades", switch(set.motion, p)),
             "zoom" => (
@@ -393,28 +327,18 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                     chord(&shortcut, 12., p.ink)
                 },
             ),
-            "home-style" => (
-                "Home",
-                "",
-                stepper(
-                    if set.home == "scroll" {
-                        "Scroll"
-                    } else {
-                        "Whole day"
-                    },
-                    "home-style",
-                    p,
-                ),
-            ),
-            "own-banner" => ("Your own picture", "for home, choose and place it", el()),
-            "own-note-banner" => ("Your own picture", "for this note", el()),
-            "frame" => ("Move the banner", "drag, zoom or make it shorter", el()),
+            "frame" => ("Move the picture", "drag, zoom or make it shorter", el()),
             "keys" => ("Keyboard shortcuts", "", key("⌘/")),
             "note-banner" => (
-                "Banner",
-                "above this note",
-                stepper(banner_name(s.note_banner()), "note-banner", p),
+                "Your picture on this note",
+                if s.note_banner().is_some() {
+                    "choose another"
+                } else {
+                    "none"
+                },
+                key("⇧⌘B"),
             ),
+            "no-note-banner" => ("Remove the picture", "from this note", el()),
             "reading" => ("Reading mode", "", key("⇧⌘R")),
             "rename" => ("Rename file", "", el()),
             _ => ("Move to Trash…", "", el()),
@@ -593,6 +517,7 @@ fn keymap(s: &State, p: Palette) -> El {
             &[
                 (&["j", "k"], "Move"),
                 (&["g", "G"], "First, last"),
+                (&["←", "→"], "Day by day"),
                 (&["↵"], "Open"),
                 (&["/"], "Find"),
                 (&["n"], "New note"),
@@ -607,7 +532,7 @@ fn keymap(s: &State, p: Palette) -> El {
             &[
                 (&["⌘["], "Back to all notes"),
                 (&["⌘P"], "Pin"),
-                (&["⇧⌘B"], "Note banner"),
+                (&["⇧⌘B"], "Note picture"),
                 (&["⇧⌘R"], "Reading mode"),
                 (&["⌘."], "Hush"),
                 (&["i", "esc"], "Insert, Normal"),
@@ -881,7 +806,7 @@ fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             .child(chord(k, 11.5, p.body))
             .child(code(what, 11., p.soft))
     };
-    let card = float(
+    let card = lift(
         glass(
             col()
                 .key("dialog-folder")
@@ -927,5 +852,5 @@ fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         ),
         p,
     );
-    root.child(scrim(p, "close")).child(card)
+    root.child(still(p, "close")).child(card)
 }

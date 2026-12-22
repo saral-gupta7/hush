@@ -118,6 +118,14 @@ pub fn styles_for_test(
     let s = styles(src, size, p, active);
     (s.hidden, s.faces)
 }
+/// The panel behind a callout.
+fn panel(from: usize, to: usize, c: Color) -> rune::LineFill {
+    rune::LineFill::new(from, to)
+        .bg(c.alpha(0.1))
+        .radius(6.)
+        .outset_x(12.)
+        .outset_y(5.)
+}
 fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
 }
@@ -128,7 +136,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
     let code_bg = p.ink.alpha(if p.light { 0.045 } else { 0.055 });
     let mut start = 0;
     let mut fence: Option<(usize, usize, &str)> = None;
-    let mut callout: Option<Color> = None;
+    let mut callout: Option<(Color, usize)> = None;
     // YAML front matter reads as a quiet block of metadata.
     if let Some(rest) = source.strip_prefix("---\n")
         && let Some(close) = rest.find("\n---")
@@ -234,7 +242,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
             {
                 let kind = rest[2..close].to_lowercase();
                 let c = callout_color(&kind, p);
-                callout = Some(c);
+                callout = Some((c, a));
                 let label = body + 2..body + close;
                 let mut after = body + close + 1;
                 if source[after..b].starts_with(['-', '+']) {
@@ -265,27 +273,19 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                     out.spans
                         .push(Span::new(label.start, label.end).weight(700.).color(c))
                 }
-                out.fills.push(
-                    rune::LineFill::new(a, b)
-                        .bg(c.alpha(if p.light { 0.08 } else { 0.1 }))
-                        .left_bar(3., c)
-                        .radius(0.)
-                        .outset_x(12.),
-                );
+                out.fills.push(panel(a, b, c));
                 continue;
             }
             match callout {
-                Some(c) => out.fills.push(
-                    rune::LineFill::new(a, b)
-                        .bg(c.alpha(if p.light { 0.08 } else { 0.1 }))
-                        .left_bar(3., c)
-                        .radius(0.)
-                        .outset_x(12.),
-                ),
+                // One panel behind the whole callout, grown line by line.
+                Some((c, open)) => {
+                    out.fills.pop();
+                    out.fills.push(panel(open, b, c))
+                }
                 None => {
                     out.fills.push(
                         rune::LineFill::new(a, b)
-                            .left_bar(3., p.soft.alpha(0.45))
+                            .left_bar(2., p.ink.alpha(0.2))
                             .outset_x(12.),
                     );
                     out.spans.push(Span::new(body, b).color(p.soft))
@@ -845,87 +845,73 @@ fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     let g = text.get(at..)?.graphemes(true).next()?;
     (!g.starts_with(['\n', '\r'])).then(|| at..at + g.len())
 }
-/// Height of the line at the foot of every page, and of the sky over a note.
-pub const LOW: f32 = 46.;
-const SKY: f32 = 190.;
-/// The line along the foot of a page: a hairline, and quiet words on it. `far` colours the hairline
-/// as far as the page has got.
-pub fn foot(s: &State, p: Palette, w: f32, h: f32, far: Option<(f32, Color)>) -> El {
-    let mut bar = row()
+/// Height of the bar at the foot of every page, and of a picture over it until it is changed.
+pub const LOW: f32 = 30.;
+const PICTURE: f32 = 150.;
+/// The bar along the foot of a page. What goes in it is divided into cells.
+pub fn foot(s: &State, p: Palette, w: f32, h: f32, tall: f32) -> El {
+    row()
         .key("status")
-        .absolute(0., h - LOW)
-        .size(w, LOW)
-        .px(24.)
-        .gap(18.)
+        .absolute(0., h - tall)
+        .size(w, tall)
         .items_center()
-        .child(day::quiet(
-            el().absolute(0., 0.).size(w, 1.).fill(p.line),
-            s,
-        ));
-    if let Some((far, c)) = far {
-        bar = bar.child(day::quiet(
-            el().key("far")
-                .absolute(0., 0.)
-                .size((w * far.clamp(0., 1.)).max(1.), 1.)
-                .fill(c.alpha(0.9)),
+        .child(quiet::quiet(
+            el().absolute(0., 0.)
+                .size(w, tall)
+                .fill(if p.glass {
+                    p.chrome.alpha(0.5)
+                } else {
+                    p.chrome
+                })
+                .child(el().absolute(0., 0.).size(w, 1.).fill(p.line)),
             s,
         ))
-    }
-    bar
 }
-/// The mode as the cursor's own shape: a bar to type with, a block to move with.
-fn shape(mode: vim::Mode, c: Color) -> El {
-    let slot = row().size(9., 14.).items_center();
-    slot.child(match mode {
-        vim::Mode::Insert => el().size(2.5, 14.).radius(1.).fill(c),
-        vim::Mode::Replace => el().size(8., 2.5).mt(11.).radius(1.).fill(c),
-        vim::Mode::Normal => el().size(7., 13.).radius(1.5).fill(c),
-        vim::Mode::Visual => el().size(7., 13.).radius(1.5).border(1.5, c),
-        vim::Mode::VisualLine => el().size(9., 7.).radius(1.5).border(1.5, c),
-        vim::Mode::Command => el().size(2.5, 14.).radius(1.).fill(c),
-    })
-}
-/// The mode, where the note lives and what it is called, then its length and the line.
+/// The mode in its own colour, where the note lives and what it is called, then whether it is saved,
+/// its length, and how far down it you are.
 fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
     let src = &s.edit.text;
     let at = s.edit.focus.min(src.len());
     let before = &src[..src.floor_char_boundary(at)];
     let line = before.matches('\n').count() + 1;
-    let mode = (s.settings.vim && !s.reading).then(|| s.vim.mode());
-    let tone = mode.map_or(p.accent, |m| mode_color(m, p));
     let lines = src.matches('\n').count() + 1;
-    let far = (!s.reading).then(|| (line as f32 / lines as f32, tone));
     let slim = w < 560.;
-    let mut bar = foot(s, p, w, h, far);
+    let mut bar = foot(s, p, w, h, LOW);
     // The mode stays through the hush. The rest goes.
     if s.reading {
         bar = bar.child(
-            button(
-                label("Reading", 12.5, 520., p.ink),
-                "reading",
-                "Back to editing  ⇧⌘R",
-                p,
-            )
-            .h(26.)
-            .mx(-8.),
+            row()
+                .key("mode")
+                .role("button")
+                .label("Back to editing")
+                .help(airy("Back to editing  ⇧⌘R"))
+                .h_full()
+                .px(14.)
+                .center()
+                .fill(p.ink.alpha(0.12))
+                .on_press(|s: &mut State| s.act("reading"))
+                .child(label("Reading", 12., 560., p.ink)),
         )
-    }
-    if let Some(mode) = mode {
+    } else if s.settings.vim {
+        let mode = s.vim.mode();
         let name = mode.name().to_lowercase();
         let name = name[..1].to_uppercase() + &name[1..];
-        let mut now = row()
-            .key("mode")
-            .gap(9.)
-            .items_center()
-            .child(shape(mode, tone))
-            .child(label(name, 12.5, 520., tone));
+        bar = bar.child(
+            row()
+                .key("mode")
+                .h_full()
+                .min_w(74.)
+                .px(14.)
+                .center()
+                .fill(mode_color(mode, p))
+                .child(label(name, 12., 600., p.bg)),
+        );
         let pending = s.vim.pending();
         if !pending.is_empty() {
-            now = now.child(code(pending, 12.5, p.ink))
+            bar = bar.child(code(pending, 12.5, p.ink).pl(12.))
         }
-        bar = bar.child(now)
     }
-    let mut place = row().gap(8.).items_center().min_w(0.).shrink();
+    let mut place = row().h_full().items_center().min_w(0.).shrink();
     if let Some(n) = &s.current {
         if !slim {
             let (name, act) = if n.folder.is_empty() {
@@ -934,42 +920,60 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
                 let last = n.folder.rsplit('/').next().unwrap_or(&n.folder);
                 (last.to_owned(), format!("filter:{}", n.folder))
             };
-            place = place.child(
-                row()
-                    .key("place")
-                    .role("button")
-                    .label(format!("Show {name}"))
-                    .help(format!("Show {name}"))
-                    .h(26.)
-                    .items_center()
-                    .on_press(move |s: &mut State| s.act(&act))
-                    .child(label(name, 12.5, 440., p.soft).max_w(180.)),
-            )
+            place = place
+                .child(
+                    row()
+                        .key("place")
+                        .role("button")
+                        .label(format!("Show {name}"))
+                        .help(format!("Show {name}"))
+                        .h_full()
+                        .px(12.)
+                        .gap(7.)
+                        .items_center()
+                        .hover_fill(p.hover)
+                        .on_press(move |s: &mut State| s.act(&act))
+                        .child(icon(&FOLDER, 13.).color(p.soft))
+                        .child(label(name, 12., 440., p.soft).max_w(180.)),
+                )
+                .child(divide(p))
         }
-        let mut name = label(&n.title, 12.5, 460., p.ink).min_w(0.).shrink();
-        if s.living() && !n.written.is_empty() {
-            name = name.help(n.written.clone())
-        }
-        place = place.child(name)
+        place = place.child(label(&n.title, 12., 500., p.ink).px(12.).min_w(0.).shrink())
     }
-    let mut facts = row().gap(20.).items_center();
+    let mut facts = row().key("facts").h_full().items_center();
+    let cell = |v: String| code(v, 12., p.soft).px(12.);
+    if !slim && !s.reading {
+        facts = facts.child(cell(
+            if s.dirty.is_some() { "Edited" } else { "Saved" }.into(),
+        ))
+    }
     if s.settings.counts {
         let n = src
             .split_whitespace()
             .filter(|x| x.chars().any(char::is_alphanumeric))
             .count();
-        facts = facts.child(code(
-            format!("{n} word{}", if n == 1 { "" } else { "s" }),
-            12.5,
-            p.soft,
-        ))
+        facts = facts
+            .child(divide(p))
+            .child(cell(format!("{n} word{}", if n == 1 { "" } else { "s" })))
     }
     if !s.reading {
-        facts = facts.child(code(format!("Line {line}"), 12.5, p.soft))
+        facts = facts.child(divide(p)).child(
+            row()
+                .h_full()
+                .px(12.)
+                .gap(10.)
+                .items_center()
+                .child(crate::meter::track(
+                    line as f32 / lines as f32,
+                    p.ink.alpha(0.7),
+                    p,
+                ))
+                .child(code(format!("Line {line}"), 12., p.soft)),
+        )
     }
-    bar.child(day::quiet(place, s))
+    bar.child(quiet::quiet(place, s))
         .child(space())
-        .child(day::quiet(facts.key("facts"), s))
+        .child(quiet::quiet(facts, s))
 }
 /// One page: the open note, or in a split one of the others, which only shows its text.
 struct Leaf<'a> {
@@ -981,9 +985,9 @@ struct Leaf<'a> {
     h: f32,
     /// Space above the title, and the picture there if there is one.
     top: f32,
-    sky: Option<(El, f32)>,
+    art: Option<El>,
 }
-fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
+fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let Leaf {
         uid,
         live,
@@ -992,7 +996,7 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
         w,
         h,
         top,
-        sky,
+        art,
     } = at;
     let reading = s.reading || !live;
     let size = s.settings.size;
@@ -1107,7 +1111,17 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
         .wrap_anywhere()
         .hanging_indent_leading_whitespace(0)
         .w(width)
-        .min_h((h - 210.).max(0.));
+        // The text reaches the foot of the page, so a click anywhere under it lands in it.
+        .min_h(
+            (h - top
+                - if own && !reading {
+                    0.
+                } else {
+                    size * TITLE * 1.6 + size * 0.65
+                })
+            .max(0.),
+        )
+        .pb(h * 0.4);
     if !reading {
         // `zz` and its kin scroll to this.
         let at = s.edit.focus.min(src.len());
@@ -1164,11 +1178,10 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
         body = body.line_widget(range.end, y + 10., row().w_full().items_start().child(pic))
     }
     let mut page = col().w_full().items_center();
-    let scrolled = sky.as_ref().map(|x| x.1);
-    if let Some((art, _)) = sky {
+    if let Some(art) = art {
         page = page.child(art);
     }
-    let mut column = col().w(width).pt(top).pb(h * 0.4);
+    let mut column = col().w(width).pt(top);
     if !own || reading {
         let big = size * TITLE;
         // Every title has the same line height, so those of neighbouring panes sit level.
@@ -1211,19 +1224,11 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
         };
         column = column.child(head.color(p.ink).w_full().mb(under))
     }
-    let mut view = col()
+    let view = col()
         .key("page")
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default());
-    if live {
-        let veil = s.veil.0.clone();
-        // Over plain paper the bar covers at once; over a sky it waits for the text.
-        let from = scrolled.map_or(0., |tall| tall - 24. - bar);
-        view = view.on_scroll_offset(move |at| {
-            veil.set(((at.offset[1] - from) / 24.).clamp(0., 1.));
-        })
-    }
     let out = el()
         .key(format!("pane-{uid}"))
         .size(w, h)
@@ -1239,10 +1244,10 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let mut root = el().w_full().h_full();
     let Some(note) = &s.current else { return root };
-    let tall = h - LOW;
-    s.panes.room.set((w, tall - bar));
+    let tall = h - LOW - bar;
+    s.panes.room.set((w, tall));
     if s.panes.split() {
-        for (pane, live, [x, y, wide, high]) in s.panes.rects(w, tall - bar) {
+        for (pane, live, [x, y, wide, high]) in s.panes.rects(w, tall) {
             let Some((note, src)) = s.pane_text(&pane.note) else {
                 continue;
             };
@@ -1254,9 +1259,9 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 w: wide,
                 h: high,
                 top: 26.,
-                sky: None,
+                art: None,
             };
-            root = root.child(leaf(s, p, at, bar).absolute(x, bar + y));
+            root = root.child(leaf(s, p, at).absolute(x, bar + y));
             if x > 0. {
                 root = root.child(el().absolute(x, bar + y).size(1., high).fill(p.line))
             }
@@ -1265,25 +1270,9 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             }
         }
     } else {
-        let high = s.sky_height();
-        let art = crate::library::banner(s, s.note_banner(), w, high, p, true);
-        let shown = s.banner_shown();
-        let sky = art.map(|mut art| {
-            // With the sidebar gone in the hush, the sky's side melts into the page as well.
-            if p.framed {
-                art = art.child(day::loud(
-                    el().key("west")
-                        .absolute(0., 0.)
-                        .size(w * 0.16, high)
-                        .linear_gradient(
-                            0.5 * std::f32::consts::PI,
-                            [(0., p.bg), (1., p.bg.alpha(0.))],
-                        ),
-                    s,
-                ))
-            }
-            (art, high)
-        });
+        let key = s.note_key(&note.id);
+        let high = s.banner_height(&key);
+        let art = crate::library::banner(s, w, high, p, true);
         let at = Leaf {
             uid: s.panes.last,
             live: true,
@@ -1291,22 +1280,19 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             src: &s.edit.text,
             w,
             h: tall,
-            top: if shown { high + 6. } else { bar + 34. },
-            sky,
+            top: if s.banner_shown() { high + 36. } else { 44. },
+            art,
         };
-        root = root.child(leaf(s, p, at, bar))
+        root = root.child(leaf(s, p, at).absolute(0., bar))
     }
-    root.child(day::quiet(toolbar(s, p, w, bar), s))
+    root.child(quiet::quiet(toolbar(s, p, w, bar), s))
         .child(statusline(s, p, w, h))
 }
 impl State {
-    /// How tall the picture over the open note is.
-    pub fn sky_height(&self) -> f32 {
-        let f = self
-            .current
-            .as_ref()
-            .map_or(0., |n| self.frame(&self.note_key(&n.id)).height);
-        if f > 0. { f } else { SKY }
+    /// How tall the picture over home or a note is, by its settings key.
+    pub fn banner_height(&self, key: &str) -> f32 {
+        let set = self.frame(key).height;
+        if set > 0. { set } else { PICTURE }
     }
     pub fn vault_name(&self) -> String {
         self.settings

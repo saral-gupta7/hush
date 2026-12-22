@@ -123,6 +123,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
     let p = Palette {
         bg,
         pop,
+        chrome: pop,
         ink,
         body,
         soft,
@@ -160,7 +161,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
 pub fn window(app: &mut App<State>) -> AppHandle<Jot> {
     let sheet = App::new(AppSpec {
         fonts: FACES,
-        families: ("Paper Mono", "Paper Mono"),
+        families: ("Geist", "Geist Mono"),
         ..AppSpec::<Jot>::new("Quick capture", SIZE, || unreachable!(), view)
     })
     .windowless();
@@ -415,7 +416,7 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         .on_edit(|s: &mut State| &mut s.capture)
         .on_input_key(workspace::keys);
     let save = save(p).on_press(|s: &mut State| s.act("capture-save"));
-    let card = float(
+    let card = lift(
         el().key("dialog-capture")
             .absolute((w - width) * 0.5, (h - SIZE.1) * 0.4)
             .size(width, SIZE.1)
@@ -427,5 +428,5 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             .child(sheet(field, &s.jot_place(), save, p)),
         p,
     );
-    root.child(scrim(p, "close")).child(card)
+    root.child(still(p, "close")).child(card)
 }

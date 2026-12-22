@@ -1,0 +1,18 @@
+[
+  {"name": "Hush Dark", "id": "hush-dark", "light": false,
+   "colors": ["#111312", "#191C1A", "#ECEEEC", "#D0D4D1", "#8F9791", "#8CC9A6", "#E6B566"]},
+  {"name": "Tokyo Night", "id": "tokyo-night", "light": false,
+   "colors": ["#1A1B26", "#222436", "#DCE4FF", "#C0CAF5", "#9AA5CE", "#7AA2F7", "#BB9AF7"]},
+  {"name": "Vague", "id": "vague", "light": false,
+   "colors": ["#141415", "#1C1C1E", "#E4E4E4", "#CDCDCD", "#878787", "#7E98E8", "#E8B589"]},
+  {"name": "Rosé Pine", "id": "rose-pine", "light": false,
+   "colors": ["#191724", "#1F1D2E", "#F2F0FF", "#E0DEF4", "#908CAA", "#EBBCBA", "#31748F"]},
+  {"name": "Gruvbox", "id": "gruvbox-dark", "light": false,
+   "colors": ["#282828", "#32302F", "#FBF1C7", "#EBDBB2", "#BDAE93", "#FE8019", "#FB4934"]},
+  {"name": "Hush Light", "id": "hush-light", "light": true,
+   "colors": ["#FDFDFC", "#FFFFFF", "#171A18", "#343A36", "#646C67", "#2A7A55", "#A35A00"]},
+  {"name": "Rosé Pine Dawn", "id": "rose-pine-dawn", "light": true,
+   "colors": ["#FAF4ED", "#FFFAF3", "#3E3A59", "#575279", "#797593", "#D7827E", "#286983"]},
+  {"name": "Gruvbox Light", "id": "gruvbox-light", "light": true,
+   "colors": ["#FBF1C7", "#FFF9E2", "#282828", "#3C3836", "#665C54", "#AF3A03", "#9D0006"]}
+]

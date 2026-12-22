@@ -30,8 +30,6 @@ pub struct Settings {
     pub motion: bool,
     /// Let everything but the note fade while typing.
     pub hush: bool,
-    /// The living theme's page: dark, light, or day to follow the sun.
-    pub page: String,
     /// Size of the whole interface.
     pub zoom: f32,
     /// Let the finder look inside notes as well as at their names.
@@ -42,14 +40,12 @@ pub struct Settings {
     pub welcomed: bool,
     /// Family used for the whole app: a bundled font or any installed one.
     pub font: String,
-    /// Library banner: auto, a scene id, or none.
+    /// A picture of your own over home, as `file:` and its name, or none.
     pub banner: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
     /// How banners that were moved sit in their strip, by note path or `home`.
     pub frames: HashMap<String, crate::pictures::Frame>,
-    /// Home's layout: `day`, or `scroll` for the hanging scroll.
-    pub home: String,
     /// The folder quick captures go to. Empty means the end of Inbox.md.
     pub jot: PathBuf,
     /// The keys that bring up quick capture from any app.
@@ -64,28 +60,26 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             root: home().join("Documents/Hush"),
-            theme: crate::day::LIVE.into(),
+            theme: "hush-dark".into(),
             pins: HashMap::new(),
             vim: true,
             preview: true,
-            size: 17.,
+            size: 16.,
             width: 680.,
             counts: true,
             sync: true,
             nvim: home().join(".config/nvim"),
-            glass: true,
+            glass: false,
             motion: true,
             hush: true,
-            page: "dark".into(),
             zoom: 1.,
             inside: false,
             sidebar: false,
             welcomed: false,
-            font: "Paper Mono".into(),
-            banner: "auto".into(),
+            font: "Geist".into(),
+            banner: "none".into(),
             banners: HashMap::new(),
             frames: HashMap::new(),
-            home: "day".into(),
             jot: PathBuf::new(),
             shortcut: "cmd+shift+space".into(),
             hints: 0,
@@ -126,6 +120,19 @@ pub fn keep_banner(file: &Path) -> io::Result<String> {
     Ok(name)
 }
 impl Settings {
+    /// Settle what older versions saved: themes that are gone become the closest one there is, and
+    /// only pictures of your own are left as banners.
+    pub fn settle(mut self) -> Self {
+        if !crate::finder::THEMES.iter().any(|t| t.id == self.theme) {
+            let light = matches!(self.theme.as_str(), "fuji-dawn" | "washi");
+            self.theme = if light { "hush-light" } else { "hush-dark" }.into()
+        }
+        if !self.banner.starts_with("file:") {
+            self.banner = "none".into()
+        }
+        self.banners.retain(|_, id| id.starts_with("file:"));
+        self
+    }
     pub fn load() -> Self {
         if let Some(dir) = std::env::var_os("HUSH_VAULT") {
             return Self {
@@ -141,18 +148,19 @@ impl Settings {
             return Self {
                 welcomed: true,
                 ..settings
-            };
+            }
+            .settle();
         }
-        // The first preview run starts from the real settings, in the theme there is to preview.
+        // The first preview run starts from the real settings.
         if PREVIEW
             && let Ok(data) = fs::read(support("Hush"))
             && let Ok(settings) = serde_json::from_slice::<Self>(&data)
         {
             return Self {
                 welcomed: true,
-                theme: crate::day::LIVE.into(),
                 ..settings
-            };
+            }
+            .settle();
         }
         let mut settings = Self::default();
         // Import existing Hush preferences once. Never write the original plist.
@@ -188,7 +196,7 @@ impl Settings {
                 );
             }
         }
-        settings
+        settings.settle()
     }
     pub fn persist(&self) -> io::Result<()> {
         // Tests and trial runs never touch the real settings.
@@ -476,7 +484,7 @@ impl Note {
         }
         self.excerpt = first.chars().take(180).collect();
         self.content = content;
-        self.light();
+        self.date_made();
     }
 }
 #[derive(Default)]

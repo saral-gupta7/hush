@@ -1,8 +1,8 @@
 #!/bin/sh
-# Build Scripts/Hush.icns from one of the icon designs: dusk (default), enso, or cursor.
+# Build Scripts/Hush.icns from one of the icon designs: meter (default), dusk, enso, or cursor.
 set -eu
 cd "$(dirname "$0")"
-name="${1:-dusk}"
+name="${1:-meter}"
 set_dir="$(mktemp -d)/Hush.iconset"
 mkdir -p "$set_dir"
 for size in 16 32 128 256 512; do

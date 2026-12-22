@@ -100,6 +100,7 @@ impl State {
     pub fn welcome(&mut self) {
         self.model.page = "welcome".into();
         self.step = 0;
+        self.calm = false;
         self.cursor = 0
     }
     /// Say the notes folder is gone and offer ways on.
@@ -253,15 +254,15 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     };
     let d = match (&e.key, text) {
         (Key::Down, _) | (_, "j") => {
-            if grid && s.cursor > 0 {
+            if grid {
                 4
             } else {
                 1
             }
         }
         (Key::Up, _) | (_, "k") => {
-            if grid && s.cursor > 0 {
-                -(s.cursor.min(4) as isize)
+            if grid {
+                -4
             } else {
                 -1
             }
@@ -325,6 +326,8 @@ fn option(s: &State, i: usize, title: &str, detail: &str, p: Palette) -> El {
 }
 /// The space text keeps from the edge of a highlight.
 const INSET: f32 = 14.;
+/// Height of the bar along the foot of these pages.
+const FOOT: f32 = 46.;
 /// The shortcut as large keys.
 fn keys_now(s: &State, p: Palette) -> El {
     let shown = crate::jot::glyphs(&s.settings.shortcut);
@@ -353,92 +356,63 @@ fn swatches(s: &State, p: Palette, room: f32) -> El {
     let gap = 8.;
     let wide = ((room - gap * 3.) / 4.).floor();
     let mut grid = col().gap(gap);
-    // The living theme has a line to itself.
-    let (live, rest) = THEMES.split_at(1);
-    for (r, chunk) in std::iter::once(live).chain(rest.chunks(4)).enumerate() {
+    for (r, chunk) in THEMES.chunks(4).enumerate() {
         let mut line = row().gap(gap);
         for (c, t) in chunk.iter().enumerate() {
-            let i = if r == 0 { 0 } else { r * 4 - 3 + c };
-            let tone = |i: usize| hex(&t.colors[i]).unwrap();
-            let on = s.cursor == i;
-            let dots = row()
-                .gap(4.)
-                .child(el().size(7., 7.).radius(4.).fill(tone(5)))
-                .child(el().size(7., 7.).radius(4.).fill(tone(6)));
+            let i = r * 4 + c;
             line = line.child(
-                col()
+                swatch(t, s.cursor == i, (wide, 64.), p)
                     .key(format!("theme-{i}"))
-                    .role("button")
-                    .label(t.name.clone())
-                    .size(if i == 0 { room } else { wide }, 48.)
-                    .px(10.)
-                    .py(8.)
-                    .radius(5.)
-                    .justify_between()
-                    .fill(tone(0))
-                    .border(
-                        if on { 2. } else { 1. },
-                        if on { p.accent } else { tone(2).alpha(0.16) },
-                    )
-                    .motion(tok::motion::SNAPPY)
-                    .press_scale(0.97)
-                    .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}")))
-                    .child(
-                        row()
-                            .w_full()
-                            .gap(8.)
-                            .items_center()
-                            .child(label(&t.name, 11.5, 580., tone(2)).min_w(0.))
-                            .child(if i == 0 {
-                                label("follows the time of day", 11.5, 440., tone(4)).min_w(0.)
-                            } else {
-                                el()
-                            }),
-                    )
-                    .child(dots),
+                    .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}"))),
             )
         }
         grid = grid.child(line)
     }
     grid
 }
-/// The first thing anyone sees: the mountain, the name, and nothing to do but begin.
+/// The first thing anyone sees: a room full of noise that falls quiet around the name.
 fn hello(s: &State, p: Palette, w: f32, h: f32) -> El {
-    let mut root = el().w_full().h_full();
-    let hour = s.day.fixed.unwrap_or(17.7);
-    let px = if s.living() {
-        s.sheet(hour, w / h, (0.62f32).max(w / h * 0.33 * 1.02).min(1.))
-    } else {
-        s.banner("auto")
-    };
-    if let Some(px) = px {
-        root = root.child(
-            el().key("banner")
-                .absolute(0., 0.)
-                .size(w, h)
-                .pixels_fit(&px, rune::SurfaceFit::Fill),
+    const SIDE: i32 = 26;
+    const TALL: f32 = 76.;
+    let mut wave = row()
+        .key("wave")
+        .h(TALL)
+        .gap(5.)
+        .items_center()
+        .on_mount(|s: &mut State, _| s.calm = true);
+    for i in -SIDE..=SIDE {
+        let far = i.unsigned_abs() as f32 / SIDE as f32;
+        // What is left when it is quiet is the mark, and a dot for everything else.
+        let rest = crate::meter::MARK
+            .get((i + 2) as usize)
+            .map_or(4., |v| v * TALL * 0.62);
+        let x = i as f32;
+        let loud = ((x * 0.9).sin() * (x * 0.37 + 1.).cos() + (x * 1.7).sin() * 0.5).abs();
+        let loud = (TALL * loud * (1. - far * far * 0.8)).clamp(6., TALL);
+        let mark = i.abs() <= 2;
+        wave = wave.child(
+            el().w(4.)
+                .radius(2.)
+                .fill(if mark {
+                    p.accent
+                } else {
+                    p.ink.alpha(0.34 * (1. - far * 0.8))
+                })
+                // The middle settles first and the quiet spreads outwards.
+                .animated_height(
+                    if s.calm { rest } else { loud },
+                    rune::Spring::new(0.7 + far * 0.9, 0.),
+                ),
         )
     }
-    root.child(
+    el().w_full().h_full().child(
         col()
-            .absolute(0., h * 0.17)
+            .absolute(0., (h - FOOT) * 0.5 - 120.)
             .w(w)
-            .gap(14.)
             .items_center()
-            .child(label("Hush", 46., 560., hex("#ffffff").unwrap()))
-            .child(label(
-                "A quiet place to write.",
-                16.,
-                440.,
-                hex("#ffffff").unwrap().alpha(0.82),
-            )),
-    )
-    .child(
-        // The page's own colour under the footer.
-        el().absolute(0., h - 150.).size(w, 150.).linear_gradient(
-            std::f32::consts::PI,
-            [(0., p.bg.alpha(0.)), (0.7, p.bg), (1., p.bg)],
-        ),
+            .child(wave)
+            .child(label("Hush", 40., 600., p.ink).mt(34.))
+            .child(label("A quiet place to write.", 15., 420., p.soft).mt(8.)),
     )
 }
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
@@ -460,8 +434,8 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 "Plain Markdown files, in a folder that stays yours.".into(),
             ),
             VIEW => (
-                "Choose a view",
-                "Fuji moves with your day. The others stay as they are.".into(),
+                "Choose a theme",
+                "Move through them to see each one. ⇧⌘T changes it later.".into(),
             ),
             CAPTURE => (
                 "Catch a thought anywhere",
@@ -498,20 +472,18 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 p,
             ))
     }
-    let mut foot = editor::foot(s, p, w, h, None);
+    let mut foot = editor::foot(s, p, w, h, FOOT).px(24.).gap(20.);
     if !missing {
-        let mut dots = row().gap(6.).items_center();
-        for i in 0..STEPS {
-            let on = i == s.step;
-            dots = dots.child(
-                el().key(format!("dot-{i}"))
-                    .size(if on { 16. } else { 5. }, 5.)
-                    .radius(2.5)
-                    .fill(if on { p.accent } else { p.ink.alpha(0.2) })
-                    .motion(tok::motion::SNAPPY),
-            )
-        }
-        foot = foot.child(dots)
+        // The mark fills up, a bar for each step.
+        let colors = std::array::from_fn(|i| {
+            if i <= s.step {
+                p.accent
+            } else {
+                p.ink.alpha(0.2)
+            }
+        });
+        foot = foot
+            .child(crate::meter::bars(18., colors).label(format!("Step {} of {STEPS}", s.step + 1)))
     }
     foot = foot.child(space());
     let word = |id: &'static str, what: &str, key: &str, strong: bool| {
@@ -557,7 +529,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         col()
             .key("setup")
             .absolute(0., 0.)
-            .size(w, h - editor::LOW)
+            .size(w, h - FOOT)
             .items_center()
             .scroll(ScrollSpec::default())
             .child(

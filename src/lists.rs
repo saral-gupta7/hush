@@ -187,7 +187,7 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         "Links here"
     };
     let height = list_h + 45.;
-    let card = float(
+    let card = lift(
         glass(
             col()
                 .key("dialog-list")
@@ -217,7 +217,7 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         ),
         p,
     );
-    root.child(scrim(p, "close")).child(card)
+    root.child(still(p, "close")).child(card)
 }
 
 /// What a folder holds instead of notes.

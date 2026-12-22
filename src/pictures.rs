@@ -180,9 +180,9 @@ impl Shelf {
         any
     }
     /// Put a finished picture on the shelf, for sample pages.
-    pub fn put(&mut self, path: &Path, px: Pixels) {
+    pub fn put(&mut self, path: &Path, wide: bool, px: Pixels) {
         self.kept
-            .insert((path.to_owned(), false), (Slot::Ready(px), None, 0));
+            .insert((path.to_owned(), wide), (Slot::Ready(px), None, 0));
     }
     fn get(&self, path: &Path, wide: bool) -> Option<&Slot> {
         self.kept.get(&(path.to_owned(), wide)).map(|s| &s.0)
@@ -367,8 +367,11 @@ impl State {
     }
     /// Ask for the banners in use.
     pub fn load_banners(&mut self) {
-        let ids = [self.settings.banner.clone(), self.note_banner().to_owned()];
-        for name in ids.iter().filter_map(|id| id.strip_prefix("file:")) {
+        let names = [self.home_banner(), self.note_banner()].map(|n| n.map(str::to_owned));
+        if self.demo {
+            return;
+        }
+        for name in names.into_iter().flatten() {
             self.pics
                 .want(&vault::banners().join(name), true, self.wake.as_ref())
         }

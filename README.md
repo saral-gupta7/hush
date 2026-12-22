@@ -3,17 +3,17 @@
 <p align="center">A quiet, keyboard-first Markdown notebook for Mac.<br />Your notes stay as plain files in your own folder.</p>
 <p align="center"><a href="https://hush.srlgpta.xyz/Hush.dmg"><b>Download for Mac</b></a> · <a href="https://hush.srlgpta.xyz">Website</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#build-from-source">Build</a></p>
 
-![The Hush home page in Fuji Dusk, with the sidebar on the left](web/shots/home-fuji-dusk.webp)
+![The Hush home page: a meter of days over a list of notes](docs/home.webp)
 
 - **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
 - **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
-- **A living sky.** Home shows the whole day in one picture, with a light for each note at the hour you wrote it. Every note opens in the light it was written in.
+- **The meter.** Home draws your days as a waveform: a bar for each day you wrote, a dot for each you didn’t. Click one, or press ← →, to see that day’s notes.
 - **The hush.** Keep typing and everything but your words fades. Move the pointer and it comes back.
-- **Sixteen more themes,** each with its own painting.
+- **Eight themes.** Hush’s own light and dark, plus Tokyo Night, Vague, Rosé Pine and Gruvbox.
 - **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
 - **Splits.** ⌘D and ⇧⌘D open up to six panes, and ⌃H J K L moves between them.
 - **Quick capture.** A small sheet over any app, on a shortcut you choose, saving to a folder you choose.
-- **Pictures, not their paths.** An image in a note shows as the image alone. Your own photo can be a banner, too.
+- **Pictures, not their paths.** An image in a note shows as the image alone. Your own photo can be a banner, if you want one.
 - **Tabs, a sidebar and pinned notes,** out of the way until you want them.
 - **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
 
@@ -39,7 +39,7 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 ![A note open in the editor](docs/editor.webp)
 
-**Home** shows the day from midnight to midnight, with a line at the present hour and a light for every note at the hour it was written. Under it are a search line, your pinned notes and everything else, on one line each. Settings → Appearance → Home swaps it for **Scroll**: a tall picture beside large titles, in the light of the note you are on.
+**Home** lists your notes under a meter of days. Rest on a bar to read its date and count; click it, or press ← and →, to see only that day’s notes. Escape brings the rest back. The tabs under the search field are your folders.
 
 **Splits.** ⌘D divides the page side by side and ⇧⌘D one above the other: up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
 
@@ -47,11 +47,7 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 **Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Backspace or `x` removes it whole, and Return in Normal mode shows its text. They are read in the background, so a long note opens at once.
 
-**Your own banner.** Settings → Your own picture puts a photo on home or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height. Hush keeps its own copy, away from your notes.
-
-**The living sky.** With the Fuji theme, the home page shows the sky at this hour, and its colours follow. Run **Watch a day pass** from ⇧⌘P to see all of it in sixteen seconds. The hours of sunrise and sunset are fixed; Hush doesn't ask where you are. **Page** in Settings makes the page under the sky dark, light, or light by day and dark by night.
-
-**A note's light.** Under Fuji, each note opens under the sky of the hour it was written. The hour comes from `created:` or `date:` in the front matter when it includes a time, such as `created: 2026-03-09 05:45`, and otherwise from the file's creation date. ⇧⌘B gives a note a different banner.
+**Your own banner.** Pages are plain until you want a picture. Settings → Appearance → Banner puts a photo on home or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
 
 **The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. ⌘. starts or ends it at any time, and Settings → Writing turns the automatic part off.
 
@@ -84,7 +80,7 @@ Press ⌘/ in the app for the full list.
 | ⌘Return | Add or tick a checkbox |
 | Tab / ⇧Tab | Nest a list item in or out |
 | ⇧⌘R | Reading mode |
-| ⇧⌘B | Change this note's banner |
+| ⇧⌘B | Picture over this note |
 | ⇧⌘L | Headings in this note |
 
 | Window | |
@@ -150,7 +146,7 @@ A development build can also draw any screen to a file without opening a window:
 cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `scroll`, `splits`, `six`, `capture`, `outline`, `pictures`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME`, `HUSH_SCENE_FONT`, `HUSH_SCENE_PAGE` and `HUSH_SCENE_HOUR` (such as `6.5`) change how they look.
+Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `capture`, `outline`, `pictures`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 ### Where things are
 
@@ -158,8 +154,8 @@ Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, 
 | --- | --- |
 | `src/lib.rs` | App state, palette and shared controls |
 | `src/workspace.rs` | Keys, actions, tabs and saving |
-| `sky/` | Paints the sky and its colours for any hour |
-| `src/day.rs` | The living theme, a note's light and the hush |
+| `src/meter.rs` | The mark, the meter of days and the position track |
+| `src/quiet.rs` | The hush |
 | `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
 | `src/panes.rs` | Splits |
 | `src/pictures.rs` | Pictures in notes, and your own banners |
@@ -169,8 +165,8 @@ Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, 
 | `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |
 | `src/welcome.rs` | First run and the missing-folder page |
 | `src/vault.rs` | Files and preferences |
-| `assets/`, `Scripts/` | Art, fonts, icon and bundling |
-| `web/` | The website; `web/themes.json` defines the themes for both |
+| `assets/`, `Scripts/` | Themes, fonts, icon and bundling |
+| `web/` | The website |
 
 ## Credits
 

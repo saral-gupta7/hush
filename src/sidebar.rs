@@ -37,17 +37,7 @@ impl State {
                 (f.clone(), n)
             })
             .collect();
-    }
-    /// A small copy of a banner, decoded once.
-    pub fn thumb(&self, id: &'static str) -> Option<Pixels> {
-        if let Some(px) = self.thumbs.borrow().get(id) {
-            return Some(px.clone());
-        }
-        let bytes = SMALL.iter().find(|a| a.0 == id)?.1;
-        let (w, h, data) = rune::raster_rgba_contain(bytes, 200, 200, ImageLimits::new()).ok()?;
-        let px = Pixels::from_rgba(w, h, data);
-        self.thumbs.borrow_mut().insert(id, px.clone());
-        Some(px)
+        self.count_days()
     }
 }
 fn heading(name: &str, p: Palette) -> El {
@@ -55,7 +45,7 @@ fn heading(name: &str, p: Palette) -> El {
         .w_full()
         .h(28.)
         .px(12.)
-        .mt(20.)
+        .mt(16.)
         .items_center()
         .child(eyebrow(name, p))
 }
@@ -141,35 +131,49 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
     let foot = row()
         .w_full()
         .h(editor::LOW)
-        .px(8.)
+        .pr(4.)
         .items_center()
+        .child(el().absolute(0., 0.).size(WIDE, 1.).fill(p.line))
         .child(
             row()
                 .key("vault-name")
                 .role("button")
                 .label("Open another folder")
                 .help(airy("Open another folder  ⇧⌘O"))
-                .h(30.)
-                .px(10.)
+                .h_full()
+                .px(20.)
                 .grow(1.)
                 .min_w(0.)
-                .radius(5.)
                 .items_center()
                 .hover_fill(p.hover)
                 .on_press(|s: &mut State| s.act("vault"))
-                .child(label(s.vault_name(), 12.5, 440., p.soft).min_w(0.)),
+                .child(label(s.vault_name(), 12., 440., p.soft).min_w(0.)),
         )
-        .child(tool(&PEN, "side-new", "New note  ⌘N", p).on_press(|s: &mut State| s.act("new")))
-        .child(tool(&MORE, "side-more", "Settings  ⌘,", p).on_press(|s: &mut State| s.act("more")));
+        .child(
+            tool(&PEN, "side-new", "New note  ⌘N", p)
+                .h(24.)
+                .on_press(|s: &mut State| s.act("new")),
+        )
+        .child(
+            tool(&MORE, "side-more", "Settings  ⌘,", p)
+                .h(24.)
+                .on_press(|s: &mut State| s.act("more")),
+        );
     col()
         .key("side-panel")
         .size(WIDE, h)
-        .fill(if p.light {
-            p.ink.alpha(0.035)
+        .fill(if p.glass {
+            p.chrome.alpha(0.5)
         } else {
-            p.shade().alpha(0.34)
+            p.chrome
         })
-        .child(row().h(bar).w_full().window_drag())
+        .child(
+            row()
+                .h(bar)
+                .w_full()
+                .window_drag()
+                .child(el().absolute(0., bar - 1.).size(WIDE, 1.).fill(p.line)),
+        )
         .child(
             col()
                 .key("side-list")
@@ -181,6 +185,7 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
                 .child(list),
         )
         .child(foot)
+        .child(el().absolute(WIDE - 1., 0.).size(1., h).fill(p.line))
 }
 /// Quick in the middle, soft at both ends. Nothing fades: the page is pushed aside and pulled back.
 fn slide() -> rune::Curve {
@@ -205,7 +210,7 @@ pub fn frame(s: &State, p: Palette, (w, h): (f32, f32), bar: f32) -> El {
         side = side.inert().a11y_hidden()
     }
     backdrop(el().w_full().h_full(), p)
-        .child(side.child(day::quiet(view(s, p, h, bar), s)))
+        .child(side.child(quiet::quiet(view(s, p, h, bar), s)))
         .child(
             el().key("card")
                 .absolute(left, 0.)

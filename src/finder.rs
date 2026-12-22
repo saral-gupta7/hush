@@ -9,17 +9,14 @@ pub struct Theme {
     pub light: bool,
     pub colors: Vec<String>,
 }
-pub static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-    let mut all: Vec<Theme> = serde_json::from_str(include_str!("../web/themes.json")).unwrap();
-    all.insert(0, day::theme());
-    all
-});
+pub static THEMES: LazyLock<Vec<Theme>> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../assets/themes.json")).unwrap());
 
 /// One side of the finder.
 fn pane(body: El, p: Palette) -> El {
     let c = col()
         .radius(8.)
-        .border(1., p.ink.alpha(if p.light { 0.12 } else { 0.1 }))
+        .border(1., p.ink.alpha(0.13))
         .fill(if p.glass { p.pop.alpha(0.9) } else { p.pop })
         .child(col().w_full().h_full().clip_rounded(8.).child(body));
     lift(
@@ -323,11 +320,14 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .child(chord(k, 11., p.body))
             .child(code(what, 11.5, p.soft))
     };
+    // On a ground of its own, so what is behind never runs through it.
     let mut keys = row()
-        .w_full()
-        .h(22.)
+        .h(30.)
+        .px(16.)
+        .radius(6.)
+        .fill(p.pop)
+        .border(1., p.line)
         .items_center()
-        .justify_center()
         .gap(20.)
         .child(hint("↑↓", "move"))
         .child(hint("↵", if command { "run" } else { "open" }));
@@ -348,29 +348,21 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         }
     }
     keys = keys.child(hint("esc", "close"));
-    let panel = appear(
-        col()
-            .key("finder")
-            .absolute((w - width) * 0.5, y)
-            .w(width)
-            .gap(12.)
-            .modal_tx(true, |s: &mut State, _| s.act("close"))
-            .child(panes)
-            .child(keys),
-    );
-    base.child(scrim(p, "close")).child(panel)
+    let panel = col()
+        .key("finder")
+        .absolute((w - width) * 0.5, y)
+        .w(width)
+        .gap(12.)
+        .modal_tx(true, |s: &mut State, _| s.act("close"))
+        .child(panes)
+        .child(row().w_full().justify_center().child(keys));
+    base.child(still(p, "close")).child(panel)
 }
 
 fn kind(t: &Theme) -> &'static str {
-    if t.id == day::LIVE {
-        "Living"
-    } else if t.light {
-        "Light"
-    } else {
-        "Dark"
-    }
+    if t.light { "Light" } else { "Dark" }
 }
-/// Themes for the picker. With no query: the current theme, the living one, then dark, then light.
+/// Themes for the picker. With no query: the current theme, then dark, then light.
 pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
     if q.is_empty() {
@@ -395,12 +387,16 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     found.into_iter().map(|x| x.1).collect()
 }
-fn strip(t: &Theme) -> El {
-    let mut r = row().h(16.).w(48.).radius(2.).clip_rounded(2.);
-    for i in [0, 1, 3, 5, 6] {
-        r = r.child(el().h_full().grow(1.).fill(hex(&t.colors[i]).unwrap()))
-    }
-    r
+/// The app's mark on a chip of the theme's page, a bar for each of its colours.
+fn strip(t: &Theme, p: Palette) -> El {
+    let tone = |i: usize| hex(&t.colors[i]).unwrap();
+    row()
+        .size(34., 22.)
+        .radius(4.)
+        .center()
+        .fill(tone(0))
+        .border(1., p.ink.alpha(0.14))
+        .child(crate::meter::bars(12., [4, 5, 2, 6, 4].map(tone)))
 }
 /// A font family the picker offers.
 pub struct Face {
@@ -411,11 +407,11 @@ pub struct Face {
 /// Bundled families first, then everything installed that can set text.
 pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
     let mut all: Vec<Face> = [
-        ("Paper Mono", true),
-        ("Geist Mono", true),
         ("Geist", false),
-        ("Host Grotesk", false),
         ("Inter", false),
+        ("Host Grotesk", false),
+        ("Geist Mono", true),
+        ("Paper Mono", true),
     ]
     .map(|(name, mono)| Face {
         name: name.into(),
@@ -450,12 +446,12 @@ pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
 });
 /// The text and code families for a chosen font. Code stays monospaced either way.
 pub fn families(name: &str) -> (String, String) {
-    let list = format!("\"{}\", \"Paper Mono\"", name.replace('"', ""));
+    let list = format!("\"{}\", \"Geist\"", name.replace('"', ""));
     let mono = FONTS.iter().any(|f| f.name == name && f.mono);
     let code = if mono {
         list.clone()
     } else {
-        "Paper Mono".into()
+        "Geist Mono".into()
     };
     (list, code)
 }
@@ -577,7 +573,7 @@ fn picker(
                 .virtual_rows(rows, 34., |_: &State, i| format!("pk-{i}").into(), make),
         )
     };
-    let panel = float(
+    let panel = lift(
         glass(
             col()
                 .key(format!("dialog-{}", s.panel))
@@ -623,7 +619,7 @@ fn picker(
         ),
         p,
     );
-    base.child(scrim(p, "close")).child(panel)
+    base.child(still(p, "close")).child(panel)
 }
 fn pick_label(name: &str, chosen: bool, p: Palette) -> El {
     label(
@@ -649,7 +645,7 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         let body = row()
             .items_center()
             .gap(12.)
-            .child(strip(t))
+            .child(strip(t, p))
             .child(pick_label(&t.name, i == s.pick, p).grow(1.).min_w(0.));
         choice(s, i, head, &t.name, s.settings.theme == t.id, body, p)
     };

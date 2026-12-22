@@ -13,7 +13,7 @@ Hush keeps every note as a plain Markdown file in this folder. Change anything h
 
 - Return adds the next bullet, Tab nests it
 - ⌘D splits the page, ⌃H and ⌃L move between the halves
-- ⇧⌘T changes the theme and its painting
+- ⇧⌘T changes the theme
 - ⌘= and ⌘− zoom the app
 - ⌘/ lists every shortcut
 

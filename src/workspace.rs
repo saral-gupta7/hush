@@ -30,8 +30,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.switch_root(path);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = s.pass(now, tx);
-    changed |= s.pics.collect();
+    let mut changed = s.pics.collect();
     s.sync_jot();
     if s.scheme != Some(s.model.light) {
         s.scheme = Some(s.model.light);
@@ -136,9 +135,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     | "larger"
                     | "smaller"
                     | "reset-size"
-                    | "banner"
-                    | "note-banner"
-                    | "home-style"
             )
         {
             tx.instant();
@@ -319,12 +315,11 @@ const COMMANDS: &[(&str, &str)] = &[
     ("theme", "Change theme"),
     ("font", "Change font"),
     ("folder", "Folders"),
-    ("home-style", "Change home layout"),
-    ("banner", "Home banner"),
-    ("note-banner", "Note banner"),
-    ("own-banner", "Use your own picture on home"),
-    ("own-note-banner", "Use your own picture on this note"),
-    ("frame", "Move or resize the banner"),
+    ("banner", "Put a picture on home"),
+    ("no-banner", "Remove home’s picture"),
+    ("note-banner", "Put a picture on this note"),
+    ("no-note-banner", "Remove this note’s picture"),
+    ("frame", "Move or resize the picture"),
     ("zoom-in", "Zoom in"),
     ("zoom-out", "Zoom out"),
     ("zoom-reset", "Actual size"),
@@ -337,7 +332,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("prev-tab", "Previous tab"),
     ("task", "Toggle task"),
     ("motion", "Toggle animations"),
-    ("day", "Watch a day pass"),
     ("hush", "Hush"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
@@ -409,6 +403,7 @@ impl State {
         self.found.clear();
         self.finding = false;
         self.model.folder.clear();
+        self.only = None;
         self.library = Library::default();
         self.model.page = "all".into();
         self.loading = true;
@@ -464,6 +459,12 @@ impl State {
                 if !finder
                     && !m.folder.is_empty()
                     && !std::path::Path::new(&n.folder).starts_with(&m.folder)
+                {
+                    continue;
+                }
+                if !finder
+                    && !self.finding
+                    && self.only.is_some_and(|day| n.days().all(|d| d != day))
                 {
                     continue;
                 }
@@ -1008,27 +1009,36 @@ impl State {
                 tx.focus("editor", false);
                 tx.scroll_key_to("cursor", 110.)
             }
-            "home-style" => {
-                let day = self.settings.home != "scroll";
-                self.settings.home = if day { "scroll" } else { "day" }.into();
+            "banner" => self.pick_banner(true, tx),
+            // The one a note has is moved. Settings can swap it for another.
+            "note-banner" if self.note_banner().is_some() && self.panel.is_empty() => {
+                self.begin_framing()
+            }
+            "note-banner" => self.pick_banner(false, tx),
+            "no-banner" | "no-note-banner" => {
+                let key = if cmd == "no-banner" {
+                    self.settings.banner = "none".into();
+                    pictures::HOME.to_owned()
+                } else {
+                    let Some(n) = &self.current else {
+                        return Ok(());
+                    };
+                    let key = self.note_key(&n.id);
+                    self.settings.banners.remove(&key);
+                    key
+                };
+                self.settings.frames.remove(&key);
+                self.cursor = self
+                    .cursor
+                    .min(crate::panels::setting_rows(self).len().saturating_sub(1));
                 self.persist()
             }
-            "own-banner" | "own-note-banner" => self.pick_banner(cmd == "own-banner", tx),
             "frame" => {
-                let fixed = self.base() == "all"
-                    && self.living()
-                    && !self.settings.banner.starts_with("file:")
-                    && !crate::ART.iter().any(|a| a.0 == self.settings.banner);
-                if fixed || !self.banner_shown() {
-                    self.panel.clear();
-                    let why = if fixed {
-                        "The whole day always fits. Pick another picture to move it."
-                    } else {
-                        "There is no banner here to move"
-                    };
-                    self.notify(why, tx)
-                } else {
+                if self.banner_shown() {
                     self.begin_framing()
+                } else {
+                    self.panel.clear();
+                    self.notify("There is no picture here to move", tx)
                 }
             }
             "frame-done" => self.end_framing(true),
@@ -1047,6 +1057,7 @@ impl State {
             "all" => self.goto("all", tx),
             "home" => {
                 self.model.folder.clear();
+                self.only = None;
                 self.goto("all", tx)
             }
             "commands" => {
@@ -1125,32 +1136,13 @@ impl State {
                 let z = (self.settings.zoom * 100.).round();
                 self.notify(format!("Zoom {z}%"), tx)
             }
-            "day" => {
-                if !self.living() {
-                    self.settings.theme = crate::day::LIVE.into();
-                    self.apply_theme();
-                    self.persist()
-                }
-                self.goto("all", tx);
-                self.play(tx)
-            }
+            "day" => self.show_day(id.parse().ok()),
             "hush" => {
                 let on = !self.hushed();
                 self.hush(on && self.model.page == "editor")
             }
             "auto-hush" => {
                 self.settings.hush = !self.settings.hush;
-                self.persist()
-            }
-            "page" => {
-                let all = ["dark", "light", "day"];
-                let i = all
-                    .iter()
-                    .position(|x| *x == self.settings.page)
-                    .unwrap_or(0);
-                let step = if id == "-1" { 2 } else { 1 };
-                self.settings.page = all[(i + step) % 3].into();
-                self.apply_theme();
                 self.persist()
             }
             "motion" => {
@@ -1167,46 +1159,10 @@ impl State {
                 self.model.query.clear();
                 self.refresh()
             }
-            "banner" | "note-banner" => {
-                let now = if cmd == "banner" {
-                    self.settings.banner.clone()
-                } else if self.current.is_some() {
-                    self.note_banner().to_owned()
-                } else {
-                    return Ok(());
-                };
-                let mut ids: Vec<&str> = crate::BANNERS
-                    .iter()
-                    .map(|b| b.0)
-                    .filter(|b| cmd == "banner" || *b != "auto")
-                    .collect();
-                if now.starts_with("file:") {
-                    ids.push(&now)
-                }
-                if cmd == "note-banner" && self.living() {
-                    ids.insert(0, crate::day::OWN)
-                }
-                let key = self.current.as_ref().map(|n| self.note_key(&n.id));
-                let step = if id == "-1" { -1 } else { 1 };
-                let i = ids.iter().position(|b| *b == now).unwrap_or(0) as isize;
-                let next = ids[(i + step).rem_euclid(ids.len() as isize) as usize].to_owned();
-                let name = crate::panels::banner_name(&next);
-                if cmd == "banner" {
-                    self.settings.banner = next;
-                } else if let Some(key) = key {
-                    if next == self.plain_banner() {
-                        self.settings.banners.remove(&key);
-                    } else {
-                        self.settings.banners.insert(key, next);
-                    }
-                }
-                self.persist();
-                self.notify(format!("Banner: {name}"), tx)
-            }
             "reset-size" => {
-                self.settings.size = 17.;
+                self.settings.size = 16.;
                 self.persist();
-                self.notify("Note text 17 pt", tx)
+                self.notify("Note text 16 pt", tx)
             }
             "restore" => {
                 let text = self.edit.text.clone();
@@ -1789,9 +1745,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "banner" | "note-banner" | "page" | "home-style" | "jot-to" => {
-                s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 }))
-            }
+            "jot-to" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
             "zoom" => s.act(if side > 0 { "zoom-in" } else { "zoom-out" }),
             _ => return false,
@@ -1812,10 +1766,6 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
     if s.record(e, tx) || s.error.is_empty() && (s.framing_key(e) || pane_key(s, e)) {
-        return true;
-    }
-    // Any key ends a played day. Escape does nothing more.
-    if s.stop() && *key == Key::Escape {
         return true;
     }
     let shift = e.mods.shift;
@@ -1985,6 +1935,10 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             return false;
         }
+    } else if all && matches!(key, Key::Left | Key::Right) {
+        s.step_day(*key == Key::Left);
+        tx.instant();
+        return true;
     } else if all {
         match (key, text_key(e)) {
             (_, Some("/" | "i")) => "find",
@@ -2007,6 +1961,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
                     "next-folder"
                 }
             }
+            (Key::Escape, _) if s.only.is_some() => "day",
             (Key::Escape, _) if !s.model.folder.is_empty() => "filter:",
             _ => "",
         }
