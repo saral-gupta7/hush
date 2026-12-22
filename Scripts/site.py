@@ -1,4 +1,4 @@
-"""Everything the site shows: large paintings, and the real app drawn in each of its themes.
+"""Everything the site shows: small paintings, and the real app drawn in each of its themes.
 
     cargo build && python Scripts/site.py [theme ...]     (needs Pillow, NumPy and SciPy)
 """
@@ -9,14 +9,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 THEMES = ["gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
           "undercity", "wisteria", "offworld", "winter", "bebop", "construct"]
-# What is photographed: the scene, the window's size and its scale.
-SHOTS = {
-    "home": ("library", "1180x720", 1.75),
-    "note": ("editor", "1180x720", 1.75),
-    "page": ("alone", "1180x720", 1.75),
-    "split": ("choosing", "880x600", 1.6),
-    "find": ("inside", "880x600", 1.6),
-}
+# What is photographed. "page" is "note" with everything but the words gone, so the two line up.
+SHOTS = {"home": "library", "note": "editor", "page": "alone", "split": "choosing", "find": "inside"}
 
 
 def paint(name):
@@ -30,9 +24,7 @@ def paint(name):
     rng = np.random.default_rng(sum(map(ord, name)))
     img = {**fiction.SCENES, **stories.STORIES}[name](rng)
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
-    im = im.resize((2560, 1440), Image.LANCZOS)
-    im.save(WEB / f"art/{name}.webp", quality=74, method=6)
-    im.resize((480, 270), Image.LANCZOS).save(WEB / f"art/{name}-s.webp", quality=78, method=6)
+    im.resize((240, 135), Image.LANCZOS).save(WEB / f"art/{name}.webp", quality=80, method=6)
 
 
 def shoot(name):
@@ -40,9 +32,9 @@ def shoot(name):
 
     env = {**os.environ, "HUSH_SCENE_THEME": name}
     with tempfile.TemporaryDirectory() as d:
-        for shot, (scene, size, scale) in SHOTS.items():
+        for shot, scene in SHOTS.items():
             png = f"{d}/{shot}.png"
-            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", size, "--scale", str(scale),
+            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "840x560", "--scale", "2",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
             Image.open(png).convert("RGB").save(WEB / f"app/{name}-{shot}.webp", quality=80, method=6)
 
@@ -60,7 +52,7 @@ if __name__ == "__main__":
         for j in jobs:
             j.result()
     known = {t["id"]: t for t in json.loads((ROOT / "assets/themes.json").read_text())}
-    keep = [{k: known[n][k] for k in ("id", "name", "light", "weather", "colors")} for n in THEMES]
+    keep = [{"id": n, "name": known[n]["name"], "light": known[n]["light"], "page": known[n]["colors"][0]} for n in THEMES]
     rows = ",\n".join("  " + json.dumps(t, ensure_ascii=False) for t in keep)
     (WEB / "themes.js").write_text(f"// Written by Scripts/site.py.\nconst THEMES = [\n{rows}\n];\n")
     print(sum(f.stat().st_size for d in ("art", "app") for f in (WEB / d).iterdir()) // 1024, "KB")
