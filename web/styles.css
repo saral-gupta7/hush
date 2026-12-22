@@ -4,111 +4,190 @@
   font-weight: 100 900;
   font-display: swap;
 }
-/* Each place brings its own ink, and the ink its footer needs over the ground. */
 :root {
-  --top: #1b2140;
-  --ground: #141a30;
-  --ink: #fdf6f1;
-  --soft: #d3cbe0;
-  --foot: #c9c2d8;
-  --change: 900ms cubic-bezier(0.23, 1, 0.32, 1);
+  --bg: #101530; --panel: #1a2042; --ink: #f3f1fb; --body: #cbcce4; --soft: #9094ba; --accent: #f5a3b7;
+  --line: color-mix(in srgb, var(--ink) 13%, transparent);
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
   color-scheme: dark;
 }
-[data-place="rain"] { --top: #141c22; --ground: #10171b; --ink: #f0f5f3; --soft: #b9c7c5; --foot: #a9b9b7; }
-[data-place="snow"] { --top: #dfe6ed; --ground: #f3f6f9; --ink: #1e2a35; --soft: #4a5a69; --foot: #4a5a69; color-scheme: light; }
-[data-place="field"] { --top: #f1e6d0; --ground: #3f4722; --ink: #2f2a17; --soft: #615738; --foot: #fbf5df; color-scheme: light; }
+/* Where the subject clears the headline. */
+[data-theme="wisteria"] { --at: 30%; }
+[data-theme="airtemple"] { --at: 44%; }
 
-* { box-sizing: border-box; margin: 0; }
-html { background: var(--ground); }
+* { box-sizing: border-box; margin: 0; min-width: 0; }
+html { background: var(--bg); }
 body {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  overflow-x: hidden;
-  color: var(--soft);
-  font: 400 17px/1.75 Geist, system-ui, sans-serif;
+  position: relative;
+  overflow-x: clip;
+  color: var(--body);
+  font: 400 16px/1.6 Geist, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  transition: color var(--change);
 }
-#places, #places img, #weather {
-  position: fixed;
-  inset: 0;
+nav, main, footer { width: min(1120px, 100% - 48px); margin-inline: auto; }
+a { color: inherit; }
+h1, h2, h3 { color: var(--ink); font-weight: 560; text-wrap: balance; }
+h1 { font-size: clamp(34px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.035em; }
+h2 { font-size: 22px; line-height: 1.25; letter-spacing: -0.02em; }
+h3 { font-size: 16px; line-height: 1.4; letter-spacing: -0.005em; }
+p { text-wrap: pretty; }
+small { display: block; margin-top: 12px; color: var(--body); font-size: 14px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+/* The painting: whole on the right, giving way to the words on the left and the page below. */
+.art {
+  position: absolute;
+  z-index: -2;
+  inset: 0 0 auto;
   width: 100%;
-  height: 100%;
+  height: clamp(460px, 35vw, 640px);
+  object-fit: cover;
+  object-position: var(--at, 74%) 50%;
+  mask-image: linear-gradient(#000 58%, transparent);
 }
-#places { z-index: -2; background: linear-gradient(var(--top), var(--ground)); }
-#places img { object-fit: cover; object-position: 50% 100%; }
-#weather { z-index: -1; pointer-events: none; }
-/* Grass is busy: a little shade under the footer. */
 body::before {
   content: "";
-  position: fixed;
+  position: absolute;
   z-index: -1;
-  inset: auto 0 0;
-  height: 110px;
-  background: linear-gradient(transparent, rgb(38 44 18 / 0.62));
-  opacity: 0;
-  transition: opacity var(--change);
+  inset: 0 0 auto;
+  height: clamp(460px, 35vw, 640px);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 74%, transparent) 12%, transparent 60%);
+  mask-image: linear-gradient(#000 70%, transparent);
 }
-[data-place="field"] body::before { opacity: 1; }
+.art.end {
+  position: static;
+  display: block;
+  height: clamp(200px, 23.3vw, 420px);
+  margin-top: -24px;
+  mask-image: linear-gradient(transparent, #000 60%);
+}
 
-main { padding: clamp(72px, 19vh, 210px) 24px 48px; text-align: center; }
-h1 {
-  color: var(--ink);
-  font-size: clamp(32px, 3.4vw, 46px);
-  font-weight: 500;
-  line-height: 1.12;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
-  transition: color var(--change);
-}
-p { max-width: 34em; margin-top: 16px; text-wrap: balance; }
-/* The words that change the place. A line under each, drawn in full under the one you're in. */
-button {
-  padding: 5px 0 3px;
-  border: 0;
-  border-radius: 3px;
-  color: inherit;
-  font: inherit;
-  line-height: 1.3;
-  cursor: pointer;
-  background:
-    linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat,
-    linear-gradient(color-mix(in srgb, currentColor 38%, transparent), color-mix(in srgb, currentColor 38%, transparent)) 0 100% / 100% 1px no-repeat;
-  transition: color var(--change), background-size 420ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-button[aria-pressed="true"] { color: var(--ink); background-size: 100% 1px, 100% 1px; }
-:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 3px; }
+nav { display: flex; justify-content: space-between; align-items: center; height: 72px; }
+.name { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 560; font-size: 17px; letter-spacing: -0.02em; text-decoration: none; }
+.git { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 60%, transparent); color: var(--ink); }
 
-footer {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
+.hero { padding: 52px 0 44px; }
+.hero p { max-width: 27em; margin: 16px 0 26px; font-size: 17px; }
+.get {
+  display: inline-flex;
   align-items: center;
-  padding: 0 clamp(20px, 2.4vw, 36px) 18px;
-  color: var(--foot);
-  font-size: 14px;
-  line-height: 1.5;
-  transition: color var(--change);
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 560;
+  text-decoration: none;
+  transition: transform 160ms var(--out);
 }
-footer a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-.mark { display: grid; place-items: center; width: 44px; height: 44px; margin: -10px -13px -10px 0; }
+.get:active, #hush:active { transform: scale(0.97); }
+
+.themes { padding: 0; border: 0; }
+legend { padding: 0; font-size: 14px; }
+legend b { color: var(--ink); font-weight: 560; }
+#tiles { display: flex; gap: 8px; margin: 12px -4px 20px; padding: 4px; overflow-x: auto; scrollbar-width: none; }
+#tiles label { position: relative; flex: 1 0 74px; cursor: pointer; }
+#tiles img {
+  display: block;
+  width: 100%;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line);
+  transition: transform 160ms var(--out);
+}
+#tiles input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#tiles input:checked + img { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+#tiles input:focus-visible + img { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--ink); }
+#tiles label:active img { transform: scale(0.97); }
+
+/* A Mac window. The picture is the app itself; only the three lights are drawn here. */
+.window {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line), 0 24px 60px -24px rgb(0 0 0 / 0.3);
+}
+.window img { display: block; width: 100%; height: auto; }
+.window::after {
+  --d: 1.02cqw;
+  content: "";
+  position: absolute;
+  left: 1.6cqw;
+  top: 1.36cqw;
+  width: var(--d);
+  height: var(--d);
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow: 1.7cqw 0 #febc2e, 3.4cqw 0 #28c840;
+}
+
+section + section, figure + section { margin-top: clamp(88px, 10vw, 136px); }
+.only { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 56px; align-items: center; }
+.only p { margin: 10px 0 22px; }
+#bare { position: absolute; inset: 0; opacity: 0; transition: opacity 260ms var(--out); }
+.bare #bare { opacity: 1; }
+#hush {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 16px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  transition: transform 160ms var(--out);
+}
+kbd { padding: 3px 8px; border-radius: 5px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); font: inherit; font-size: 14px; }
+
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+.pair h2 { margin: 24px 0 6px; font-size: 19px; }
+.pair .window::after { --d: 1.36cqw; left: 2.1cqw; top: 1.85cqw; box-shadow: 2.27cqw 0 #febc2e, 4.54cqw 0 #28c840; }
+
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 56px; }
+.facts p, li p { margin-top: 4px; font-size: 15px; }
+
+.install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 56px; }
+.install > div p { max-width: 25em; margin: 10px 0 24px; }
+ol { padding: 0; list-style: none; counter-reset: n; }
+li { counter-increment: n; position: relative; padding: 0 0 26px 44px; }
+li:last-child { padding-bottom: 0; }
+li::before { content: counter(n); position: absolute; left: 0; width: 26px; color: var(--accent); font-weight: 560; }
+
+footer { display: flex; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; margin-top: clamp(88px, 10vw, 128px); font-size: 14px; }
+footer a { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 380ms; animation-timing-function: var(--out); }
+
 @media (hover: hover) and (pointer: fine) {
-  button:hover { color: var(--ink); }
-  footer a { transition: opacity 150ms ease-out; }
-  footer a:hover { opacity: 0.75; }
+  .get:hover { background: color-mix(in srgb, var(--ink) 90%, var(--bg)); }
+  #tiles label:hover img { transform: translateY(-2px); }
+  #tiles label:active img { transform: scale(0.97); }
+}
+@media (max-width: 860px) {
+  .only, .install { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 56px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
 }
 @media (max-width: 600px) {
-  body { font-size: 16px; }
-  main { padding-top: 15vh; }
-}
-@media (max-height: 520px) {
-  main { padding-top: 32px; }
-  body { color: var(--ink); }
+  nav, main, footer { width: calc(100% - 40px); }
+  /* On a phone the words sit under the painting, not over it. */
+  .art { height: 270px; }
+  body::before { display: none; }
+  .hero { padding: 184px 0 40px; }
+  .hero p { font-size: 16px; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  /* Closer in, so the app can be read. */
+  .big img { height: 118vw; object-fit: cover; object-position: 30% 0; }
+  .big::after { display: none; }
+  .art.end { height: 200px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root { --change: 200ms linear; }
-  button { transition: color 200ms linear; }
+  * { transition: none !important; }
 }
