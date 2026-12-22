@@ -151,7 +151,7 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **The hush.** ⌘. leaves only the page, until you press it again. Nothing hides by itself. The paragraphs you aren’t in are dimmed meanwhile; *Soft paragraphs* in Settings → Writing turns that off.
 
-**Reading.** ⇧⌘R sets the note for reading, with nothing to edit by mistake. Scroll past its heading and it stays in the middle of the bar; click it to go back to the top.
+**Reading.** ⇧⌘R sets the note for reading, with nothing to edit by mistake. Scroll past its heading and it stays in the middle of the bar; click it to go back to the top. It does the same in the hush (⌘.), where the rest of the bar is gone.
 
 **Fonts.** ⇧⌘F lists nine sans-serif faces that come with Hush, then the ones on your Mac. Moving through the list tries each one on. Code always keeps a fixed-width face, so its columns line up.
 

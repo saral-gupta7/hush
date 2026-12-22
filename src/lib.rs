@@ -950,7 +950,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         // As many as stay readable, keeping the open one in view.
         // While reading, the middle is kept for the heading.
         let room = match reading {
-            true => (w * 0.5 - MIDDLE * 0.5 * k - used).max(112. * k),
+            true => (w * 0.5 - middle(w, k) * 0.5 - used).max(112. * k),
             false => w - used - tail - 44. * k,
         };
         let fit = ((room / (112. * k)) as usize).clamp(1, count);
@@ -1027,14 +1027,17 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         .child(space().h_full().window_drag())
         .child(right)
         .children(
-            reading
+            (reading && !s.hushed())
                 .then(|| heading(s, p, (w, h, k), ends.max(tail)))
                 .flatten(),
         )
 }
-/// Room kept in the middle of the bar for a heading.
-const MIDDLE: f32 = 240.;
-/// The heading of the note being read, once it has gone up out of sight. A press goes back to it.
+/// Room kept in the middle of the bar for a heading, with air at both ends of it.
+fn middle(w: f32, k: f32) -> f32 {
+    (w * 0.28).clamp(240. * k, 460. * k) + 80. * k
+}
+/// The heading of the note on show, once it has gone up out of sight. A press goes back to it.
+/// It is there while reading, and in the hush, where it is all that is left of the bar.
 fn heading(s: &State, p: Palette, (w, h, k): (f32, f32, f32), side: f32) -> Option<El> {
     let room = (w - (side + 40. * k) * 2.).min(520. * k);
     if room < 120. * k {
