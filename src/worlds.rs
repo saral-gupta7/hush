@@ -25,13 +25,38 @@ paintings!("spider" "nevermore" "knight" "grand" "soul" "hunter" "leafy" "wister
     "notebook" "domain" "unit" "upside" "desert" "arrakis" "ring" "castle" "twin" "railway"
     "winter" "bebop");
 
+macro_rules! skies {
+    ($($id:literal)*; $($hour:literal)*) => {
+        /// Fuji under a whole day, on the page of a theme without a painting.
+        fn day(id: &str) -> Option<&'static [u8]> {
+            Some(match id {
+                $($id => include_bytes!(concat!("../assets/art/day/", $id, ".jpg")),)*
+                _ => return None,
+            })
+        }
+        /// Fuji at each hour, on a dark page and on a pale one.
+        const HOURS: [[&[u8]; 24]; 2] = [
+            [$(include_bytes!(concat!("../assets/art/hour/dark-", $hour, ".jpg"))),*],
+            [$(include_bytes!(concat!("../assets/art/hour/pale-", $hour, ".jpg"))),*],
+        ];
+    };
+}
+skies!("hush-dark" "tokyo-night" "vague" "rose-pine" "gruvbox-dark" "hush-light" "rose-pine-dawn"
+    "gruvbox-light"; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23);
+
 /// Settings values for the picture over home: the theme's own, or none.
 pub const ART: &str = "art";
 pub const NONE: &str = "none";
 /// The sky is painted again every other minute, too small a step to see.
 const PER_HOUR: f32 = 30.;
+/// Pictures at least this many times as wide as they are tall show a band of their painting.
+const WIDE: f32 = 5.6;
+/// The part of Fuji's height to keep in view.
+const FUJI: f32 = 0.24;
 /// Lights shown in the sky at most.
 const LIGHTS: usize = 150;
+/// Weather is soft, so a dense screen shows it drawn at half its size, for a quarter of the memory.
+const ENLARGED: f32 = 2.;
 /// Weather moves this many times a second while the window is in front.
 const FRAMES: f64 = 30.;
 const WEATHER: rune::WakeKey = rune::WakeKey::new(1);
@@ -58,24 +83,36 @@ static EMBLEMS: LazyLock<HashMap<&'static str, [Icon; 2]>> = LazyLock::new(|| {
         })
         .collect()
 });
-static THUMBS: LazyLock<HashMap<&'static str, Pixels>> = LazyLock::new(|| {
-    THEMES
-        .iter()
-        .filter_map(|t| Some((t.id.as_str(), decode(files(&t.id)?.1, 260, 100)?)))
-        .collect()
-});
-static LAND: LazyLock<Option<sky::Scene>> = LazyLock::new(|| {
-    let bytes = include_bytes!("../assets/art/fuji-land.png");
-    let (w, h, data) = rune::raster_rgba_contain(bytes, 1800, 600, ImageLimits::new()).ok()?;
-    sky::Scene::new(w as usize, h as usize, &data)
-});
+thread_local! {
+    /// The small pictures shown lately. They go when no picker is open.
+    static THUMBS: RefCell<HashMap<&'static str, Pixels>> = RefCell::default();
+}
 fn decode(bytes: &[u8], w: u32, h: u32) -> Option<Pixels> {
     let (w, h, data) = rune::raster_rgba_contain(bytes, w, h, ImageLimits::new()).ok()?;
     Some(Pixels::from_rgba(w, h, data))
 }
+/// How many skies come with the app, each checked to be whole. For tests.
+#[cfg(test)]
+pub fn skies() -> usize {
+    let days = THEMES
+        .iter()
+        .filter(|t| t.of.is_empty())
+        .map(|t| day(&t.id).expect("every theme without a painting has a day"));
+    days.map(|d| (d, 1800))
+        .chain(HOURS.concat().into_iter().map(|h| (h, 900)))
+        .inspect(|(file, w)| assert_eq!(decode(file, 1800, 600).unwrap().size().0, *w))
+        .count()
+}
 /// The small picture of a theme, when it has one.
-pub fn thumb(t: &Theme) -> Option<&'static Pixels> {
-    THUMBS.get(t.id.as_str())
+pub fn thumb(t: &'static Theme) -> Option<Pixels> {
+    THUMBS.with_borrow_mut(|kept| {
+        if let Some(px) = kept.get(t.id.as_str()) {
+            return Some(px.clone());
+        }
+        let px = decode(files(&t.id)?.1, 260, 100)?;
+        kept.insert(&t.id, px.clone());
+        Some(px)
+    })
 }
 /// A theme's own sign, or the app's.
 pub fn emblem(t: &Theme, size: f32, c: Color) -> El {
@@ -85,29 +122,63 @@ pub fn emblem(t: &Theme, size: f32, c: Color) -> El {
     }
 }
 
-/// Paintings and skies kept between frames, and the clock the weather runs on.
+/// Paintings kept between frames, and the clock the weather runs on.
 pub struct Easel {
-    art: RefCell<Vec<(String, Pixels)>>,
-    skies: RefCell<Vec<(Sky, Pixels)>>,
+    /// Each by where its file is in the app and whether it is only the band wide windows show. The one
+    /// drawn last is at the end.
+    art: RefCell<Vec<(*const u8, bool, Pixels)>>,
     time: rune::Live<f32>,
     /// The hour to show instead of the real one, for samples and tests.
     pub fixed: Option<f32>,
     step: Option<i32>,
     /// Whether the window was in front when it was last drawn.
     pub front: std::cell::Cell<bool>,
+    /// Whether that was on a dense screen.
+    pub dense: std::cell::Cell<bool>,
 }
-/// Whether it is a whole day, the step of the day, whether the page is pale, and the page's colour.
-type Sky = (bool, i32, bool, String);
 impl Default for Easel {
     fn default() -> Self {
         Self {
             art: RefCell::default(),
-            skies: RefCell::default(),
             time: rune::Live::new(0.),
             fixed: None,
             step: None,
             front: std::cell::Cell::new(false),
+            dense: std::cell::Cell::new(false),
         }
+    }
+}
+impl Easel {
+    /// A painting to fill `w` by `h` with the point `y` of its height in view, decoded unless it was
+    /// drawn lately. Only the part of it that can show is kept, cut so that `y` still holds.
+    fn picture(&self, file: &'static [u8], y: f32, w: f32, h: f32) -> Option<Pixels> {
+        let mut kept = self.art.borrow_mut();
+        let wide = w >= h * WIDE;
+        let fits = |k: &(*const u8, bool, Pixels)| k.0 == file.as_ptr() && (wide || !k.1);
+        let last = match kept.iter().position(fits) {
+            Some(i) => kept.remove(i),
+            None => {
+                let (pw, ph, mut data) =
+                    rune::raster_rgba_contain(file, 1800, 600, ImageLimits::new()).ok()?;
+                let band = ((pw as f32 / WIDE).ceil() as u32).min(ph);
+                let cut = wide && band < ph;
+                if cut {
+                    let line = pw as usize * 4;
+                    let top = ((ph - band) as f32 * y).round() as usize * line;
+                    data = data[top..top + band as usize * line].to_vec();
+                }
+                let px = Pixels::from_rgba(pw, if cut { band } else { ph }, data);
+                (file.as_ptr(), cut, px)
+            }
+        };
+        // A whole one takes the place of its band.
+        kept.retain(|k| k.0 != last.0);
+        if kept.len() >= 3 {
+            kept.remove(0);
+        }
+        let px = last.2.clone();
+        kept.push(last);
+        Some(px)
     }
 }
 
@@ -163,51 +234,25 @@ impl State {
     pub fn hour(&self) -> f32 {
         self.easel.fixed.unwrap_or_else(|| clock(Local::now()))
     }
-    /// The painting of the theme on screen.
-    fn painting(&self) -> Option<Pixels> {
+    /// The painting of the theme on screen, and which part of its height to keep in view.
+    fn painting(&self) -> Option<(&'static [u8], f32)> {
         let t = self.theme();
-        let mut kept = self.easel.art.borrow_mut();
-        if let Some((_, px)) = kept.iter().find(|k| k.0 == t.id) {
-            return Some(px.clone());
-        }
-        let px = decode(files(&t.id)?.0, 1800, 420)?;
-        if kept.len() >= 3 {
-            kept.remove(0);
-        }
-        kept.push((t.id.clone(), px.clone()));
-        Some(px)
+        Some((files(&t.id)?.0, t.y.unwrap_or(0.6)))
     }
-    /// Fuji: the whole day side by side, or as it looks at one hour.
-    fn fuji(&self, hour: Option<f32>, p: Palette) -> Option<Pixels> {
-        // The whole day is the same picture at any time of it. A note's hour is near enough to the
-        // quarter, and faint enough for half the detail, so opening one never waits for paint.
-        let step = (hour.unwrap_or(0.) * 4.).round() as i32;
-        let key = (
-            hour.is_none(),
-            step,
-            p.light,
-            self.theme().colors[0].clone(),
-        );
-        let mut kept = self.easel.skies.borrow_mut();
-        if let Some((_, px)) = kept.iter().find(|k| k.0 == key) {
-            return Some(px.clone());
+    /// Give back what the page on screen doesn't need. Runs once the window has been still a while.
+    pub fn rest(&mut self, _: &mut Tx) -> bool {
+        let mut art = self.easel.art.borrow_mut();
+        let old = art.len().saturating_sub(1);
+        art.drain(..old);
+        drop(art);
+        if self.panel.is_empty() && self.model.page != "welcome" {
+            THUMBS.take();
         }
-        let scene = LAND.as_ref()?;
-        let (w, h, data) = if hour.is_none() {
-            let part = |i: usize| {
-                let v = self.theme().colors[0].get(i..i + 2);
-                v.and_then(|v| u8::from_str_radix(v, 16).ok()).unwrap_or(0) as f32 / 255.
-            };
-            scene.whole_day(p.light, [part(1), part(3), part(5)], 1.)
-        } else {
-            scene.paint(step as f32 / 4., p.light, 2)
-        };
-        let px = Pixels::from_rgba(w as u32, h as u32, data);
-        if kept.len() >= 4 {
-            kept.remove(0);
+        if !self.demo {
+            self.load_images();
+            self.pics.tidy(0);
         }
-        kept.push((key, px.clone()));
-        Some(px)
+        false
     }
     /// How tall the picture over home stands, the bar over it included. None when there is none.
     pub fn sky_height(&self, w: f32, h: f32, bar: f32) -> Option<f32> {
@@ -286,11 +331,11 @@ pub fn over_home(s: &State, w: f32, tall: f32, bar: f32, p: Palette) -> Option<E
         let art = library::banner(s, w, tall, p, false)?;
         return Some(art.child(shade(w, bar, p, 0.6)));
     }
-    let painted = s.painting();
-    let (px, y) = match &painted {
-        Some(px) => (px.clone(), s.theme().y.unwrap_or(0.6)),
-        None => (s.fuji(None, p)?, 0.24),
+    let (file, y) = match s.painting() {
+        Some(painting) => painting,
+        None => (day(&s.theme().id)?, FUJI),
     };
+    let px = s.easel.picture(file, y, w, tall)?;
     let frame = pictures::Frame {
         y,
         ..Default::default()
@@ -312,21 +357,22 @@ pub fn over_note(s: &State, w: f32, bar: f32, split: bool, p: Palette) -> Option
     if !s.settings.art || !split && s.note_banner().is_some() {
         return None;
     }
-    let (px, y) = match s.painting() {
-        Some(px) => (px, s.theme().y.unwrap_or(0.6)),
-        None => {
-            let hour = s.current.as_ref()?.begun.as_ref().map_or(18., |b| b.0);
-            (s.fuji(Some(hour), p)?, 0.24)
-        }
-    };
-    let frame = pictures::Frame {
-        y,
-        ..Default::default()
-    };
     let tall = if split {
         bar + 6.
     } else {
         bar + (w * 0.075).clamp(58., 92.)
+    };
+    let (file, y) = match s.painting() {
+        Some(painting) => painting,
+        None => {
+            let hour = s.current.as_ref()?.begun.as_ref().map_or(18., |b| b.0);
+            (HOURS[p.light as usize][hour.round() as usize % 24], FUJI)
+        }
+    };
+    let px = s.easel.picture(file, y, w, tall)?;
+    let frame = pictures::Frame {
+        y,
+        ..Default::default()
     };
     Some(
         el().key("page-art")
@@ -482,15 +528,19 @@ fn falling(s: &State, kind: f32, w: f32, tall: f32, p: Palette) -> El {
         _ if p.light => p.soft,
         _ => p.ink,
     };
+    let k = if s.easel.dense.get() { ENLARGED } else { 1. };
     el().key("weather")
         .absolute(0., 0.)
-        .size(w, tall)
+        .size(w / k, tall / k)
+        .origin(0., 0.)
+        // Uneven by a hair: an even scale would draw it at full size.
+        .scale_xy(k, if k > 1. { k * 1.0001 } else { 1. })
         .inert()
         .shader(
             rune::ElementShader::new(include_str!("weather.wgsl"))
                 .live_f32(&s.easel.time)
                 .uniform_f32(kind)
-                .uniform_f32(0.)
+                .uniform_f32(k)
                 .uniform_f32(0.)
                 .uniform_color(c)
                 .hide_while_compiling(),

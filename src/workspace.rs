@@ -383,20 +383,9 @@ impl State {
     pub fn connect(&mut self, h: rune::AppHandle<State>) {
         self.handle = Some(h)
     }
-    /// Quick capture's own window, once there is one.
-    pub fn connect_jot(&mut self, h: rune::AppHandle<Jot>) {
-        self.jotter = Some(h)
-    }
     pub fn quick_capture(&mut self, tx: &mut Tx) {
-        if self.setting_up() {
+        if self.setting_up() || self.show_jot() {
             return;
-        }
-        if let Some(jot) = &self.jotter {
-            jot.update(|j, tx| j.show(tx));
-            return;
-        }
-        if let Some(h) = &self.handle {
-            h.open()
         }
         self.panel = "capture".into();
         tx.focus("capture", false)

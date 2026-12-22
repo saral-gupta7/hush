@@ -1,4 +1,4 @@
-// What falls, drifts or rises over home. params: time, kind, -, -, then the colour.
+// What falls, drifts or rises over home. params: time, kind, how much it is enlarged, -, then the colour.
 fn chance(p: vec2<f32>) -> f32 {
     var q = fract(p * vec2<f32>(0.1031, 0.1130));
     q += dot(q, q.yx + 33.33);
@@ -8,7 +8,7 @@ fn chance(p: vec2<f32>) -> f32 {
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let t = rune_param(0u);
     let kind = u32(rune_param(1u) + 0.5);
-    let at = in.uv * u_rune.size;
+    let at = in.uv * u_rune.size * rune_param(2u);
     var a = 0.0;
     for (var i = 0; i < 3; i++) {
         let n = f32(i);
@@ -36,7 +36,7 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
         if (kind == 0u) {
             // A streak that leans the way it falls.
             v.x += v.y * 0.135;
-            one = smoothstep(0.9, 0.2, abs(v.x)) * smoothstep(13.0 * near, 0.0, abs(v.y)) * 0.34;
+            one = smoothstep(1.5, 0.0, abs(v.x)) * smoothstep(13.0 * near, 0.0, abs(v.y)) * 0.3;
         } else if (kind == 6u) {
             one = smoothstep(0.8, 0.1, abs(v.y)) * smoothstep(20.0 * near, 0.0, abs(v.x)) * 0.4;
         } else if (kind == 2u || kind == 3u) {

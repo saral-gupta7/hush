@@ -14,6 +14,8 @@ const PAGE: (u32, u32) = (1400, 900);
 const WIDE: (u32, u32) = (2400, 1400);
 /// Decoded pictures kept at once.
 const KEPT: usize = 24;
+/// Bytes of pictures kept from pages that aren't on screen, so going back to one is instant.
+const SPARE: usize = 24 << 20;
 /// Pictures looked for in one note.
 const MANY: usize = 60;
 /// Heights a banner can be dragged to.
@@ -108,6 +110,8 @@ enum Slot {
 pub struct Shelf {
     kept: HashMap<File, (Slot, Option<SystemTime>, u64)>,
     clock: u64,
+    /// The clock when the pictures on screen were last asked for.
+    round: u64,
     jobs: Option<mpsc::Sender<File>>,
     done: Option<mpsc::Receiver<(File, Decoded)>>,
 }
@@ -163,6 +167,30 @@ impl Shelf {
                 break;
             };
             self.kept.remove(&old);
+        }
+    }
+    /// Let go of pictures nobody has asked for since `load_images` last began, the oldest first, until
+    /// the rest of them take no more than `spare` bytes.
+    pub fn tidy(&mut self, spare: usize) {
+        let mut old: Vec<_> = self
+            .kept
+            .iter()
+            .filter(|(_, slot)| slot.2 <= self.round)
+            .map(|(key, slot)| {
+                let (w, h) = match &slot.0 {
+                    Slot::Ready(px) => px.size(),
+                    _ => (0, 0),
+                };
+                (slot.2, w as usize * h as usize * 4, key.clone())
+            })
+            .collect();
+        old.sort_by_key(|o| std::cmp::Reverse(o.0));
+        let mut sum = 0;
+        for (_, size, key) in old {
+            sum += size;
+            if sum > spare {
+                self.kept.remove(&key);
+            }
         }
     }
     /// Take in what the thread has finished. Returns whether there was any.
@@ -228,6 +256,7 @@ impl State {
         if self.demo {
             return;
         }
+        self.pics.round = self.pics.clock;
         let mut texts = vec![];
         if let Some(n) = &self.current {
             texts.push((n.folder.clone(), self.edit.text.clone()))
@@ -257,6 +286,8 @@ impl State {
                 self.pics.want(&self.found[&key], false, self.wake.as_ref())
             }
         }
+        self.load_banners();
+        self.pics.tidy(SPARE)
     }
     /// A picture's file: beside the note, from the top of the vault, or anywhere by its name.
     fn find_picture(&self, folder: &str, file: &str) -> Option<PathBuf> {

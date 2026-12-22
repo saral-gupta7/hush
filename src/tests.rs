@@ -2250,3 +2250,48 @@ fn every_story_brings_its_picture_sign_and_words() {
     win.step();
     assert!(win.0.find("page-art").is_none());
 }
+
+#[test]
+fn the_skies_are_painted_ahead_of_time() {
+    // A day for each of eight themes, and two pages' worth of hours.
+    assert_eq!(worlds::skies(), 8 + 48);
+}
+#[test]
+fn bundled_fonts_are_known_without_listing_every_font() {
+    for f in finder::FONTS.iter().filter(|f| f.bundled) {
+        let (sans, mono) = finder::families(&f.name);
+        assert!(sans.contains(&f.name));
+        assert_eq!(mono == sans, f.mono, "{}", f.name);
+    }
+}
+#[test]
+fn resting_gives_back_pictures_of_notes_that_are_not_open() {
+    let d = tempdir().unwrap();
+    png(&d.path().join("moon.jpg"));
+    fs::write(d.path().join("p.md"), "ab\n![[moon.jpg|120]]\ncd").unwrap();
+    fs::write(d.path().join("q.md"), "no pictures").unwrap();
+    let mut win = on_disk(d.path(), "p.md");
+    developed(&mut win, "moon.jpg");
+    let rest = |win: &mut Window| {
+        win.0.update(|s: &mut State, tx| {
+            s.rest(tx);
+        });
+        win.step()
+    };
+    // The page on screen keeps its own.
+    rest(&mut win);
+    assert!(win.0.find("picture-3").is_some());
+    let other = win.state().library.notes.iter().find(|n| n.id == "q.md");
+    let other = other.unwrap().clone();
+    win.0.update(move |s: &mut State, _| s.open(other));
+    win.step();
+    // Going straight back is instant. After a rest the picture is read again.
+    assert!(win.state().look("", "moon.jpg").is_some());
+    rest(&mut win);
+    assert!(win.state().look("", "moon.jpg").is_none());
+    let first = win.state().library.notes.iter().find(|n| n.id == "p.md");
+    let first = first.unwrap().clone();
+    win.0.update(move |s: &mut State, _| s.open(first));
+    developed(&mut win, "moon.jpg");
+    assert!(win.0.find("picture-3").is_some());
+}

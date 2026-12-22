@@ -421,13 +421,13 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     found.into_iter().map(|x| x.1).collect()
 }
 /// The app's mark on a chip of the theme's page, a bar for each of its colours.
-fn strip(t: &Theme, p: Palette) -> El {
+fn strip(t: &'static Theme, p: Palette) -> El {
     let tone = |i: usize| hex(&t.colors[i]).unwrap();
     if let Some(px) = worlds::thumb(t) {
         return el()
             .size(44., 24.)
             .radius(4.)
-            .pixels_fit(px, rune::SurfaceFit::Fill);
+            .pixels_fit(&px, rune::SurfaceFit::Fill);
     }
     row()
         .size(44., 24.)
@@ -443,21 +443,24 @@ pub struct Face {
     pub mono: bool,
     pub bundled: bool,
 }
-/// Bundled families first, then everything installed that can set text.
+/// The families that come with the app, and whether they are monospaced.
+pub const BUNDLED: [(&str, bool); 5] = [
+    ("Geist", false),
+    ("Inter", false),
+    ("Host Grotesk", false),
+    ("Geist Mono", true),
+    ("Paper Mono", true),
+];
+/// Bundled families first, then everything installed that can set text. Listing what is installed
+/// takes a while, so nothing on the way to the first page may ask for this.
 pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
-    let mut all: Vec<Face> = [
-        ("Geist", false),
-        ("Inter", false),
-        ("Host Grotesk", false),
-        ("Geist Mono", true),
-        ("Paper Mono", true),
-    ]
-    .map(|(name, mono)| Face {
-        name: name.into(),
-        mono,
-        bundled: true,
-    })
-    .into();
+    let mut all: Vec<Face> = BUNDLED
+        .map(|(name, mono)| Face {
+            name: name.into(),
+            mono,
+            bundled: true,
+        })
+        .into();
     const SKIP: &[&str] = &[
         "emoji",
         "symbol",
@@ -486,7 +489,10 @@ pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
 /// The text and code families for a chosen font. Code stays monospaced either way.
 pub fn families(name: &str) -> (String, String) {
     let list = format!("\"{}\", \"Geist\"", name.replace('"', ""));
-    let mono = FONTS.iter().any(|f| f.name == name && f.mono);
+    let mono = match BUNDLED.iter().find(|f| f.0 == name) {
+        Some(f) => f.1,
+        None => FONTS.iter().any(|f| f.name == name && f.mono),
+    };
     let code = if mono {
         list.clone()
     } else {

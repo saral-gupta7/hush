@@ -16,7 +16,7 @@ mod vim;
 mod welcome;
 mod workspace;
 mod worlds;
-pub use jot::{Jot, window as jot_window};
+pub use jot::Jot;
 use rune::{Key, KeyEvent, TextEdit, Tx, text_input};
 use std::{
     sync::{Arc, LazyLock},
@@ -591,7 +591,7 @@ fn ground(p: Palette, much: f32) -> Color {
     p.bg.mix(p.ink, much).alpha(0.84)
 }
 /// A theme by its painting, or its own small meter, with its name.
-fn swatch(t: &finder::Theme, on: bool, (w, h): (f32, f32), p: Palette) -> El {
+fn swatch(t: &'static finder::Theme, on: bool, (w, h): (f32, f32), p: Palette) -> El {
     let tone = |i: usize| hex(&t.colors[i]).unwrap();
     // With the height for it, the name goes under the picture.
     let tall = h > 56.;
@@ -623,7 +623,7 @@ fn swatch(t: &finder::Theme, on: bool, (w, h): (f32, f32), p: Palette) -> El {
             .size(pw, ph)
             .radius(6.)
             .inert()
-            .pixels_fit(px, rune::SurfaceFit::Fill);
+            .pixels_fit(&px, rune::SurfaceFit::Fill);
         e = e.child(if tall {
             art.mask_fade_y(0., 0.4)
         } else {
@@ -880,6 +880,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (w, h) = cx.window_size();
     s.easel.front.set(cx.window_focused());
+    s.easel.dense.set(cx.env().scale >= 1.5);
     let bar = (44. / zoom).max(34.);
     let hushed = s.hushed();
     let mut root = if s.setting_up() {

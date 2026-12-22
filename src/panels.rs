@@ -45,14 +45,14 @@ impl State {
     }
     /// Step through the bundled fonts from settings.
     pub fn cycle_font(&mut self, delta: isize) {
-        let list: Vec<_> = finder::FONTS.iter().filter(|f| f.bundled).collect();
+        let list = finder::BUNDLED;
         let i = list
             .iter()
-            .position(|f| f.name == self.settings.font)
+            .position(|f| f.0 == self.settings.font)
             .unwrap_or(0) as isize;
         self.settings.font = list[(i + delta).rem_euclid(list.len() as isize) as usize]
-            .name
-            .clone();
+            .0
+            .into();
         self.persist()
     }
     /// Step the saved theme forwards or backwards through the curated list.

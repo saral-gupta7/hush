@@ -63,6 +63,13 @@ impl Jot {
         })
     }
 }
+fn dress(jot: &AppHandle<Jot>, look: Look) {
+    jot.update(move |j, tx| {
+        let (sans, mono) = finder::families(&look.font);
+        tx.set_font_families(sans, mono);
+        j.look = Some(look)
+    })
+}
 /// The words, and one quiet line under them.
 fn sheet(field: El, place: &str, save: El, p: Palette) -> El {
     col()
@@ -158,19 +165,21 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
         .window_drag()
         .child(sheet(field, &look.place, save, p))
 }
-/// Give the main app its second window. Returns the handle that opens it.
-pub fn window(app: &mut App<State>) -> AppHandle<Jot> {
+/// Make the sheet's window. The app does without one until the first capture. Call it on the main
+/// thread; the handle works at once, and what it is asked waits for the window.
+fn window(main: AppHandle<State>, look: Look) -> AppHandle<Jot> {
     let sheet = App::new(AppSpec {
         fonts: FACES,
         families: ("Geist", "Geist Mono"),
         ..AppSpec::<Jot>::new("Quick capture", SIZE, || unreachable!(), view)
     })
     .windowless();
-    let (main, me) = (app.handle(), sheet.handle());
+    let me = sheet.handle();
+    let handle = me.clone();
     let sheet = sheet
         .init(move || Jot {
             text: TextEdit::default(),
-            look: None,
+            look: Some(look),
             main,
             me,
         })
@@ -180,10 +189,10 @@ pub fn window(app: &mut App<State>) -> AppHandle<Jot> {
                 tx.close_window()
             }
         });
-    app.window(
+    rune::open_window(
         rune::WindowSpec::from_app("capture", sheet).options(WindowOptions::launcher_panel()),
-    )
-    .0
+    );
+    handle
 }
 
 /// `cmd+shift+space` as people read it: `⇧⌘Space`.
@@ -254,6 +263,33 @@ pub fn recorded(e: &KeyEvent) -> Option<String> {
     Some(out)
 }
 impl State {
+    fn jot_look(&self) -> Look {
+        let p = self.palette();
+        Look {
+            colors: [p.bg, p.pop, p.ink, p.body, p.soft, p.accent],
+            light: p.light,
+            place: self.jot_place(),
+            font: self.settings.font.clone(),
+            blink: self.settings.blink,
+        }
+    }
+    /// Bring up the sheet, making its window the first time. False when there is no app to float over.
+    pub fn show_jot(&mut self) -> bool {
+        let Some(main) = self.handle.clone() else {
+            return false;
+        };
+        if self.jotter.is_none() {
+            let look = self.jot_look();
+            let jot = window(main, look.clone());
+            dress(&jot, look.clone());
+            self.look = Some(look);
+            self.jotter = Some(jot)
+        }
+        if let Some(jot) = &self.jotter {
+            jot.update(|j, tx| j.show(tx))
+        }
+        true
+    }
     /// Where captures go, by name.
     pub fn jot_place(&self) -> String {
         if self.settings.jot.as_os_str().is_empty() {
@@ -366,24 +402,15 @@ impl State {
     }
     /// Keep the capture window and its shortcut in step with the settings.
     pub fn sync_jot(&mut self) {
-        let Some(jot) = self.jotter.clone() else {
+        let Some(main) = self.handle.clone() else {
             return;
         };
-        let p = self.palette();
-        let look = Look {
-            colors: [p.bg, p.pop, p.ink, p.body, p.soft, p.accent],
-            light: p.light,
-            place: self.jot_place(),
-            font: self.settings.font.clone(),
-            blink: self.settings.blink,
-        };
-        if self.look.as_ref() != Some(&look) {
-            self.look = Some(look.clone());
-            jot.update(move |j, tx| {
-                let (sans, mono) = finder::families(&look.font);
-                tx.set_font_families(sans, mono);
-                j.look = Some(look)
-            })
+        if let Some(jot) = self.jotter.clone() {
+            let look = self.jot_look();
+            if self.look.as_ref() != Some(&look) {
+                dress(&jot, look.clone());
+                self.look = Some(look)
+            }
         }
         // While a new one is being pressed, the old one stays out of the way.
         let want = if self.recording || self.model.page == "welcome" {
@@ -395,11 +422,11 @@ impl State {
             return;
         }
         if let Some(id) = self.bound.1.take() {
-            let _ = jot.unregister_shortcut(id);
+            let _ = main.unregister_shortcut(id);
         }
         self.bound.0 = want.to_owned();
         if let Ok(keys) = want.parse::<Shortcut>() {
-            match jot.register_shortcut(keys, |j, tx| j.show(tx)) {
+            match main.register_shortcut(keys, |s, tx| s.quick_capture(tx)) {
                 Ok(id) => self.bound.1 = Some(id),
                 Err(_) => {
                     self.error = format!(

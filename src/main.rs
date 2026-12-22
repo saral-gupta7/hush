@@ -1,12 +1,12 @@
 // The same AppSpec drives the native window and the examples/hello headless CLI.
 use hush::{State, spec};
 use rune::{
-    App, CloseResponse, MenuItem, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec,
+    App, AppHandle, CloseResponse, MenuItem, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon,
+    TrayItem, TraySpec,
 };
 fn main() {
     // Transparent so glass can show the desktop through the window. Solid themes fill it.
-    let mut app = App::new(spec())
+    let app = App::new(spec())
         .transparent(true)
         .titlebar(Titlebar::new(44.))
         .chrome(rune::Chrome {
@@ -35,6 +35,7 @@ fn main() {
                 QuitResponse::Defer
             }
         })
+        .on_rest(State::rest)
         .on_quit(|s, _| {
             s.flush();
         });
@@ -43,17 +44,17 @@ fn main() {
         return;
     }
     let handle = app.handle();
-    let main = handle.clone();
-    // Quick capture floats over any app in a window of its own. The state gives it its shortcut.
-    let jot = hush::jot_window(&mut app);
-    let app = app.keep_running().on_ready(move |_| {
-        let h = main.clone();
-        let jot = jot.clone();
-        main.update(move |s, _| {
-            s.connect(h);
-            s.connect_jot(jot)
+    // The menu bar's icon waits for the first page to be up.
+    app.keep_running()
+        .on_ready(move |_| {
+            let h = handle.clone();
+            handle.update(move |s, _| s.connect(h));
+            tray(handle.clone())
         })
-    });
+        .run()
+}
+/// Hush's place in the menu bar, for as long as it runs.
+fn tray(handle: AppHandle<State>) {
     let mut pixels = vec![0u8; 36 * 36 * 4];
     for (i, half) in [5, 11, 16, 11, 5].into_iter().enumerate() {
         for y in 18 - half..18 + half {
@@ -77,7 +78,7 @@ fn main() {
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Hush"),
     ]);
-    let _tray = Tray::new(tray, move |ev| match ev {
+    let tray = Tray::new(tray, move |ev| match ev {
         TrayEvent::Menu(id) if id == "quit" => handle.request_quit(),
         TrayEvent::Menu(id) if id == "open" => handle.open(),
         TrayEvent::Menu(_) | TrayEvent::Activate { .. } => {
@@ -85,5 +86,5 @@ fn main() {
         }
         _ => {}
     });
-    app.run()
+    std::mem::forget(tray)
 }
