@@ -3,122 +3,98 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Hush: a quiet Markdown notebook for Mac</title>
-    <meta name="description" content="A keyboard-first Markdown notebook for Mac with sixteen painted themes. Your notes stay as plain files in your own folder." />
-    <meta name="theme-color" content="#10121b" />
-    <meta property="og:title" content="Hush: a quiet Markdown notebook for Mac" />
-    <meta property="og:description" content="Sixteen painted themes, Vim keys, and plain files in your own folder." />
-    <meta property="og:image" content="https://hush.srlgpta.xyz/shots/home-fuji-dusk.webp" />
+    <title>Hush, a quiet Markdown notebook for Mac</title>
+    <meta name="description" content="Hush is a keyboard-first Markdown notebook for Mac. Your notes stay plain files in your own folder. Free to download." />
+    <meta property="og:title" content="Hush, a quiet Markdown notebook for Mac" />
+    <meta property="og:description" content="Your notes stay plain files in your own folder. Free to download." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://hush.srlgpta.xyz/" />
+    <meta property="og:image" content="https://hush.srlgpta.xyz/card.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Hush home page under a painted comet at dusk." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://hush.srlgpta.xyz/" />
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;600&display=swap" />
+    <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="styles.css" />
-    <script defer src="app.js"></script>
+    <script src="themes.js"></script>
+    <script src="dress.js"></script>
   </head>
   <body>
-    <a class="skip" href="#main">Skip to content</a>
-    <header>
-      <a class="brand" href="/"><img src="hush.svg" width="22" height="22" alt="" />Hush</a>
-      <nav aria-label="Main">
-        <a href="#writing">Writing</a>
-        <a href="#keys">Keys</a>
-        <a href="Hush.dmg" download>Download</a>
-        <a class="mark" href="https://github.com/saral-gupta7/hush" aria-label="Hush on GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38l-.01-1.49c-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48l-.01 2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 8 0Z"/></svg></a>
-      </nav>
-    </header>
-
-    <main id="main">
+    <img class="art" data-art alt="" />
+    <nav>
+      <a class="name" href="/"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 10v4M8 7.5v9M12 4v16M16 7.5v9M20 10v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Hush</a>
+      <a class="git" href="https://github.com/saral-gupta7/hush" aria-label="Hush on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38l-.01-1.49c-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48l-.01 2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 8 0Z"/></svg></a>
+    </nav>
+    <main>
       <section class="hero">
-        <h1>A quiet room for your notes.</h1>
-        <div class="lead">
-          <p>Hush is a Markdown notebook for Mac. It opens on a painted landscape, runs from the keyboard, and keeps every note as a plain file in your own folder.</p>
-          <a class="btn" href="Hush.dmg" download>Download for Mac</a>
-          <span class="note">Free, macOS 15 or later</span>
+        <h1>A quiet place to write.</h1>
+        <p>Hush is a keyboard-first Markdown notebook for Mac. Your notes stay plain files in a folder you choose.</p>
+        <a class="get" href="Hush.dmg" download>Download for Mac</a>
+        <small>Free. Version 2.3.1, for macOS 15 or later.</small>
+      </section>
+
+      <fieldset class="themes">
+        <legend><b id="theme">Comet Fall</b> is one of 43 themes. Try another.</legend>
+        <div id="tiles"></div>
+      </fieldset>
+      <figure class="window big"><img data-shot="home" width="2065" height="1260" alt="Hush at home: a painted sky, a search field, folders and a list of notes." /></figure>
+
+      <section class="only">
+        <div>
+          <h2>Only the page</h2>
+          <p>Press ⌘. and the tabs, the status line and the art all go. They stay gone until you press it again.</p>
+          <button id="hush" type="button" aria-pressed="false"><kbd>⌘ .</kbd><span>Leave only the page</span></button>
+        </div>
+        <figure class="window">
+          <img data-shot="note" width="2065" height="1260" loading="lazy" alt="A note open in Hush, with its tab, status line and a trace of the painting." />
+          <img data-shot="page" id="bare" width="2065" height="1260" loading="lazy" alt="" />
+        </figure>
+      </section>
+
+      <section class="pair">
+        <div>
+          <figure class="window"><img data-shot="split" width="1408" height="960" loading="lazy" alt="A note on the left and an empty pane on the right, asking which note to open." /></figure>
+          <h2>Two notes, side by side</h2>
+          <p>⌘D opens a pane that asks which note it should hold. Up to six at once.</p>
+        </div>
+        <div>
+          <figure class="window"><img data-shot="find" width="1408" height="960" loading="lazy" alt="Searching for the word tea inside every note, with a preview." /></figure>
+          <h2>Find it by a word</h2>
+          <p>⌘K looks through names. ⇧⌘K looks inside every note.</p>
         </div>
       </section>
 
-      <div class="stage">
-        <picture>
-          <source media="(prefers-color-scheme: light)" srcset="art/fuji-dawn.webp" />
-          <img data-art src="art/fuji-dusk.webp" width="1800" height="592" alt="" />
-        </picture>
-        <div class="window">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="shots/home-fuji-dawn.webp" />
-            <img data-shot="home" src="shots/home-fuji-dusk.webp" width="2360" height="1560" fetchpriority="high" alt="Hush: a sidebar with pinned notes, folders and recent notes beside a home page with today’s date over a painted landscape" />
-          </picture>
-        </div>
-      </div>
-      <p class="scene-name"><b>Fuji Dusk</b> is one of sixteen themes. Pick another.</p>
-      <div class="scenes" role="radiogroup" aria-label="Theme"></div>
-
-      <section class="row" id="writing">
-        <div class="about">
-          <h2>Markdown without the marks</h2>
-          <p>Dashes become bullets and brackets become checkboxes as you type. Touch a word with the cursor and its Markdown comes back.</p>
-        </div>
-        <div class="page" role="img" aria-label="A note being typed. Its heading, bold text, bullets and checkboxes are drawn as they are written."></div>
+      <section class="facts">
+        <div><h3>Your files</h3><p>Ordinary Markdown in an ordinary folder. An Obsidian vault works as it is.</p></div>
+        <div><h3>Vim, or not</h3><p>Modes, counts, macros and text objects. Turn it off and just type.</p></div>
+        <div><h3>Quick note</h3><p>⇧⌘Space opens a small sheet over whatever you are doing.</p></div>
+        <div><h3>Pictures</h3><p>A picture shows as a picture. Drag a corner to resize it.</p></div>
+        <div><h3>Keys for everything</h3><p>Open, pin, rename and file notes without reaching for the mouse.</p></div>
+        <div><h3>Native</h3><p>Written in Rust. Works offline, with no account.</p></div>
       </section>
 
-      <section class="row">
-        <div class="about">
-          <h2>A few letters, and you’re there</h2>
-          <p>Press <kbd>⌘K</kbd> and type part of a name. If no note has that name, Return creates it. Try it here.</p>
+      <section class="install" id="install">
+        <div>
+          <h2>Install Hush</h2>
+          <p>The first launch takes one extra step, because Hush isn’t notarized by Apple yet.</p>
+          <a class="get" href="Hush.dmg" download>Download for Mac</a>
+          <small>64 MB, for Apple silicon and Intel.</small>
         </div>
-        <div class="finder">
-          <label><span aria-hidden="true">❯</span><input type="text" placeholder="note name…" aria-label="Find a note in this demo" autocomplete="off" autocapitalize="off" spellcheck="false" /><output></output></label>
-          <ul></ul>
-        </div>
+        <ol>
+          <li><h3>Move it in</h3><p>Open Hush.dmg and drag Hush to Applications.</p></li>
+          <li><h3>Open it once</h3><p>macOS will say it can’t check the app. Close that message.</p></li>
+          <li><h3>Allow it</h3><p>In System Settings, under Privacy &amp; Security, choose Open Anyway.</p></li>
+        </ol>
       </section>
-
-      <section class="row" id="keys">
-        <div class="about">
-          <h2>Hands on the keys</h2>
-          <p>Vim is built in, from counts and macros to <kbd>ZZ</kbd>, and it shares your clipboard. You can turn it off.</p>
-        </div>
-        <dl>
-          <div><dt>Find a note</dt><dd><kbd>⌘K</kbd></dd></div>
-          <div><dt>New note</dt><dd><kbd>⌘N</kbd></dd></div>
-          <div><dt>Home</dt><dd><kbd>⇧⌘H</kbd></dd></div>
-          <div><dt>Next tab</dt><dd><kbd>⌃⇥</kbd></dd></div>
-          <div><dt>Commands</dt><dd><kbd>⇧⌘P</kbd></dd></div>
-          <div><dt>Themes</dt><dd><kbd>⇧⌘T</kbd></dd></div>
-          <div><dt>Zoom</dt><dd><kbd>⌘=</kbd> <kbd>⌘−</kbd></dd></div>
-          <div><dt>All shortcuts</dt><dd><kbd>⌘/</kbd></dd></div>
-        </dl>
-      </section>
-
-      <section class="row" id="fonts">
-        <div class="about">
-          <h2>Your words, your font</h2>
-          <p>Paper Mono to begin with. Four more are included, and so is every font on your Mac.</p>
-          <div class="faces" role="group" aria-label="Font"></div>
-        </div>
-        <div class="specimen" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Type to try the font">The river turned into a long ribbon of broken orange light. Click here and write your own line.</div>
-      </section>
-
-      <section class="row">
-        <div class="about">
-          <h2>Your notes stay yours</h2>
-          <p>Point Hush at a folder you already have, such as an Obsidian vault, or start a new one. Plain .md files, no account, and it works offline.</p>
-          <a class="btn" href="Hush.dmg" download>Download for Mac</a>
-        </div>
-        <picture class="view">
-          <source media="(prefers-color-scheme: light)" srcset="art/fuji-dawn.webp" />
-          <img data-art src="art/fuji-dusk.webp" width="1800" height="592" loading="lazy" alt="" />
-        </picture>
-      </section>
-
-      <details>
-        <summary>If macOS blocks the first launch</summary>
-        <p>Apple hasn’t notarized Hush yet. Try to open it once, then go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
-      </details>
     </main>
     <footer>
       <span>Made by <a href="https://x.com/srlgpt_a">Saral Gupta</a></span>
-      <span class="links"><a href="https://github.com/saral-gupta7/hush">Source</a><a href="https://x.com/srlgpt_a">Twitter</a><span>Hush 1.7</span></span>
+      <span>Every painting is original, made for Hush.</span>
     </footer>
+    <img class="art end" data-art loading="lazy" alt="" />
+    <script src="app.js"></script>
   </body>
 </html>

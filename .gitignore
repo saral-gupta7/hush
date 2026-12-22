@@ -14,3 +14,6 @@ web/.vercel/
 
 # Release download served by the site, not committed
 web/Hush.dmg
+
+# Python
+__pycache__/

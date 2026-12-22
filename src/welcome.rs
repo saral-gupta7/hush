@@ -3,9 +3,8 @@ use super::*;
 use crate::finder::THEMES;
 use std::path::{Path, PathBuf};
 
-/// A choice of where notes live: picture, title, detail and what picking it does.
+/// A choice of where notes live: title, detail and what picking it does.
 struct Place {
-    icon: &'static Icon,
     title: String,
     detail: String,
     act: String,
@@ -22,7 +21,6 @@ fn places(s: &State) -> Vec<Place> {
     let fresh = Settings::default().root;
     let mut out = vec![];
     let choose = |title: &str| Place {
-        icon: &OPEN,
         title: title.into(),
         detail: "Any folder of Markdown files works".into(),
         act: "setup-pick".into(),
@@ -30,14 +28,12 @@ fn places(s: &State) -> Vec<Place> {
     if missing {
         out.push(choose("Choose a folder…"));
         out.push(Place {
-            icon: &RETRY,
             title: "Look again".into(),
             detail: "If it’s on a drive that wasn’t connected".into(),
             act: "retry".into(),
         })
     } else {
         out.push(Place {
-            icon: &PEN,
             title: "Start with a new folder".into(),
             detail: short(&fresh),
             act: format!("setup-root:{}", fresh.display()),
@@ -45,7 +41,6 @@ fn places(s: &State) -> Vec<Place> {
     }
     for path in s.known.iter().take(3) {
         out.push(Place {
-            icon: &FOLDER,
             title: path
                 .file_name()
                 .map_or("Folder".into(), |n| n.to_string_lossy().into_owned()),
@@ -56,7 +51,6 @@ fn places(s: &State) -> Vec<Place> {
     if missing {
         if !s.known.contains(&fresh) {
             out.push(Place {
-                icon: &PEN,
                 title: "Start with a new folder".into(),
                 detail: short(&fresh),
                 act: format!("setup-root:{}", fresh.display()),
@@ -67,19 +61,66 @@ fn places(s: &State) -> Vec<Place> {
     }
     out
 }
+/// The steps of the first run.
+const HELLO: usize = 0;
+const FOLDER_STEP: usize = 1;
+const VIEW: usize = 2;
+const CAPTURE: usize = 3;
+const TYPING: usize = 4;
+const STEPS: usize = 5;
+/// The themes offered at the start: a few of each kind. The picker has the rest.
+fn offered() -> Vec<&'static finder::Theme> {
+    [
+        "hush-dark",
+        "hush-light",
+        "tokyo-night",
+        "rose-pine",
+        "spider",
+        "nevermore",
+        "knight",
+        "grand",
+        "hunter",
+        "wisteria",
+        "railway",
+        "winter",
+    ]
+    .iter()
+    .filter_map(|id| THEMES.iter().find(|t| t.id == *id))
+    .collect()
+}
 fn count(s: &State) -> usize {
     match s.step {
         _ if s.model.page == "missing" => places(s).len(),
-        0 => places(s).len(),
-        1 => THEMES.len(),
+        HELLO => 1,
+        FOLDER_STEP => places(s).len(),
+        VIEW => offered().len(),
+        CAPTURE => jots(s).len(),
         _ => 2,
     }
+}
+/// Where quick captures can go: name, detail, and the folder, or `None` to choose one.
+fn jots(s: &State) -> Vec<(String, &'static str, Option<PathBuf>)> {
+    let mut out = vec![("Inbox".to_owned(), "One running note", Some(PathBuf::new()))];
+    let each = "A new note each time";
+    for name in ["Journal", "Daily", "Notes"] {
+        let dir = s.settings.root.join(name);
+        if dir.is_dir() {
+            out.push((name.into(), each, Some(dir)))
+        }
+    }
+    let set = &s.settings.jot;
+    if !set.as_os_str().is_empty() && !out.iter().any(|x| x.2.as_ref() == Some(set)) {
+        out.push((s.jot_place(), each, Some(set.clone())))
+    }
+    out.push(("Choose a folder…".into(), "", None));
+    out
 }
 impl State {
     /// Begin the first run.
     pub fn welcome(&mut self) {
         self.model.page = "welcome".into();
         self.step = 0;
+        self.calm = false;
         self.cursor = 0
     }
     /// Say the notes folder is gone and offer ways on.
@@ -97,11 +138,15 @@ impl State {
     fn go_step(&mut self, step: usize) {
         self.step = step;
         self.cursor = match step {
-            1 => THEMES
+            VIEW => offered()
                 .iter()
                 .position(|t| t.id == self.settings.theme)
                 .unwrap_or(0),
-            2 => self.settings.vim as usize,
+            CAPTURE => jots(self)
+                .iter()
+                .position(|x| x.2.as_ref() == Some(&self.settings.jot))
+                .unwrap_or(0),
+            TYPING => self.settings.vim as usize,
             _ => 0,
         }
     }
@@ -129,10 +174,14 @@ impl State {
             "setup-row" => {
                 self.cursor = id.parse().unwrap_or(0);
                 self.chose();
-                if self.step != 1 {
+                // A picture is worth a second look. The rest is a choice made.
+                if !matches!(self.step, VIEW | CAPTURE) || self.model.page == "missing" {
                     self.advance()
+                } else if self.step == CAPTURE && self.cursor + 1 == count(self) {
+                    self.pick_jot(tx)
                 }
             }
+            "setup-skip" => self.finish(),
             "setup-next" => {
                 self.chose();
                 self.advance()
@@ -150,30 +199,37 @@ impl State {
             return;
         }
         match self.step {
-            1 => {
-                self.settings.theme = THEMES[self.cursor.min(THEMES.len() - 1)].id.clone();
+            VIEW => {
+                self.settings.theme = offered()[self.cursor.min(offered().len() - 1)].id.clone();
                 self.apply_theme()
             }
-            2 => self.settings.vim = self.cursor == 1,
+            CAPTURE => {
+                if let Some((_, _, Some(dir))) = jots(self).into_iter().nth(self.cursor) {
+                    self.settings.jot = dir
+                }
+            }
+            TYPING => self.settings.vim = self.cursor == 1,
             _ => {}
         }
     }
     fn advance(&mut self) {
-        if self.model.page == "missing" || self.step == 0 {
+        if self.model.page == "missing" || self.step == FOLDER_STEP {
             if let Some(p) = places(self).into_iter().nth(self.cursor) {
                 self.action = p.act
             }
-        } else if self.step == 1 {
-            self.go_step(2)
-        } else {
+        } else if self.step == CAPTURE && self.cursor + 1 == count(self) {
+            self.action = "jot-pick".into()
+        } else if self.step == TYPING {
             self.finish()
+        } else {
+            self.go_step(self.step + 1)
         }
     }
     /// A folder was picked: go on with the first run, or straight back to work.
     fn place(&mut self, path: PathBuf) {
         self.settings.root = path;
         if self.model.page == "welcome" {
-            self.go_step(1)
+            self.go_step(VIEW)
         } else if let Err(e) = self.settle() {
             self.error = e.to_string()
         }
@@ -203,7 +259,15 @@ impl State {
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let n = count(s) as isize;
-    let grid = s.model.page == "welcome" && s.step == 1;
+    // Any new combination on the capture step becomes its shortcut.
+    if s.model.page == "welcome"
+        && s.step == CAPTURE
+        && let Some(keys) = crate::jot::recorded(e)
+    {
+        s.settings.shortcut = keys;
+        return true;
+    }
+    let grid = s.model.page == "welcome" && s.step == VIEW;
     let text = match &e.key {
         Key::Text(t) if !e.mods.cmd && !e.mods.ctrl => t.as_str(),
         _ => "",
@@ -248,218 +312,271 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     tx.instant();
     true
 }
-/// One choice: a picture, a title and a detail.
-fn option(s: &State, i: usize, sym: &'static Icon, title: &str, detail: &str, p: Palette) -> El {
+/// One choice on a line: its name, and a word about it.
+fn option(s: &State, i: usize, title: &str, detail: &str, p: Palette) -> El {
     let on = s.cursor == i;
-    let r = row()
+    let mut r = row()
         .key(format!("place-{i}"))
         .role("button")
         .label(title.to_owned())
         .w_full()
-        .h(54.)
-        .px(12.)
-        .gap(12.)
+        .h(46.)
+        .px(INSET)
+        .gap(16.)
         .radius(6.)
         .items_center()
-        .motion(tok::motion::SNAPPY)
-        .press_scale(0.99)
         .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}")))
         .child(
-            row()
-                .size(30., 30.)
-                .center()
-                .radius(5.)
-                .fill(if on { p.accent } else { p.ink.alpha(0.08) })
-                .child(icon(sym, 15.).color(if on { p.bg } else { p.soft })),
+            label(
+                title,
+                14.5,
+                if on { 540. } else { 440. },
+                if on { p.ink } else { p.body },
+            )
+            .min_w(0.),
         )
-        .child(
-            col()
-                .grow(1.)
-                .min_w(0.)
-                .gap(3.)
-                .child(label(title, 13.5, 580., p.ink).w_full())
-                .child(label(detail, 12., 420., p.soft).w_full()),
-        );
-    let r = if on {
-        r.child(chord("↵", 12., p.accent))
+        .child(space())
+        .child(label(detail, 13., 420., p.soft).min_w(0.));
+    r = if on {
+        r.fill(p.ink.alpha(0.07))
     } else {
-        r
+        r.hover_fill(p.hover)
     };
-    r.fill(p.pop.alpha(if p.light { 0.85 } else { 0.7 }))
-        .border(
-            1.,
-            if on {
-                p.accent.alpha(0.8)
-            } else {
-                p.ink.alpha(0.12)
-            },
-        )
+    r
+}
+/// The space text keeps from the edge of a highlight.
+const INSET: f32 = 14.;
+/// Height of the bar along the foot of these pages.
+const FOOT: f32 = 46.;
+/// The shortcut as large keys.
+fn keys_now(s: &State, p: Palette) -> El {
+    let shown = crate::jot::glyphs(&s.settings.shortcut);
+    let rest = shown.trim_start_matches(modifier);
+    let mut r = row().gap(8.).items_center().px(INSET);
+    let cap = |k: &str| {
+        row()
+            .h(44.)
+            .min_w(44.)
+            .px(14.)
+            .center()
+            .radius(7.)
+            .border(1., p.ink.alpha(0.16))
+            .child(label(k, 15., 480., p.ink))
+    };
+    for m in shown[..shown.len() - rest.len()].chars() {
+        r = r.child(cap(&m.to_string()))
+    }
+    r.child(cap(rest)).child(
+        label("Press new keys to change it", 13., 420., p.soft)
+            .ml(12.)
+            .min_w(0.),
+    )
 }
 fn swatches(s: &State, p: Palette, room: f32) -> El {
     let gap = 8.;
     let wide = ((room - gap * 3.) / 4.).floor();
     let mut grid = col().gap(gap);
-    for (r, chunk) in THEMES.chunks(4).enumerate() {
+    for (r, chunk) in offered().chunks(4).enumerate() {
         let mut line = row().gap(gap);
         for (c, t) in chunk.iter().enumerate() {
             let i = r * 4 + c;
-            let tone = |i: usize| hex(&t.colors[i]).unwrap();
-            let on = s.cursor == i;
-            let dots = row()
-                .gap(4.)
-                .child(el().size(7., 7.).radius(4.).fill(tone(5)))
-                .child(el().size(7., 7.).radius(4.).fill(tone(6)));
             line = line.child(
-                col()
+                swatch(t, s.cursor == i, (wide, 74.), p)
                     .key(format!("theme-{i}"))
-                    .role("button")
-                    .label(t.name.clone())
-                    .size(wide, 48.)
-                    .px(10.)
-                    .py(8.)
-                    .radius(5.)
-                    .justify_between()
-                    .fill(tone(0))
-                    .border(
-                        if on { 2. } else { 1. },
-                        if on { p.accent } else { tone(2).alpha(0.16) },
-                    )
-                    .motion(tok::motion::SNAPPY)
-                    .press_scale(0.97)
-                    .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}")))
-                    .child(label(&t.name, 11.5, 580., tone(2)).w_full())
-                    .child(dots),
+                    .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}"))),
             )
         }
         grid = grid.child(line)
     }
     grid
 }
+/// The first thing anyone sees: a room full of noise that falls quiet around the name.
+fn hello(s: &State, p: Palette, w: f32, h: f32) -> El {
+    const SIDE: i32 = 26;
+    const TALL: f32 = 76.;
+    let mut wave = row()
+        .key("wave")
+        .h(TALL)
+        .gap(5.)
+        .items_center()
+        .on_mount(|s: &mut State, _| s.calm = true);
+    for i in -SIDE..=SIDE {
+        let far = i.unsigned_abs() as f32 / SIDE as f32;
+        // What is left when it is quiet is the mark, and a dot for everything else.
+        let rest = crate::meter::MARK
+            .get((i + 2) as usize)
+            .map_or(4., |v| v * TALL * 0.62);
+        let x = i as f32;
+        let loud = ((x * 0.9).sin() * (x * 0.37 + 1.).cos() + (x * 1.7).sin() * 0.5).abs();
+        let loud = (TALL * loud * (1. - far * far * 0.8)).clamp(6., TALL);
+        let mark = i.abs() <= 2;
+        wave = wave.child(
+            el().w(4.)
+                .radius(2.)
+                .fill(if mark {
+                    p.accent
+                } else {
+                    p.ink.alpha(0.34 * (1. - far * 0.8))
+                })
+                // The middle settles first and the quiet spreads outwards.
+                .animated_height(
+                    if s.calm { rest } else { loud },
+                    rune::Spring::new(0.7 + far * 0.9, 0.),
+                ),
+        )
+    }
+    el().w_full().h_full().child(
+        col()
+            .absolute(0., (h - FOOT) * 0.5 - 120.)
+            .w(w)
+            .items_center()
+            .child(wave)
+            .child(label("Hush", 40., 600., p.ink).mt(34.))
+            .child(label("A quiet place to write.", 15., 420., p.soft).mt(8.)),
+    )
+}
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let missing = s.model.page == "missing";
-    let room = 520f32.min(w - 48.);
-    let deep = (h * 0.42).clamp(200., 360.);
+    let room = 520f32.min(w - 40.);
     let (title, body) = if missing {
         (
-            "Notes folder not found".to_owned(),
+            "Your notes folder isn’t there",
             format!(
-                "Hush looked for {} and it isn’t there. Hush hasn’t deleted anything.",
+                "Hush looked for {}. Nothing has been deleted.",
                 short(&s.settings.root)
             ),
         )
     } else {
         match s.step {
-            0 => (
-                "Welcome to Hush".to_owned(),
-                "Notes are plain Markdown files in a folder you own. Where should they live?"
-                    .into(),
+            HELLO => ("", String::new()),
+            FOLDER_STEP => (
+                "Where should your notes live?",
+                "Plain Markdown files, in a folder that stays yours.".into(),
             ),
-            1 => (
-                "Pick a view".to_owned(),
-                "Each theme has its own painting. Change it any time.".into(),
+            VIEW => (
+                "Choose a theme",
+                "Move through them to see each one. ⇧⌘T has many more.".into(),
+            ),
+            CAPTURE => (
+                "Catch a thought anywhere",
+                "Press these keys in any app and start typing.".into(),
             ),
             _ => (
-                "How do you like to type?".to_owned(),
-                "You can switch in Settings at any time.".into(),
+                "How do you like to type?",
+                "You can change your mind in Settings.".into(),
             ),
         }
     };
-    let mut choices = col().w_full().gap(8.);
-    if missing || s.step == 0 {
+    let mut choices = col().w_full().gap(2.);
+    if missing || s.step == FOLDER_STEP {
         for (i, o) in places(s).into_iter().enumerate() {
-            choices = choices.child(option(s, i, o.icon, &o.title, &o.detail, p))
+            choices = choices.child(option(s, i, &o.title, &o.detail, p))
         }
-    } else if s.step == 1 {
-        choices = choices.child(swatches(s, p, room))
-    } else {
+    } else if s.step == VIEW {
+        choices = choices.child(swatches(s, p, room - INSET * 2.).mx(INSET))
+    } else if s.step == CAPTURE {
         choices = choices
-            .child(option(
-                s,
-                0,
-                &TYPE,
-                "Like any other app",
-                "Click and type",
-                p,
-            ))
+            .child(keys_now(s, p).mb(22.))
+            .child(el().h(1.).mx(INSET).mb(10.).fill(p.line));
+        for (i, (name, what, _)) in jots(s).into_iter().enumerate() {
+            choices = choices.child(option(s, i, &name, what, p))
+        }
+    } else if s.step == TYPING {
+        choices = choices
+            .child(option(s, 0, "Like any other app", "Click and type", p))
             .child(option(
                 s,
                 1,
-                &KEYS,
                 "With Vim keys",
-                "Modes, motions and Neovim mappings",
+                "Modes, motions and your Neovim mappings",
                 p,
             ))
-            .child(
-                row()
-                    .w_full()
-                    .justify_center()
-                    .gap(if room > 440. { 24. } else { 14. })
-                    .pt(14.)
-                    .child(hint(&["⌘K"], "Find", p))
-                    .child(hint(&["⌘N"], "New note", p))
-                    .child(hint(&["⌘/"], "All keys", p)),
-            )
     }
-    let mut foot = row().w_full().h(40.).items_center();
+    let mut foot = editor::foot(s, p, w, h, FOOT).px(24.).gap(20.);
     if !missing {
-        let mut dots = row().gap(6.).items_center();
-        for i in 0..3 {
-            dots = dots.child(
-                el().size(if i == s.step { 18. } else { 6. }, 6.)
-                    .radius(3.)
-                    .fill(if i == s.step {
-                        p.accent
-                    } else {
-                        p.ink.alpha(0.2)
-                    })
-                    .motion(tok::motion::SNAPPY),
-            )
-        }
-        foot = foot.child(dots).child(space());
-        if s.step > 0 {
-            foot = foot.child(outline("Back", "setup-back", "esc", p).mr(8.))
-        }
-        foot = foot.child(solid(
-            if s.step == 2 { "Open Hush" } else { "Continue" },
-            "setup-next",
-            "↵",
-            p,
-        ))
+        // The mark fills up, a bar for each step.
+        let colors = std::array::from_fn(|i| {
+            if i <= s.step {
+                p.accent
+            } else {
+                p.ink.alpha(0.2)
+            }
+        });
+        foot = foot
+            .child(crate::meter::bars(18., colors).label(format!("Step {} of {STEPS}", s.step + 1)))
     }
-    let mut root = backdrop(col().key("welcome").w_full().h_full(), p);
-    if let Some(art) = library::banner(s, "auto", w, deep, p) {
-        root = root.child(art)
+    foot = foot.child(space());
+    let word = |id: &'static str, what: &str, key: &str, strong: bool| {
+        let mut r = row()
+            .key(id)
+            .role("button")
+            .label(what.to_owned())
+            .h(30.)
+            .gap(9.)
+            .items_center()
+            .on_press(move |s: &mut State| s.act(id))
+            .child(label(
+                what,
+                13.,
+                if strong { 520. } else { 440. },
+                if strong { p.ink } else { p.soft },
+            ));
+        if !key.is_empty() {
+            r = r.child(chord(key, 12., p.soft))
+        }
+        r
+    };
+    if !missing && s.step > HELLO {
+        foot = foot
+            .child(word("setup-back", "Back", "", false))
+            .child(word("setup-skip", "Skip", "", false))
     }
-    root.child(
+    foot = foot.child(word(
+        "setup-next",
+        match s.step {
+            _ if missing => "Choose",
+            HELLO => "Begin",
+            TYPING => "Open Hush",
+            _ => "Continue",
+        },
+        "↵",
+        true,
+    ));
+    let root = backdrop(el().key("welcome").w_full().h_full(), p);
+    let page = if !missing && s.step == HELLO {
+        el().key("setup").w_full().h_full().child(hello(s, p, w, h))
+    } else {
         col()
             .key("setup")
-            .w_full()
-            .h_full()
+            .absolute(0., 0.)
+            .size(w, h - FOOT)
             .items_center()
             .scroll(ScrollSpec::default())
             .child(
                 col()
                     .key(format!("step-{}", s.step))
                     .w(room)
-                    .pt(deep - 92.)
+                    .pt((h * 0.17).max(bar + 16.))
                     .pb(28.)
-                    .gap(20.)
+                    .gap(28.)
                     .child(
                         col()
                             .w_full()
-                            .gap(8.)
-                            .child(label(title, 28., 620., p.ink).w_full())
+                            .px(INSET)
+                            .gap(9.)
+                            .child(label(title, 26., 580., p.ink).w_full())
                             .child(
                                 text(body)
-                                    .font(font(13.5, 420.).lh(20.))
-                                    .color(p.body)
+                                    .font(font(14.5, 420.).lh(22.))
+                                    .color(p.soft)
                                     .wrap_anywhere()
                                     .w_full(),
                             ),
                     )
-                    .child(choices)
-                    .child(foot),
-            ),
-    )
-    .child(el().absolute(0., 0.).w_full().h(bar).window_drag())
+                    .child(choices),
+            )
+    };
+    root.child(page)
+        .child(foot)
+        .child(el().absolute(0., 0.).w_full().h(bar).window_drag())
 }

@@ -1,6 +1,10 @@
+[workspace]
+members = ["sky"]
+default-members = [".", "sky"]
+
 [package]
 name = "hush"
-version = "1.7.0"
+version = "2.3.1"
 edition = "2024"
 
 [dependencies]
@@ -14,6 +18,7 @@ regex = "1"
 trash = "5"
 notify = "8"
 plist = "1"
+sky = { path = "sky" }
 arboard = { version = "3", default-features = false }
 
 [profile.dev]
@@ -26,6 +31,11 @@ lto = "thin"
 [profile.dev.package.rune-image]
 opt-level = 3
 
-# Banners decode in every scene test.
+# Pictures decode in every scene test.
 [profile.dev.package.rune-jpeg]
 opt-level = 3
+
+# Paints Fuji, pixel by pixel.
+[profile.dev.package.sky]
+opt-level = 3
+

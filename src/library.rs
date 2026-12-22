@@ -1,85 +1,6 @@
-//! Home: the day, one search line, pinned notes as cards, then a compact index.
+//! Home: a meter of the days, a search line, and the notes.
 use super::*;
 
-/// Folder tabs under the title. Nested folders live in the folder picker.
-fn chips(s: &State, p: Palette, room: f32) -> El {
-    let mut r = row().items_center().gap(2.).key("chips");
-    let tops: Vec<&str> = s
-        .library
-        .folders
-        .iter()
-        .map(String::as_str)
-        .filter(|f| !f.contains('/'))
-        .collect();
-    // As many as fit on one line, leaving space for the picker.
-    let mut left = room - 180.;
-    let shown = tops
-        .iter()
-        .take_while(|f| {
-            left -= f.chars().count().min(16) as f32 * 7.8 + 26.;
-            left > 0.
-        })
-        .count();
-    for f in std::iter::once("").chain(tops.iter().copied().take(shown)) {
-        let on = s.model.folder == f;
-        let id = format!("filter:{f}");
-        let name = if f.is_empty() { "All" } else { f };
-        let mut chip = row()
-            .key(id.clone())
-            .role("button")
-            .label(format!("Show {name}"))
-            .h(26.)
-            .px(12.)
-            .radius(4.)
-            .items_center()
-            .hover_fill(p.hover)
-            .motion(tok::motion::SNAPPY)
-            .on_press(move |s: &mut State| s.act(&id));
-        if on {
-            chip = chip.fill(p.ink.alpha(0.08))
-        }
-        r = r.child(
-            chip.child(
-                label(
-                    name,
-                    12.5,
-                    if on { 600. } else { 470. },
-                    if on { p.ink } else { p.soft },
-                )
-                .max_w(150.),
-            ),
-        )
-    }
-    let nested = !s.model.folder.is_empty() && !tops.contains(&s.model.folder.as_str());
-    if tops.len() > shown || nested || !s.library.folders.is_empty() {
-        r = r.child(
-            button(
-                row()
-                    .items_center()
-                    .gap(4.)
-                    .child(label(
-                        if nested {
-                            s.model.folder.as_str()
-                        } else if tops.len() > shown {
-                            "More"
-                        } else {
-                            "Folders"
-                        },
-                        12.5,
-                        470.,
-                        if nested { p.accent } else { p.soft },
-                    ))
-                    .child(icon(&DOWN, 12.).color(p.soft)),
-                "folder",
-                "All folders  f",
-                p,
-            )
-            .h(26.)
-            .px(12.),
-        )
-    }
-    r
-}
 /// Text with the matched letters picked out.
 fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Palette) -> El {
     let spans = at
@@ -92,148 +13,83 @@ fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Pa
         .color(c)
         .truncate()
 }
-/// A group heading with its count.
-fn heading(name: &str, count: usize, p: Palette) -> El {
-    row()
-        .w_full()
-        .h(30.)
-        .px(12.)
-        .gap(8.)
-        .items_center()
-        .child(eyebrow(name, p))
-        .child(code(count.to_string(), 12., p.soft.alpha(0.6)))
-}
-fn press(e: El, i: usize) -> El {
-    e.role("button").on_press(move |s: &mut State| {
-        s.selected = Some(i);
-        s.act("open")
-    })
-}
-/// A note on the home page.
+/// A note's own line on the home page, and the space text keeps from the edge of a highlight. All
+/// text on the page starts that far in, all boxes and hairlines at the column's own edge.
 const TALL: f32 = 36.;
-/// One note per line: title, the start of its text, folder and date.
+const INSET: f32 = 12.;
+/// When a note was last touched, the way a person would put it.
+fn when(n: &Note) -> String {
+    n.date.replace(" AM", " am").replace(" PM", " pm")
+}
+/// One note per line: its title, the start of its text, its folder and when.
 fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
     let n = &s.model.notes[i];
-    let chosen = s.selected == Some(i);
-    let first = i == 0;
-    let mut block = col().w_full();
-    if first || s.model.notes[i - 1].group != n.group {
-        let count = s.model.notes[i..]
-            .iter()
-            .take_while(|x| x.group == n.group)
-            .count();
-        block = block.child(heading(&n.group, count, p).mt(if first { 0. } else { 22. }));
-    }
+    let command = n.folder == "Command";
     // Hover is a quiet fill. The keyboard cursor is a stronger one and never follows the pointer.
-    let mut line = press(
-        row()
-            .key(format!("row-{i}"))
-            .w_full()
-            .h(TALL)
-            .items_center()
-            .px(12.)
-            .gap(12.)
-            .radius(6.)
-            .hover_fill(p.hover)
-            .motion(tok::motion::SNAPPY)
-            .label(n.title.clone()),
-        i,
-    );
-    if chosen {
+    let mut line = row()
+        .key(format!("row-{i}"))
+        .role("button")
+        .label(n.title.clone())
+        .w_full()
+        .h(TALL)
+        .items_center()
+        .px(INSET)
+        .gap(16.)
+        .radius(6.)
+        .hover_fill(p.hover)
+        .on_press(move |s: &mut State| {
+            s.selected = Some(i);
+            s.act("open")
+        });
+    if s.selected == Some(i) {
         line = line.fill(p.ink.alpha(if p.light { 0.06 } else { 0.08 }))
     }
-    let wide = room > 620.;
-    let command = n.folder == "Command";
-    let title = marked(&n.title, &n.hits, 14., 500., p.ink, p);
-    line = if s.finding {
-        // Results are a name and a path, plus the matching line when searching inside notes.
-        let mut line = line.child(if n.line.is_empty() {
-            title.grow(1.).min_w(0.)
-        } else {
-            title.max_w(room * 0.44).shrink()
-        });
-        if !n.line.is_empty() {
-            line = line.child(
-                marked(&n.line, &n.marks, 13., 400., p.soft, p)
-                    .grow(1.)
-                    .flex_basis(0.)
-                    .min_w(0.),
-            )
-        }
-        if wide && !command && !n.folder.is_empty() {
-            line = line.child(code(&n.folder, 12.5, p.soft).max_w(220.))
-        }
-        return block.child(line);
-    } else if wide {
-        line.child(title.max_w(room * 0.44).shrink()).child(
-            label(&n.excerpt, 13., 400., p.soft.alpha(0.8))
+    let wide = room > 560.;
+    let title = marked(&n.title, &n.hits, 14., 520., p.ink, p);
+    let (more, at) = if s.finding {
+        (&n.line, n.marks.as_slice())
+    } else {
+        (&n.excerpt, [].as_slice())
+    };
+    line = if more.is_empty() || !wide && !s.finding {
+        line.child(title.grow(1.).min_w(0.))
+    } else {
+        line.child(title.max_w(room * 0.42).shrink()).child(
+            marked(more, at, 13., 400., p.soft, p)
                 .grow(1.)
                 .flex_basis(0.)
                 .min_w(0.),
         )
-    } else {
-        line.child(title.grow(1.).min_w(0.))
     };
-    let folder = n.folder.rsplit('/').next().unwrap_or("");
-    let place = if wide && !folder.is_empty() && s.model.folder.is_empty() {
-        format!("{folder} · {}", n.date)
-    } else {
-        n.date.clone()
-    };
-    block.child(line.child(code(place, 12.5, p.soft).max_w(240.)))
-}
-/// Notes touched on each of the last 30 days, oldest first.
-fn month(s: &State) -> [usize; 30] {
-    if s.demo {
-        return [
-            1, 0, 2, 3, 0, 0, 1, 4, 2, 0, 1, 1, 0, 3, 5, 2, 0, 0, 1, 2, 6, 3, 1, 0, 2, 4, 3, 1, 2,
-            7,
-        ];
-    }
-    let mut out = [0; 30];
-    let today = chrono::Local::now().date_naive();
-    for t in s.library.notes.iter().filter_map(|n| n.modified) {
-        let day = chrono::DateTime::<chrono::Local>::from(t).date_naive();
-        if let Ok(ago @ 0..30) = usize::try_from((today - day).num_days()) {
-            out[29 - ago] += 1
+    if !command {
+        // Two columns that keep their place whatever is in them.
+        let folder = n.folder.rsplit('/').next().unwrap_or("");
+        if wide && s.model.folder.is_empty() {
+            line = line.child(code(folder, 12.5, p.soft).w(92.))
         }
+        line = line.child(code(when(n), 12.5, p.soft).align(rune::Align::End).w(62.))
     }
-    out
-}
-/// Thirty strokes, one per day, taller when more notes were touched.
-fn strokes(s: &State, p: Palette) -> El {
-    let days = month(s);
-    let most = days.iter().copied().max().unwrap_or(0).max(1) as f32;
-    let mut r = row()
-        .key("month")
-        .label("Notes edited over the last 30 days")
-        .help("Notes edited over the last 30 days")
-        .h(30.)
-        .mb(3.)
-        .items_end()
-        .gap(4.);
-    for (i, &n) in days.iter().enumerate() {
-        let c = if i == 29 {
-            p.accent
-        } else {
-            p.ink.alpha(if n == 0 { 0.22 } else { 0.55 })
-        };
-        // Square root keeps one busy day from flattening the rest.
-        let tall = if n == 0 {
-            3.
-        } else {
-            7. + 23. * (n as f32 / most).sqrt()
-        };
-        r = r.child(el().size(2., tall).radius(1.).fill(c))
+    let first = i == 0 || s.model.notes[i - 1].group != n.group;
+    let mut out = col().w_full();
+    if first && !s.finding && !command {
+        out = out.child(
+            row()
+                .w_full()
+                .h(28.)
+                .mt(if i == 0 { 8. } else { 18. })
+                .px(INSET)
+                .items_center()
+                .child(eyebrow(&n.group, p)),
+        )
     }
-    r
+    out.child(line)
 }
 /// Switches searching inside notes on and off, beside the query.
 pub fn inside(s: &State, p: Palette) -> El {
-    let on = s.settings.inside;
+    let on = s.deep;
     let mut b = button(
         icon(&INSIDE, 14.).color(if on { p.accent } else { p.soft }),
-        "inside",
+        "deep",
         "Search inside notes  ⇧⌘K",
         p,
     )
@@ -245,18 +101,35 @@ pub fn inside(s: &State, p: Palette) -> El {
     }
     b
 }
+/// What stands before the query: a prompt, or the name of the mode when it isn't for typing.
+pub fn sigil(s: &State, p: Palette) -> El {
+    if !s.easy {
+        return text("❯").font(mono(14., 700.)).color(p.accent);
+    }
+    row()
+        .key("search-mode")
+        .h(20.)
+        .px(8.)
+        .radius(6.)
+        .center()
+        .fill(p.accent)
+        .child(label("Normal", 11.5, 620., p.bg))
+}
 /// The query field, shared by home and the finder.
-pub fn query(s: &State, key: &'static str, hint: &str, p: Palette) -> El {
-    text_input(&s.search, font(13., 450.))
+pub fn query(s: &State, key: &'static str, hint: &str, size: f32, p: Palette) -> El {
+    text_input(&s.search, font(size, 440.))
         .label("Find a note")
         .key(key)
         .autofocus()
         .single_line()
         .placeholder(hint.to_owned(), p.soft.alpha(0.8))
         .color(p.ink)
-        .caret(p.accent, p.accent.alpha(0.28))
+        .caret(
+            p.accent.alpha(if s.easy { 0. } else { 1. }),
+            p.accent.alpha(0.28),
+        )
         .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-        .caret_blink(false)
+        .caret_blink(s.settings.blink)
         .on_edit(|s: &mut State| &mut s.search)
         .on_input_key(workspace::keys)
         .on_input_change(|s: &mut State, tx| {
@@ -272,231 +145,377 @@ pub fn query(s: &State, key: &'static str, hint: &str, p: Palette) -> El {
         .min_w(0.)
 }
 /// The search line: the way into every note, and into a new one.
-fn search(s: &State, p: Palette, room: f32) -> El {
-    const TALL: f32 = 36.;
-    let act = |sym: &'static Icon, what: &'static str, keys: &str, id: &'static str| {
-        let mut r = row()
-            .items_center()
-            .gap(7.)
-            .child(icon(sym, 14.).color(p.soft));
-        if room > 700. {
-            r = r.child(label(what, 12.5, 480., p.body))
-        }
-        if room > 480. {
-            r = r.child(chord(keys, 11., p.soft))
-        }
-        button(r, id, what, p).h(TALL).px(12.)
-    };
-    let mut line = row()
+fn search(s: &State, p: Palette) -> El {
+    const SIZE: f32 = 14.;
+    let line = row()
         .key("find")
-        .grow(1.)
-        .min_w(0.)
-        .h(TALL)
-        .px(12.)
-        .gap(9.)
+        .w_full()
+        .h(40.)
+        .pl(INSET)
+        .pr(INSET)
+        .gap(10.)
         .radius(8.)
         .items_center()
-        .fill(p.pop.alpha(if p.light { 0.9 } else { 0.8 }))
-        .motion(tok::motion::SNAPPY)
-        .child(text("❯").font(mono(12.5, 700.)).color(p.accent));
-    line = if s.finding {
-        let count = if s.model.query.starts_with('>') {
-            s.model.notes.len().to_string()
+        .fill(if p.light { p.pop } else { p.ink.alpha(0.025) })
+        .border(
+            1.,
+            if s.finding {
+                p.accent.alpha(0.7)
+            } else {
+                p.ink.alpha(0.14)
+            },
+        )
+        .child(if s.easy {
+            sigil(s, p)
         } else {
-            format!("{}/{}", s.model.notes.len(), s.library.notes.len())
-        };
-        line.border(1., p.accent.alpha(0.55))
-            .child(query(s, "home-query", "Find a note", p).h(17.2))
-            .child(code(count, 11., p.soft))
-            .child(inside(s, p))
-            .child(code("esc", 11., p.soft))
-    } else {
-        line.border(1., p.ink.alpha(0.07))
+            icon(&FIND, 14.).color(if s.finding { p.accent } else { p.soft })
+        });
+    if !s.finding {
+        return line
             .role("button")
             .label("Find a note")
-            .hover_fill(p.pop.mix(p.ink, 0.05))
+            .hover_border(p.ink.alpha(0.26))
             .on_press(|s: &mut State| s.act("find"))
-            .child(label("Find a note", 13., 450., p.soft).grow(1.).min_w(0.))
-            .child(chord("⌘K", 11., p.soft))
-    };
-    let bar = row()
-        .key("actions")
-        .w_full()
-        .items_center()
-        .gap(4.)
-        .child(line);
-    // The sidebar has these already.
-    if p.framed {
-        return bar;
+            .child(
+                label("Find or start a note", SIZE, 420., p.soft)
+                    .grow(1.)
+                    .min_w(0.),
+            )
+            .child(chord("⌘K", 12., p.soft));
     }
-    bar.child(act(&PEN, "New note", "⌘N", "new"))
-        .child(act(&OPEN, "Open folder", "⇧⌘O", "vault"))
+    let count = if s.model.query.starts_with('>') {
+        s.model.notes.len().to_string()
+    } else {
+        format!("{} of {}", s.model.notes.len(), s.library.notes.len())
+    };
+    line.child(query(s, "home-query", "Find or start a note", SIZE, p).h(SIZE * 1.32))
+        .child(code(count, 12., p.soft))
+        .child(inside(s, p))
 }
-pub fn banner(s: &State, id: &str, w: f32, h: f32, p: Palette) -> Option<El> {
-    let px = s.banner(id)?;
-    Some(
-        el().key("banner")
-            .absolute(0., 0.)
-            .size(w, h)
-            .pixels_fit(&px, rune::SurfaceFit::Fill)
-            .mask_fade_y(0., if p.light { 0.7 } else { 0.55 }),
-    )
+/// Your own picture across the top of a page. `note` is true over a note.
+pub fn banner(s: &State, w: f32, h: f32, p: Palette, note: bool) -> Option<El> {
+    let (name, key) = if note {
+        let n = s.current.as_ref()?;
+        (s.note_banner()?, s.note_key(&n.id))
+    } else {
+        (s.home_banner()?, pictures::HOME.to_owned())
+    };
+    let px = s.own_banner(name)?;
+    let e = el()
+        .key("banner")
+        .absolute(0., 0.)
+        .size(w, h)
+        .child(pictures::crop(&px, s.frame(&key), w, h));
+    Some(if s.framing.as_ref().is_some_and(|f| f.key == key) {
+        e.child(pictures::framing(s, &px, w, h, p))
+    } else {
+        e
+    })
 }
+impl State {
+    /// How many notes the folder on show holds.
+    fn shown(&self) -> usize {
+        self.library
+            .notes
+            .iter()
+            .filter(|n| std::path::Path::new(&n.folder).starts_with(&self.model.folder))
+            .count()
+    }
+}
+/// What stands in for the list when there is nothing in it.
+fn nothing(s: &State, room: f32, p: Palette) -> El {
+    let middle = col().key("empty").w_full().grow(1.).items_center();
+    if s.loading {
+        return middle
+            .justify_center()
+            .child(label("Opening notes…", 13.5, 440., p.soft));
+    }
+    if s.finding {
+        let q = s.model.query.trim();
+        if q.starts_with('>') {
+            return middle
+                .pt(40.)
+                .child(label("No such command", 13.5, 440., p.soft));
+        }
+        return middle.pt(40.).gap(12.).child(button(
+            row()
+                .gap(10.)
+                .items_center()
+                .child(label(format!("Start “{q}”"), 14., 520., p.ink).max_w(room * 0.7))
+                .child(chord("↵", 12., p.soft)),
+            "create",
+            "Create note",
+            p,
+        ));
+    }
+    if s.only.is_some() {
+        return middle.pt(48.).gap(12.).child(label(
+            "Nothing from that day in this folder",
+            13.5,
+            440.,
+            p.soft,
+        ));
+    }
+    middle
+        .justify_center()
+        .pb(40.)
+        .gap(8.)
+        .child(label(&s.quip.0, 19., 580., p.ink))
+        .child(
+            text(s.quip.1.clone())
+                .font(font(14., 420.).lh(21.))
+                .color(p.soft)
+                .align(rune::Align::Center)
+                .max_w(room),
+        )
+}
+/// The bar along the foot of home: the folder of notes, and what can be asked for.
+fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
+    let n = s.library.notes.len();
+    let cell = |id: &'static str, what: &'static str| {
+        row()
+            .key(format!("foot-{id}"))
+            .role("button")
+            .label(what)
+            .h(24.)
+            .px(9.)
+            .gap(8.)
+            .radius(6.)
+            .items_center()
+            .hover_fill(p.hover)
+            .press_scale(0.97)
+            .motion(tok::motion::SNAPPY)
+            .on_press(move |s: &mut State| s.act(id))
+    };
+    let press = |id, what, keys: &str| {
+        cell(id, what)
+            .child(label(what, 12., 440., p.soft))
+            .child(chord(keys, 11., p.soft.alpha(0.75)))
+    };
+    let mut bar = editor::foot(s, p, w, h, editor::LOW).px(10.).gap(4.);
+    // The open sidebar has the folder's name at its own foot.
+    if !p.framed {
+        bar = bar.child(
+            cell("folder", "Folders")
+                .help(airy("Folders  f"))
+                .min_w(0.)
+                .shrink()
+                .child(icon(&FOLDER, 13.).color(p.soft))
+                .child(label(s.vault_name(), 12., 500., p.body).min_w(0.)),
+        )
+    }
+    bar = bar
+        .child(
+            code(
+                match n {
+                    0 => "No Markdown files".to_owned(),
+                    1 => "1 note".to_owned(),
+                    n => format!("{n} notes"),
+                },
+                12.,
+                p.soft,
+            )
+            .px(6.),
+        )
+        .child(space());
+    if w > 560. {
+        bar = bar.child(press("keys", "Shortcuts", "⌘/"))
+    }
+    bar.child(press("more", "Settings", "⌘,"))
+}
+/// The folders in sight, side by side on the hairline over the list. Each answers to its number, and
+/// the way back up stands before them.
+fn folders(s: &State, room: f32, p: Palette) -> El {
+    let mut line = row().key("chips").w_full().h(38.).gap(20.).px(INSET).child(
+        el().pin(Some(0.), None, Some(0.), Some(0.))
+            .h(1.)
+            .fill(p.line),
+    );
+    let (base, inner) = s.rail();
+    let mut left = room - INSET * 2.;
+    if !base.is_empty() {
+        let up = workspace::parent(base);
+        let name = match up {
+            "" => "All",
+            up => up.rsplit('/').next().unwrap_or(up),
+        };
+        left -= name.chars().count().min(18) as f32 * 7.4 + 40.;
+        let act = format!("filter:{up}");
+        line = line.child(
+            row()
+                .key("folder-up")
+                .role("button")
+                .label(format!("Back to {name}"))
+                .help(airy("Up a folder  esc"))
+                .h_full()
+                .gap(7.)
+                .items_center()
+                .on_press(move |s: &mut State| s.act(&act))
+                .child(icon(&BACK, 11.).color(p.soft))
+                .child(label(name, 13., 440., p.soft).max_w(140.)),
+        )
+    }
+    for (i, f) in std::iter::once(base).chain(inner).enumerate() {
+        let name = match f {
+            "" => "All",
+            f => f.rsplit('/').next().unwrap_or(f),
+        };
+        let numbered = (1..10).contains(&i);
+        left -= name.chars().count().min(18) as f32 * 7.4 + if numbered { 34. } else { 20. };
+        if left < 0. {
+            break;
+        }
+        let on = s.model.folder == f;
+        let act = format!("filter:{f}");
+        let mut cell = row()
+            .key(act.clone())
+            .role("tab")
+            .label(format!("Show {name}"))
+            .h_full()
+            .gap(6.)
+            .items_center()
+            .on_press(move |s: &mut State| s.act(&act));
+        if numbered {
+            cell = cell.child(code(i.to_string(), 11., p.soft.alpha(0.6)))
+        }
+        cell = cell.child(
+            label(
+                name,
+                13.,
+                if on { 520. } else { 440. },
+                if on { p.ink } else { p.soft },
+            )
+            .max_w(140.),
+        );
+        if on {
+            cell = cell.child(
+                el().pin(Some(0.), None, Some(0.), Some(0.))
+                    .h(1.5)
+                    .fill(p.ink),
+            )
+        }
+        line = line.child(cell)
+    }
+    line
+}
+/// How softly the list ends over the footer, and the room between the two.
+const FADE: f32 = 64.;
+const GAP: f32 = 10.;
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
-    let m = &s.model;
-    let room = (w - 56.).min(760.);
-    let pad = (w - room) * 0.5;
-    let mut root = backdrop(col().key("library").w_full().h_full(), p);
-    let deep = (h * 0.36).clamp(210., 300.);
-    let art = banner(s, &s.settings.banner, w, deep, p);
-    let top = if art.is_some() { deep - 104. } else { 72. };
-    if let Some(art) = art {
-        root = root.child(art)
+    let room = (w - 48.).min(760.).round();
+    let pad = ((w - room) * 0.5).round();
+    let art = s
+        .sky_height(w, h, bar)
+        .and_then(|tall| Some((worlds::over_home(s, w, tall, bar, p)?, tall)));
+    let mut page = col().w_full().h_full().pb(editor::LOW + GAP);
+    let mut top = bar + 44.;
+    let over = art.is_some();
+    if let Some((art, tall)) = art {
+        page = page.child(art);
+        // The title begins where the picture has all but gone.
+        top = tall + if s.home_banner().is_some() { 26. } else { 4. }
     }
-    let vault = s
-        .settings
-        .root
-        .file_name()
-        .map_or("Vault".into(), |x| x.to_string_lossy().into_owned());
-    let count = m.notes.len();
-    let total = if s.finding {
-        s.library.notes.len()
+    let folder = &s.model.folder;
+    let name = if !folder.is_empty() {
+        folder.rsplit('/').next().unwrap_or(folder).to_owned()
+    } else if over {
+        let day = chrono::Local::now();
+        day.format(if room > 460. {
+            "%A, %-d %B"
+        } else {
+            "%a, %-d %b"
+        })
+        .to_string()
     } else {
-        count
+        "All notes".to_owned()
     };
-    let meta = format!(
-        "{total} note{} in {vault}",
-        if total == 1 { "" } else { "s" }
-    );
-    // Home is titled with the day; a folder with its name.
-    let title = if m.folder.is_empty() {
-        chrono::Local::now()
-            .format(if room > 560. {
-                "%A, %-d %B"
-            } else {
-                "%a, %-d %b"
-            })
-            .to_string()
+    let inner = room - INSET * 2.;
+    // The meter stands in for the picture, in a window tall enough to leave the list its room.
+    let meter = !over && h >= 560. && !s.library.notes.is_empty();
+    let facts = if folder.is_empty() || s.only.is_some() {
+        meter::reading(s, p)
     } else {
-        m.folder.rsplit('/').next().unwrap_or(&m.folder).to_owned()
+        let n = s.shown();
+        code(
+            format!("{n} note{}", if n == 1 { "" } else { "s" }),
+            13.,
+            p.soft,
+        )
     };
-    let mut head = row().w_full().px(12.).items_end().gap(20.).child(
-        col()
-            .grow(1.)
-            .min_w(0.)
-            .gap(5.)
-            .child(label(title, 26., 600., p.ink).w_full())
-            .child(code(meta, 13., p.soft)),
-    );
-    if room > 560. {
-        head = head.child(strokes(s, p))
-    }
-    let mut upper = col()
+    let name = label(name, 25., 600., p.ink).min_w(0.);
+    let line = if room > 620. {
+        row()
+            .gap(20.)
+            .items_baseline()
+            .child(name.grow(1.))
+            .child(facts)
+    } else {
+        col().gap(4.).child(name).child(facts)
+    };
+    let mut head = col()
         .w_full()
         .px(pad)
         .pt(top)
-        .pb(18.)
+        .child(line.w_full().px(INSET));
+    if meter {
+        head = head.child(row().px(INSET).pt(22.).child(meter::days(s, inner, p)))
+    }
+    head = head.child(search(s, p).mt(if meter { 22. } else { 16. }));
+    let tops = s.library.folders.iter().any(|f| !f.contains('/'));
+    if !p.framed && tops && !s.finding {
+        head = head.child(folders(s, room, p).mt(10.))
+    } else {
+        head = head.child(el().h(6.))
+    }
+    let list = (h - top - editor::LOW - GAP - if meter { 330. } else { 130. }).max(FADE * 2.);
+    page = page
         .child(head)
-        .child(search(s, p, room).mt(18.));
-    if !p.framed {
-        upper = upper.child(chips(s, p, room).mt(10.))
-    }
-    root = root.child(upper);
-    if s.loading && m.notes.is_empty() {
-        return root
-            .child(col().w_full().grow(1.).center().child(label(
-                "Opening notes…",
-                13.5,
-                460.,
-                p.soft,
-            )))
-            .child(toolbar(s, p, w, bar));
-    }
-    if m.notes.is_empty() && s.finding {
-        let q = m.query.trim();
-        let command = q.starts_with('>');
-        let mut none = col()
-            .key("empty")
-            .w_full()
-            .grow(1.)
-            .items_center()
-            .pt(36.)
-            .gap(10.)
-            .child(label(
-                if command {
-                    "No such command"
+        .child(
+            col()
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .px(pad)
+                .child(if s.model.notes.is_empty() {
+                    nothing(s, room, p)
                 } else {
-                    "No note by that name"
-                },
-                13.,
-                460.,
-                p.soft,
-            ));
-        if !command && !q.is_empty() {
-            none = none.child(button(
-                row()
-                    .gap(8.)
-                    .items_center()
-                    .child(label(format!("Create “{q}”"), 13., 560., p.accent).max_w(room * 0.7))
-                    .child(keycap("↵", p)),
-                "create",
-                "Create note",
-                p,
-            ))
-        }
-        return root.child(none).child(toolbar(s, p, w, bar));
+                    col()
+                        .key("entries")
+                        .grow(1.)
+                        .min_h(0.)
+                        .w_full()
+                        .scroll(ScrollSpec::default())
+                        .scroll_margin(FADE * 0.8)
+                        .mask_fade_y(0., FADE / list)
+                        .child(
+                            col()
+                                .w_full()
+                                .pt(if s.finding { 2. } else { 0. })
+                                .pb(FADE)
+                                .growth(rune::GrowthSpec::default())
+                                .virtual_rows(
+                                    s.model.notes.len(),
+                                    TALL,
+                                    |_: &State, i| format!("entry-{i}").into(),
+                                    move |s: &State, i| entry(s, i, room, p),
+                                ),
+                        )
+                }),
+        );
+    // What slides under the footer goes out of focus first.
+    if !s.model.notes.is_empty() {
+        page = page.child(
+            el().absolute(0., h - editor::LOW - GAP - FADE * 0.7)
+                .size(w, FADE * 0.7 + GAP)
+                .inert()
+                .backdrop_blur(BackdropBlur::new(5.))
+                .mask_fade_y(0.8, 0.),
+        )
     }
-    if m.notes.is_empty() {
-        return root
-            .child(
-                col()
-                    .key("empty")
-                    .w_full()
-                    .center()
-                    .grow(1.)
-                    .gap(8.)
-                    .pb(60.)
-                    .child(label(
-                        if m.folder.is_empty() {
-                            "Nothing here yet"
-                        } else {
-                            "This folder is empty"
-                        },
-                        15.,
-                        600.,
-                        p.ink,
-                    ))
-                    .child(label(
-                        "Plain Markdown files, saved as you type.",
-                        12.5,
-                        440.,
-                        p.soft,
-                    )),
-            )
-            .child(toolbar(s, p, w, bar));
-    }
-    root.child(
-        col()
-            .key("entries")
-            .grow(1.)
-            .min_h(0.)
-            .w_full()
-            .px(pad)
-            .mb(20.)
-            .scroll(ScrollSpec::default())
-            .mask_fade_y(0.02, 0.05)
-            .child(
-                col()
-                    .w_full()
-                    .pb(28.)
-                    .growth(rune::GrowthSpec::default())
-                    .virtual_rows(
-                        count,
-                        TALL,
-                        |_: &State, i| format!("entry-{i}").into(),
-                        move |s: &State, i| entry(s, i, room, p),
-                    ),
-            ),
-    )
-    .child(toolbar(s, p, w, bar))
+    el().key("library")
+        .w_full()
+        .h_full()
+        .child(page)
+        .child(toolbar(s, p, w, bar))
+        .child(footer(s, p, w, h))
 }

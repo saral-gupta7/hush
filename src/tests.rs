@@ -75,18 +75,22 @@ fn headless_finder_to_editor_and_back() {
 #[test]
 fn headless_modal_focus_and_themes() {
     let mut win = Window::new();
-    win.click("theme");
+    win.0.update(|s, _| s.act("theme"));
+    win.step();
+    win.step();
     assert!(win.0.find("dialog-theme").is_some());
     // The current theme is listed first and holds the cursor.
     assert_eq!(win.0.state.pick, 0);
-    assert_eq!(win.0.state.picked().as_deref(), Some("fuji-dusk"));
+    assert_eq!(win.0.state.picked().as_deref(), Some("hush-dark"));
     win.type_keys("tokyo");
     win.click("pick-0");
     assert!(win.0.state.panel.is_empty());
     assert_eq!(win.0.state.settings.theme, "tokyo-night");
-    win.click("more");
-    // Up from the first row wraps to the bottom of the sheet: Shortcuts, then Quick capture.
-    win.type_keys("kk\n");
+    win.click("foot-more");
+    assert_eq!(win.0.state.panel, "more");
+    win.0.update(|s, _| s.act("capture"));
+    win.step();
+    win.step();
     win.type_keys("書く");
     assert_eq!(win.0.state.capture.text, "書く");
     win.send(Key::Escape);
@@ -317,7 +321,7 @@ fn headless_commands_and_reading_mode() {
     win.type_keys("Hush\x1b mr");
     assert!(win.0.state.reading);
     assert!(win.0.find("editor").is_none());
-    win.click("reading");
+    win.click("mode");
     win.type_keys("A!");
     assert!(win.0.state.edit.text.contains("Hush!"))
 }
@@ -326,8 +330,8 @@ fn headless_commands_and_reading_mode() {
 fn headless_all_palettes_and_long_vault() {
     let mut win = Window::new();
     let list: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../web/themes.json")).unwrap();
-    assert_eq!(list.len(), 16);
+        serde_json::from_str(include_str!("../assets/themes.json")).unwrap();
+    assert_eq!(list.len(), 43);
     for t in list {
         let id = t["id"].as_str().unwrap();
         win.0
@@ -388,7 +392,7 @@ fn headless_picker_previews_and_reverts() {
     win.send(Key::Down);
     assert_ne!(win.0.state.model.colors, before, "arrow keys preview live");
     assert_eq!(
-        win.0.state.settings.theme, "fuji-dusk",
+        win.0.state.settings.theme, "hush-dark",
         "nothing is saved while previewing"
     );
     win.send(Key::Escape);
@@ -454,27 +458,20 @@ fn headless_settings_keyboard_and_glass() {
     let mut win = Window::new();
     win.send(Key::Command(','));
     assert_eq!(win.0.state.panel, "more");
-    assert!(win.0.state.settings.glass);
-    // Theme, theme grid, font, banner, then Glass.
-    win.type_keys("jjjj");
-    win.send(Key::Enter);
     assert!(!win.0.state.settings.glass);
+    // The theme and the grid, then Glass at the end of Appearance.
+    win.type_keys("jjjjjjjjj");
+    win.send(Key::Enter);
+    assert!(win.0.state.settings.glass);
     // Let the sheet finish scrolling to the highlighted row.
     for i in 1..40 {
         win.0.frame(i as f64 * 0.05);
     }
     win.click("sheet-more/glass");
-    assert!(win.0.state.settings.glass);
-    win.type_keys("k");
-    let banner = win.0.state.settings.banner.clone();
+    assert!(!win.0.state.settings.glass);
+    win.type_keys("kkkkkkk");
     win.send(Key::Right);
-    assert_ne!(win.0.state.settings.banner, banner, "h/l steps the banner");
-    win.type_keys("k");
-    win.send(Key::Right);
-    assert_eq!(
-        win.0.state.settings.font, "Geist Mono",
-        "h/l steps the font"
-    );
+    assert_eq!(win.0.state.settings.font, "Inter", "h/l steps the font");
     win.type_keys("k");
     let before = win.0.state.settings.theme.clone();
     win.send(Key::Right);
@@ -625,7 +622,7 @@ fn headless_shortcuts_for_commands_home_size_and_trash() {
     assert_eq!(win.0.state.settings.zoom, 1.);
     assert_eq!(win.0.state.settings.size, size - 1.);
     chord(&mut win, Key::Text("0".into()), false, true);
-    assert_eq!(win.0.state.settings.size, 17.);
+    assert_eq!(win.0.state.settings.size, 16.);
     // Home clears a folder filter.
     win.0
         .update(|s, tx| s.dispatch("filter:Travel", tx).unwrap());
@@ -646,11 +643,6 @@ fn headless_shortcuts_for_commands_home_size_and_trash() {
     win.type_keys("j");
     win.send(Key::Enter);
     assert_eq!(win.0.state.model.folder, win.0.state.library.folders[0]);
-    // Notes can carry their own banner.
-    win.0.update(|s, _| s.demo_editor());
-    win.step();
-    chord(&mut win, Key::Command('b'), true, false);
-    assert_eq!(win.0.state.note_banner(), "fuji-dusk");
 }
 #[test]
 fn headless_removed_note_goes_home_with_a_notice() {
@@ -740,31 +732,18 @@ fn headless_font_picker_previews_applies_and_reverts() {
     let mut win = Window::new();
     win.0.update(|s, tx| s.dispatch("font", tx).unwrap());
     win.step();
-    assert_eq!(win.0.state.picked().as_deref(), Some("Paper Mono"));
+    assert_eq!(win.0.state.picked().as_deref(), Some("Geist"));
     win.send(Key::Down);
-    assert_eq!(win.0.state.face, "Geist Mono", "arrows preview the font");
-    assert_eq!(win.0.state.settings.font, "Paper Mono");
+    assert_eq!(win.0.state.face, "Inter", "arrows preview the font");
+    assert_eq!(win.0.state.settings.font, "Geist");
     win.send(Key::Escape);
-    assert_eq!(win.0.state.face, "Paper Mono", "escape restores it");
+    assert_eq!(win.0.state.face, "Geist", "escape restores it");
     win.0.update(|s, tx| s.dispatch("font", tx).unwrap());
     win.step();
     win.type_keys("host");
     win.send(Key::Enter);
     assert_eq!(win.0.state.settings.font, "Host Grotesk");
     assert!(win.0.state.panel.is_empty());
-}
-#[test]
-fn every_theme_has_its_own_banner() {
-    for t in finder::THEMES.iter() {
-        assert!(ART.iter().any(|a| a.0 == t.id), "{} has no banner", t.id);
-    }
-    let mut s = State::demo();
-    for (id, _) in ART {
-        s.model.art = (*id).into();
-        assert!(s.banner("auto").is_some(), "{id} should decode");
-    }
-    assert!(s.banner("none").is_none());
-    assert!(s.banner("ink").is_some(), "old settings still resolve");
 }
 
 #[test]
@@ -950,20 +929,28 @@ fn tabs_keep_their_text_and_cursor() {
 fn the_note_keeps_the_keyboard() {
     let mut win = editing("alpha beta", 0);
     assert_eq!(win.focused().as_deref(), Some("editor"));
-    for button in ["pin", "note-banner", "mode", "toolbar", "status"] {
+    for button in ["facts", "mode", "toolbar", "status"] {
         win.click(button);
         assert_eq!(win.focused().as_deref(), Some("editor"), "after {button}");
     }
     // The empty margin beside the text.
-    win.0.pointer_down(6., 300.);
-    win.0.pointer_up(6., 300.);
-    // The click puts the cursor on the last letter, never past it, and the next key lands.
+    win.0.pointer_down(6., 440.);
+    win.0.pointer_up(6., 440.);
+    win.step();
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    // And the empty page under it.
+    win.0.pointer_down(400., 440.);
+    win.0.pointer_up(400., 440.);
+    win.step();
+    // The click puts the cursor on the last letter, never past it.
     win.type_keys("x");
     assert_eq!(win.text(), "alpha bet");
     win.type_keys("0");
     assert_eq!(win.focused().as_deref(), Some("editor"));
     for panel in ["theme", "more"] {
-        win.click(panel);
+        win.0.update(move |s, _| s.act(panel));
+        win.step();
+        win.step();
         assert!(!win.0.state.panel.is_empty());
         win.send(Key::Escape);
         assert_eq!(win.focused().as_deref(), Some("editor"), "after {panel}");
@@ -976,7 +963,9 @@ fn the_note_keeps_the_keyboard() {
     win.type_keys("x");
     assert_eq!(win.text(), "ha bet");
     // Home has its own keys, before and after a click on nothing.
-    win.click("all");
+    win.0.update(|s, _| s.act("all"));
+    win.step();
+    win.step();
     win.0.pointer_down(6., 300.);
     win.0.pointer_up(6., 300.);
     let at = win.0.state.selected;
@@ -1098,7 +1087,7 @@ fn searching_inside_notes_is_a_choice() {
     assert_eq!(n.title, "Kyoto after dark");
     let [a, b] = n.marks[0];
     assert_eq!(n.line[a..b].to_lowercase(), "lanterns");
-    win.click("inside");
+    win.click("deep");
     assert!(win.0.state.model.notes.is_empty());
     assert_eq!(win.focused().as_deref(), Some("home-query"));
 }
@@ -1219,21 +1208,33 @@ fn the_first_run_sets_up_a_folder_theme_and_keys() {
     let mut win = wide(move |s| {
         s.wake = Some(Arc::new(|| {}));
         s.known = vec![];
-        s.welcome();
-        // Stands in for the default folder in Documents.
-        s.action = format!("setup-root:{}", r.display())
+        s.welcome()
     });
-    win.step();
-    win.step();
+    win.send(Key::Enter);
     assert_eq!(win.0.state.step, 1);
+    // Stands in for the default folder in Documents.
+    win.0
+        .update(move |s, _| s.act(&format!("setup-root:{}", r.display())));
+    win.step();
+    win.step();
+    assert_eq!(win.0.state.step, 2);
     assert!(!root.exists(), "nothing is written before the last step");
     win.send(Key::Right);
-    assert_eq!(win.0.state.settings.theme, finder::THEMES[1].id);
+    assert_eq!(win.0.state.settings.theme, "hush-light");
     win.send(Key::Enter);
-    assert_eq!(win.0.state.step, 2);
+    assert_eq!(win.0.state.step, 3);
     win.send(Key::Escape);
-    assert_eq!(win.0.state.step, 1);
+    assert_eq!(win.0.state.step, 2);
     win.send(Key::Enter);
+    // The capture step: a new shortcut is pressed, not typed.
+    win.type_keys("j");
+    win.send(Key::Command('c'));
+    assert_eq!(win.0.state.settings.shortcut, "cmd+shift+space");
+    win.press(Key::Text("j".into()), "ctrl alt");
+    assert_eq!(win.0.state.settings.shortcut, "ctrl+alt+j");
+    win.type_keys("k");
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.step, 4);
     win.click("place-0");
     win.step();
     let s = &win.0.state;
@@ -1251,7 +1252,7 @@ fn an_existing_folder_gets_no_welcome_note() {
         s.action = format!("setup-root:{}", root.display())
     });
     win.step();
-    win.type_keys("\n\n");
+    win.type_keys("\n\n\n");
     win.step();
     assert_eq!(win.0.state.model.page, "all");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -1260,22 +1261,27 @@ fn an_existing_folder_gets_no_welcome_note() {
 fn the_sidebar_opens_notes_and_keeps_the_keyboard() {
     let mut win = wide(|s| {
         *s = State::demo();
+        s.settings.sidebar = true;
         s.model.page = "all".into();
         s.refresh()
     });
-    assert!(win.0.find("sidebar").is_some());
+    assert!(win.0.find("side-panel").is_some());
+    // Home lists every note itself, so the sidebar keeps to folders there.
     let id = win.0.state.recent[1].id.clone();
-    win.click(&format!("recent-{id}"));
+    let row = format!("recent-{id}");
+    assert!(win.0.find(&row).is_none());
+    win.type_keys("\n");
+    // Each note is listed once: pinned, or else recent.
+    assert!(!win.0.state.shelf.is_empty());
+    for n in &win.0.state.shelf {
+        assert!(win.0.state.recent.iter().all(|r| r.id != n.id));
+    }
+    win.click(&row);
     assert_eq!(win.0.state.current.as_ref().unwrap().id, id);
-    assert_eq!(win.focused().as_deref(), Some("editor"));
-    win.click("mode-Read");
-    assert!(win.0.state.reading);
-    win.click("mode-Write");
     assert_eq!(win.focused().as_deref(), Some("editor"));
     win.click("side-Travel");
     assert_eq!(win.0.state.model.folder, "Travel");
     win.send(Key::Command('\\'));
-    assert!(win.0.find("sidebar").is_none_or(|(x, _)| x > 60.));
     assert!(!win.0.state.settings.sidebar);
 }
 #[test]
@@ -1337,7 +1343,7 @@ fn the_header_renames_the_file() {
     win.send(Key::Enter);
     assert_eq!(names(), ["Taken.md", "djk notes.md"]);
     assert_eq!(win.focused().as_deref(), Some("editor"));
-    assert_eq!(win.0.state.tab_name(0).0, "djk notes");
+    assert_eq!(win.0.state.tab_note(0).title, "djk notes");
     // Only the capitals.
     set(&mut win, "DJK Notes");
     win.send(Key::Enter);
@@ -1392,14 +1398,1295 @@ fn up_from_the_first_letter_reaches_the_header() {
 fn settings_show_one_section_at_a_time() {
     let mut win = Window::new();
     win.send(Key::Command(','));
+    assert!(win.0.find("sheet-more/themes").is_some());
+    win.click("section-1");
     assert!(win.0.find("sheet-more/glass").is_some());
     assert!(win.0.find("sheet-more/vim").is_none());
-    win.click("section-1");
+    win.click("section-2");
     assert!(win.0.find("sheet-more/vim").is_some());
     assert!(win.0.find("sheet-more/glass").is_none());
     win.send(Key::Tab);
-    assert_eq!(panels::section_at(&win.0.state), 2);
+    assert_eq!(panels::section_at(&win.0.state), 3);
     // Moving past the last row goes on to the next section.
     win.type_keys("jjj");
-    assert_eq!(panels::section_at(&win.0.state), 3);
+    assert_eq!(panels::section_at(&win.0.state), 4);
+}
+
+fn dusk() -> Window {
+    editing("Some words", 0)
+}
+/// Type letters a quarter of a second apart.
+fn write_for(win: &mut Window, seconds: f64) {
+    for _ in 0..(seconds * 4.) as usize {
+        win.0.frame(0.25);
+        win.0.key(KeyEvent {
+            mods: Mods::default(),
+            key: Key::Text("a".into()),
+        });
+    }
+    win.0.frame(0.);
+}
+#[test]
+fn steady_typing_brings_the_hush_and_the_pointer_lifts_it() {
+    let mut win = dusk();
+    win.type_keys("i");
+    write_for(&mut win, 1.5);
+    assert!(!win.0.state.hushed(), "a few letters change nothing");
+    // A long pause starts the count again.
+    win.0.frame(5.);
+    write_for(&mut win, 1.5);
+    assert!(!win.0.state.hushed());
+    write_for(&mut win, 2.);
+    assert!(win.0.state.hushed());
+    // A nudge of the desk isn't a wish to leave.
+    win.0.update(|s, _| {
+        s.stir(300., 300.);
+        s.stir(303., 302.)
+    });
+    assert!(win.0.state.hushed());
+    win.0.update(|s, _| s.stir(330., 300.));
+    assert!(!win.0.state.hushed());
+    // Going somewhere ends it too.
+    win.0.frame(5.);
+    write_for(&mut win, 3.5);
+    assert!(win.0.state.hushed());
+    win.0.update(|s, _| s.act("all"));
+    win.step();
+    win.step();
+    assert_eq!(win.0.state.model.page, "all");
+    assert!(!win.0.state.hushed());
+}
+#[test]
+fn the_page_stands_alone_until_asked_not_to() {
+    let mut win = dusk();
+    win.0.update(|s, _| s.settings.hush = false);
+    win.type_keys("i");
+    write_for(&mut win, 5.);
+    assert!(!win.0.state.hushed(), "it never comes by itself when off");
+    assert!(win.0.find("status").is_some());
+    win.send(Key::Command('.'));
+    assert!(win.0.state.hushed());
+    assert!(win.0.find("status").is_none(), "no footer at all");
+    // Moving the pointer, a dialog or the finder doesn't end it. Asking again does.
+    win.0.update(|s, _| {
+        s.stir(300., 300.);
+        s.stir(500., 500.)
+    });
+    win.act("keys");
+    win.send(Key::Escape);
+    win.send(Key::Command('k'));
+    win.send(Key::Escape);
+    assert!(win.0.state.hushed());
+    // Home has its bars, and the note is alone again on the way back.
+    win.act("all");
+    assert!(!win.0.state.hushed());
+    win.act("tab:0");
+    assert!(win.0.state.hushed());
+    win.send(Key::Command('.'));
+    assert!(!win.0.state.hushed());
+    assert!(win.0.find("status").is_some());
+}
+#[test]
+fn saving_keeps_the_day_a_note_was_first_written() {
+    use std::os::macos::fs::FileTimesExt;
+    let d = tempdir().unwrap();
+    let r = d.path().canonicalize().unwrap();
+    let path = r.join("old.md");
+    fs::write(&path, "Before").unwrap();
+    let born = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_created(born))
+        .unwrap();
+    let before = Library::load(&r).unwrap().notes[0].clone();
+    for (was, text) in [("Before", "Once"), ("Once", "Twice")] {
+        vault::write(&r, "old.md", was, text).unwrap();
+    }
+    assert_eq!(fs::metadata(&path).unwrap().created().unwrap(), born);
+    let after = Library::load(&r).unwrap().notes[0].clone();
+    assert_eq!(after.content.as_ref(), "Twice");
+    assert_eq!(after.born, Some(born));
+    assert_eq!(after.made, before.made);
+    assert!(after.modified > before.modified);
+}
+
+impl Window {
+    /// A key with the modifiers named, in one word each.
+    fn press(&mut self, key: Key, mods: &str) {
+        self.0.key(KeyEvent {
+            mods: Mods {
+                cmd: mods.contains("cmd"),
+                ctrl: mods.contains("ctrl"),
+                alt: mods.contains("alt"),
+                shift: mods.contains("shift"),
+                ..Default::default()
+            },
+            key,
+        });
+        self.step();
+        self.step()
+    }
+    fn act(&mut self, what: &str) {
+        let what = what.to_owned();
+        self.0.update(move |s, _| s.act(&what));
+        self.step();
+        self.step()
+    }
+    fn state(&self) -> &State {
+        &self.0.state
+    }
+    fn split(&mut self, below: bool) {
+        self.press(Key::Command('d'), if below { "cmd shift" } else { "cmd" });
+        // The finder asks which note. These tests want the same one again.
+        if self.state().model.page == "finder" {
+            let id = self.state().current.as_ref().unwrap().id.clone();
+            self.act(&format!("open:{id}"))
+        }
+    }
+}
+/// Three notes on disk, the first open, in a window with room for six panes.
+fn three(root: &std::path::Path) -> Window {
+    for (name, text) in [
+        ("a", "# A\n\naaa"),
+        ("b", "# B\n\nbbb"),
+        ("c", "# C\n\nccc"),
+    ] {
+        fs::write(root.join(format!("{name}.md")), text).unwrap()
+    }
+    let root = root.canonicalize().unwrap();
+    let mut win = wide(move |s| {
+        s.settings.welcomed = true;
+        s.settings.root = root;
+        s.library = Library::load(&s.settings.root).unwrap();
+        s.model.page = "all".into();
+        s.refresh();
+        s.act("open:a.md")
+    });
+    win.step();
+    win.step();
+    win
+}
+#[test]
+fn panes_split_three_across_three_down_and_six_in_all() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.split(false);
+    win.split(false);
+    assert_eq!(win.state().panes.cols.len(), 3);
+    win.split(false);
+    assert_eq!(win.state().panes.cols.len(), 3, "three across at most");
+    assert!(win.state().toast.is_some());
+    win.split(true);
+    win.split(true);
+    assert_eq!(win.state().panes.cols[2].len(), 3);
+    win.split(true);
+    assert_eq!(win.state().panes.cols[2].len(), 3, "three down at most");
+    win.press(Key::Text("h".into()), "ctrl");
+    win.split(true);
+    assert_eq!(win.state().panes.count(), 6);
+    win.split(true);
+    assert_eq!(win.state().panes.count(), 6, "six in all");
+    for pane in win.state().panes.cols.iter().flatten() {
+        assert!(win.0.find(&format!("pane-{}", pane.uid)).is_some())
+    }
+    // ⌘W takes them away one by one and leaves the note open.
+    for left in (2..6).rev() {
+        win.send(Key::Command('w'));
+        assert_eq!(win.state().panes.count(), left);
+    }
+    win.send(Key::Command('w'));
+    assert!(!win.state().panes.split());
+    assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+}
+#[test]
+fn panes_hold_their_own_note_cursor_and_words() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.split(false);
+    win.act("open:b.md");
+    win.split(true);
+    win.act("open:c.md");
+    let shown = |win: &Window| -> Vec<String> {
+        win.state()
+            .panes
+            .cols
+            .iter()
+            .flatten()
+            .map(|p| p.note.clone())
+            .collect()
+    };
+    assert_eq!(shown(&win), ["a.md", "b.md", "c.md"]);
+    let here = |win: &Window| win.state().current.as_ref().unwrap().id.clone();
+    // In Normal mode ⌃ with h, j, k and l moves the keyboard; the edges stay put.
+    win.ctrl(Key::Text("k".into()), false);
+    assert_eq!(here(&win), "b.md");
+    win.ctrl(Key::Text("l".into()), false);
+    assert_eq!(here(&win), "b.md");
+    win.ctrl(Key::Text("h".into()), false);
+    assert_eq!(here(&win), "a.md");
+    // Typing goes to the live pane alone, and moving away saves it.
+    win.type_keys("A!\x1b");
+    let at = win.state().edit.focus;
+    win.ctrl(Key::Text("l".into()), false);
+    assert_ne!(here(&win), "a.md");
+    assert!(
+        fs::read_to_string(d.path().join("a.md"))
+            .unwrap()
+            .contains("aaa!")
+    );
+    assert_eq!(win.state().pane_text("a.md").unwrap().1, "# A\n\naaa!");
+    win.ctrl(Key::Text("h".into()), false);
+    assert_eq!(win.state().edit.focus, at, "the cursor is where it was");
+    // While typing, ⌃H is still a backspace.
+    win.type_keys("i");
+    win.ctrl(Key::Text("l".into()), false);
+    assert_eq!(here(&win), "a.md");
+    // ⌥⌘ and an arrow work in every mode.
+    win.press(Key::Right, "cmd alt");
+    assert_ne!(here(&win), "a.md");
+    win.press(Key::Left, "cmd alt");
+    // A click moves there as well.
+    let uid = win.state().panes.cols[1][1].uid;
+    win.click(&format!("pane-{uid}"));
+    assert_eq!(here(&win), "c.md");
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    // Closing a tab closes its pane.
+    win.act("close-tab:1");
+    assert_eq!(shown(&win), ["a.md", "c.md"]);
+}
+#[test]
+fn panes_move_with_control_when_vim_is_off() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.0.update(|s, _| s.settings.vim = false);
+    win.split(false);
+    win.act("open:b.md");
+    win.ctrl(Key::Text("h".into()), false);
+    assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
+}
+#[test]
+fn a_note_in_two_panes_is_one_note() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.split(false);
+    win.type_keys("A!\x1b");
+    win.ctrl(Key::Text("h".into()), false);
+    assert!(win.text().contains("aaa!"));
+    assert_eq!(win.state().tabs.len(), 1);
+}
+#[test]
+fn a_small_window_refuses_to_split_too_far() {
+    let mut win = editing("text", 0);
+    for _ in 0..4 {
+        win.split(false)
+    }
+    // 800 points hold three columns of 230 and no more.
+    assert_eq!(win.state().panes.cols.len(), 3);
+    win.0.set_viewport((460., 620.), 1.);
+    win.step();
+    assert!(win.0.find("status").is_some());
+}
+#[test]
+fn a_dot_marks_only_changes_not_saved_yet() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    assert!(win.0.find("unsaved").is_none());
+    win.type_keys("A!");
+    assert!(win.0.find("unsaved").is_some());
+    win.1 += 1.;
+    win.step();
+    win.step();
+    assert!(win.0.find("unsaved").is_none());
+}
+#[test]
+fn the_sidebar_slides_beside_the_page() {
+    let mut win = wide(|s| {
+        *s = State::demo();
+        s.model.page = "all".into();
+        s.refresh()
+    });
+    // Closed to begin with, so the page has the whole window.
+    let edge = |win: &Window| win.0.find("all").unwrap().0;
+    let shut = edge(&win);
+    win.send(Key::Command('\\'));
+    for _ in 0..20 {
+        win.step()
+    }
+    let open = edge(&win);
+    assert!(open > shut + 80., "{shut} {open}");
+    win.send(Key::Command('\\'));
+    for _ in 0..20 {
+        win.step()
+    }
+    for _ in 0..20 {
+        win.step()
+    }
+    assert_eq!(edge(&win), shut);
+}
+#[test]
+fn captures_go_where_they_are_told() {
+    let d = tempdir().unwrap();
+    let away = tempdir().unwrap();
+    fs::create_dir(d.path().join("Ideas")).unwrap();
+    fs::write(d.path().join("Ideas/x.md"), "x").unwrap();
+    let mut win = three(d.path());
+    let there = away.path().to_owned();
+    win.0.update(move |s, _| {
+        assert_eq!(s.jot_place(), "Inbox");
+        s.jot("one").unwrap();
+        s.jot("  ").unwrap();
+        s.jot("two").unwrap();
+        // A folder of the vault gets a note each time, named by its first line.
+        let ideas = s.settings.root.join("Ideas");
+        assert!(s.jot_places().contains(&ideas));
+        s.set_jot(&ideas);
+        s.jot("**Bold** plan\nmore").unwrap();
+        s.jot("Bold plan").unwrap();
+        // Another place altogether is fine too, and never shows among the notes.
+        let n = s.library.notes.len();
+        s.set_jot(&there);
+        s.jot("Elsewhere").unwrap();
+        assert_eq!(s.library.notes.len(), n);
+        // A folder that went away is an error, not a lost thought.
+        s.set_jot(&there.join("gone"));
+        assert!(s.jot("lost?").is_err());
+    });
+    let read = |p: &str| fs::read_to_string(d.path().join(p)).unwrap();
+    assert_eq!(read("Inbox.md"), "# Inbox\n\none\n\ntwo\n");
+    assert_eq!(read("Ideas/Bold plan.md"), "**Bold** plan\nmore\n");
+    assert_eq!(fs::read_dir(d.path().join("Ideas")).unwrap().count(), 3);
+    assert!(away.path().join("Elsewhere.md").exists());
+}
+#[test]
+fn a_capture_into_the_open_inbox_keeps_what_was_typed() {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("Inbox.md"), "# Inbox\n\nold").unwrap();
+    let mut win = on_disk(d.path(), "Inbox.md");
+    win.type_keys("A!");
+    win.0.update(|s, _| s.jot("new").unwrap());
+    win.step();
+    assert_eq!(win.text(), "# Inbox\n\nold!\n\nnew\n");
+}
+#[test]
+fn shortcuts_are_read_and_written_as_people_do() {
+    let key = |key: Key, mods: Mods| crate::jot::recorded(&KeyEvent { mods, key });
+    let m = |cmd, ctrl, alt, shift| Mods {
+        cmd,
+        ctrl,
+        alt,
+        shift,
+        ..Default::default()
+    };
+    let text = |t: &str| Key::Text(t.into());
+    assert_eq!(key(text("j"), m(false, false, false, false)), None);
+    // One modifier would take ⌘C or ⌃C away from every other app.
+    assert_eq!(key(Key::Command('c'), m(true, false, false, false)), None);
+    assert_eq!(key(text("c"), m(false, true, false, false)), None);
+    let alt_space = key(text("\u{a0}"), m(false, false, true, false));
+    assert_eq!(alt_space.as_deref(), Some("alt+space"));
+    let all = key(Key::Command('j'), m(true, true, true, true)).unwrap();
+    assert_eq!(crate::jot::glyphs(&all), "⌃⌥⇧⌘J");
+    assert_eq!(crate::jot::glyphs("cmd+shift+space"), "⇧⌘Space");
+    // In Settings: Escape leaves it as it was.
+    let mut win = Window::new();
+    win.act("record");
+    assert!(win.state().recording);
+    win.send(Key::Escape);
+    assert!(!win.state().recording);
+    assert_eq!(win.state().settings.shortcut, "cmd+shift+space");
+    win.act("record");
+    win.press(text("k"), "ctrl alt");
+    assert_eq!(win.state().settings.shortcut, "ctrl+alt+k");
+}
+/// A small picture on disk.
+fn png(path: &std::path::Path) {
+    fs::write(path, include_bytes!("test.jpg")).unwrap()
+}
+/// Wait for the thread that decodes pictures.
+fn developed(win: &mut Window, file: &str) {
+    for _ in 0..200 {
+        win.step();
+        if matches!(
+            win.state().look("", file),
+            Some(crate::pictures::Look::Ready(_))
+        ) {
+            return win.step();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20))
+    }
+    panic!("{file} never showed")
+}
+#[test]
+fn only_the_picture_shows_and_not_its_text() {
+    let d = tempdir().unwrap();
+    fs::create_dir(d.path().join("Shots")).unwrap();
+    png(&d.path().join("Shots/moon.jpg"));
+    fs::write(d.path().join("p.md"), "ab\n![[moon.jpg|120]]\ncd").unwrap();
+    // Found by its name alone, wherever it is, like Obsidian does.
+    let mut win = on_disk(d.path(), "p.md");
+    developed(&mut win, "moon.jpg");
+    assert!(win.0.find("picture-3").is_some());
+    let end = 3 + "![[moon.jpg|120]]".len();
+    assert_eq!(win.state().picture_at(5), Some(3..end));
+    // Going down from the first line lands on the picture, then below it.
+    win.type_keys("ggj");
+    assert_eq!(win.state().edit.focus, 3);
+    assert!(
+        win.0.find("picture-3").is_some(),
+        "still a picture under the cursor"
+    );
+    win.type_keys("j");
+    assert!(win.state().edit.focus > end);
+    // Return shows its text; moving away hides it again.
+    win.type_keys("k\n");
+    assert_eq!(win.state().raw, Some(3));
+    assert!(win.state().picture_at(5).is_none());
+    win.type_keys("j");
+    assert_eq!(win.state().raw, None);
+    // It is erased whole.
+    win.type_keys("kx");
+    assert_eq!(win.text(), "ab\n\ncd");
+    win.type_keys("u");
+    assert_eq!(win.text(), "ab\n![[moon.jpg|120]]\ncd");
+    win.0.update(move |s, tx| {
+        s.vim.reset(false);
+        s.vim.insert = true;
+        s.edit.set_caret(end);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win.send(Key::Backspace);
+    assert_eq!(win.text(), "ab\n\ncd");
+}
+#[test]
+fn a_picture_that_is_missing_stays_as_text() {
+    let d = tempdir().unwrap();
+    fs::write(
+        d.path().join("p.md"),
+        "![x](gone.png)\n![y](https://x.y/z.png)",
+    )
+    .unwrap();
+    let mut win = on_disk(d.path(), "p.md");
+    win.step();
+    assert!(win.0.find("picture-0").is_none());
+    assert!(win.state().picture_at(2).is_none());
+}
+#[test]
+fn pictures_are_read_from_both_kinds_of_link() {
+    let all: Vec<_> = crate::pictures::embeds(
+        "![A cat|300](my%20cat.png \"Tom\") ![[Dog.JPG|80]] ![[note]] ![](https://a.b/c.png)",
+    )
+    .map(|e| (e.file, e.alt, e.wide))
+    .collect();
+    assert_eq!(
+        all,
+        [
+            ("my cat.png".into(), "A cat".into(), Some(300.)),
+            ("Dog.JPG".into(), "Dog.JPG".into(), Some(80.)),
+        ] as [(String, String, Option<f32>); 2]
+    );
+}
+#[test]
+fn your_own_banner_can_be_moved_zoomed_and_made_shorter() {
+    let d = tempdir().unwrap();
+    png(&d.path().join("me.jpg"));
+    let mut win = three(d.path());
+    let file = d.path().join("me.jpg");
+    win.0
+        .update(move |s, _| s.use_banner(&file, false).unwrap());
+    let id = win.state().note_banner().unwrap().to_owned();
+    for _ in 0..200 {
+        win.step();
+        if win.state().own_banner(&id).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20))
+    }
+    win.step();
+    assert!(win.0.find("framing").is_some());
+    let key = win.state().note_key("a.md");
+    let frame = |win: &Window| win.state().frame(&key);
+    // Typing moves the picture and never reaches the note.
+    win.type_keys("ll++");
+    let f = frame(&win);
+    assert!(f.x > 0.5 && f.zoom > 1.1);
+    assert_eq!(win.text(), "# A\n\naaa");
+    let (x, y) = win.0.find("frame-height").unwrap();
+    let before = win.state().banner_height(&key);
+    win.0.pointer_down(x, y);
+    win.0.pointer_move(x, y - 40.);
+    win.0.pointer_up(x, y - 40.);
+    win.step();
+    assert!(win.state().banner_height(&key) < before - 20.);
+    // Its edge stays under the pointer when the app is zoomed too.
+    win.0.update(|s, _| s.settings.zoom = 1.25);
+    win.step();
+    let (x, y) = win.0.find("frame-height").unwrap();
+    let before = win.state().banner_height(&key);
+    win.0.pointer_down(x, y);
+    win.0.pointer_move(x, y + 25.);
+    win.0.pointer_up(x, y + 25.);
+    win.step();
+    let now = win.state().banner_height(&key);
+    assert!((now - before - 25.).abs() < 1., "{before} to {now}");
+    win.0.update(|s, _| s.settings.zoom = 1.);
+    win.step();
+    win.click("frame-done");
+    assert!(win.0.find("framing").is_none());
+    let kept = frame(&win);
+    // Escape puts it back the way it was.
+    win.act("frame");
+    win.type_keys("hhh");
+    assert_ne!(frame(&win), kept);
+    win.send(Key::Escape);
+    assert_eq!(frame(&win), kept);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    // ⇧⌘B moves the picture a note has, and it can be taken away again.
+    win.press(Key::Command('b'), "cmd shift");
+    assert!(win.0.find("framing").is_some());
+    win.send(Key::Escape);
+    win.act("no-note-banner");
+    assert!(win.state().note_banner().is_none() && win.0.find("banner").is_none());
+    let _ = fs::remove_file(vault::banners().join(&id));
+}
+#[test]
+fn a_banner_must_be_a_picture() {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("x.txt"), "words").unwrap();
+    assert!(vault::keep_banner(&d.path().join("x.txt")).is_err());
+}
+#[test]
+fn a_folder_without_markdown_says_so_kindly() {
+    let d = tempdir().unwrap();
+    for i in 0..3 {
+        png(&d.path().join(format!("{i}.jpg")))
+    }
+    fs::write(d.path().join("a.pdf"), "").unwrap();
+    let c = lists::look_inside(d.path());
+    assert_eq!((c.photos, c.papers), (3, 1));
+    let (_, line) = lists::quip(&c);
+    assert!(line.starts_with("3 photos"), "{line}");
+    assert_eq!(lists::quip(&Default::default()).0, "No notes here.");
+    let root = d.path().canonicalize().unwrap();
+    let mut win = wide(move |s| {
+        s.settings.welcomed = true;
+        s.wake = Some(Arc::new(|| {}));
+        s.switch_root(root)
+    });
+    for _ in 0..100 {
+        win.step();
+        if !win.state().loading {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20))
+    }
+    win.step();
+    assert!(win.state().library.notes.is_empty());
+    assert!(win.0.find("empty").is_some());
+    assert!(
+        win.state().quip.1.starts_with("3 photos"),
+        "{:?}",
+        win.state().quip
+    );
+}
+#[test]
+fn headings_links_and_today_come_when_asked() {
+    let d = tempdir().unwrap();
+    fs::create_dir(d.path().join("Journal")).unwrap();
+    fs::write(d.path().join("Journal/x.md"), "x").unwrap();
+    fs::write(
+        d.path().join("d.md"),
+        "# D\n\nSee [[a|the first]].\n\n## Two\n\n```\n# not one\n```\n### Three\n",
+    )
+    .unwrap();
+    let mut win = three(d.path());
+    win.act("links");
+    assert_eq!(win.state().lines.len(), 1);
+    win.send(Key::Enter);
+    assert_eq!(win.state().current.as_ref().unwrap().id, "d.md");
+    win.press(Key::Command('l'), "cmd shift");
+    let names: Vec<_> = win.state().lines.iter().map(|l| &l.title[..]).collect();
+    assert_eq!(names, ["D", "Two", "Three"]);
+    win.type_keys("G");
+    win.send(Key::Escape);
+    win.act("outline");
+    win.send(Key::Down);
+    win.send(Key::Enter);
+    assert!(win.state().panel.is_empty());
+    assert_eq!(
+        &win.text()[win.state().edit.focus..][..6],
+        "## Two",
+        "{}",
+        win.state().edit.focus
+    );
+    // Today's note is written once and found again.
+    win.act("today");
+    let id = win.state().current.as_ref().unwrap().id.clone();
+    let day = chrono::Local::now().format("%Y-%m-%d");
+    assert_eq!(id, format!("Journal/{day}.md"));
+    win.act("all");
+    win.act("today");
+    assert_eq!(win.state().current.as_ref().unwrap().id, id);
+}
+#[test]
+fn the_meter_counts_days_and_shows_one_at_a_time() {
+    use chrono::{Days, NaiveDate};
+    let mut n = State::demo().library.notes[0].clone();
+    let day = |s: &str| s.parse::<NaiveDate>().unwrap();
+    n.content = "---\ncreated: 2024-03-09T05:45\n---\nText".into();
+    n.date_made();
+    assert_eq!(n.made, Some(day("2024-03-09")));
+    // A date in the text isn't the day the note was begun.
+    n.content = "created: 2024-03-09".into();
+    n.born = None;
+    n.date_made();
+    assert_eq!(n.made, None);
+
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    let now = meter::today();
+    let old = now - Days::new(3);
+    win.0.update(move |s, tx| {
+        // The meter is there when the picture isn't.
+        s.settings.banner = "none".into();
+        s.library.notes[1].made = Some(old);
+        s.library.notes[2].made = Some(now);
+        s.dispatch("all", tx).unwrap()
+    });
+    win.step();
+    let days = &win.state().days;
+    assert_eq!(days[&now], 3, "a note begun and written today counts once");
+    assert_eq!(days[&old], 1);
+    // A press shows that day's notes, another press all of them.
+    win.click("day-3");
+    assert_eq!(win.state().only, Some(old));
+    assert_eq!(win.state().model.notes.len(), 1);
+    win.click("day-3");
+    assert_eq!(win.state().model.notes.len(), 3);
+    // The arrows go from day to day, over the silent ones, and past today everything is back.
+    win.send(Key::Left);
+    assert_eq!(win.state().only, Some(now));
+    win.send(Key::Left);
+    assert_eq!(win.state().only, Some(old));
+    win.send(Key::Left);
+    assert_eq!(win.state().only, Some(old), "nothing before it");
+    win.send(Key::Right);
+    win.send(Key::Right);
+    assert_eq!(win.state().only, None);
+    win.send(Key::Left);
+    win.send(Key::Escape);
+    assert_eq!(win.state().only, None);
+    assert_eq!(win.state().model.page, "all");
+}
+#[test]
+fn older_settings_are_settled() {
+    let load = |json: &str| serde_json::from_str::<Settings>(json).unwrap().settle();
+    let s = load(
+        r#"{"theme":"fuji","banner":"auto","page":"dark","home":"scroll","banners":{"a":"sumi","b":"file:me.jpg"}}"#,
+    );
+    assert_eq!((&s.theme[..], &s.banner[..]), ("hush-dark", "art"));
+    assert_eq!(s.banners.keys().collect::<Vec<_>>(), ["b"]);
+    assert_eq!(load(r#"{"theme":"washi"}"#).theme, "hush-light");
+    // `none` was everybody's value before the pictures came back. Now it is a choice.
+    assert_eq!(load(r#"{"banner":"none"}"#).banner, "art");
+    assert_eq!(load(r#"{"banner":"none","arty":true}"#).banner, "none");
+    let s = load(r#"{"theme":"tokyo-night","banner":"file:x.png","font":"Inter","size":15.0}"#);
+    assert_eq!((&s.theme[..], &s.banner[..]), ("tokyo-night", "file:x.png"));
+    assert_eq!((&s.font[..], s.size), ("Inter", 15.));
+}
+#[test]
+fn the_top_bar_leads_everywhere() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    assert!(win.0.find("status").is_some() && win.0.find("far").is_some());
+    win.click("bar-find");
+    assert_eq!(win.state().model.page, "finder");
+    win.send(Key::Escape);
+    win.click("all");
+    assert_eq!(win.state().model.page, "all");
+    win.act("open:b.md");
+    win.click("tab-0");
+    assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
+    win.click("bar-new");
+    assert_eq!(win.state().library.notes.len(), 4);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+}
+
+fn pane_ids(win: &Window) -> Vec<String> {
+    let cols = win.state().panes.cols.iter().flatten();
+    cols.map(|p| p.note.clone()).collect()
+}
+#[test]
+fn a_split_opens_at_once_and_asks_inside_itself() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.press(Key::Command('d'), "cmd");
+    assert_eq!(pane_ids(&win), ["a.md", ""]);
+    assert!(win.0.find("chooser").is_some());
+    assert!(win.0.find("finder").is_none(), "not the launcher");
+    assert_eq!(win.focused().as_deref(), Some("query"));
+    let at = win.state().selected.unwrap();
+    assert_ne!(win.state().model.notes[at].id, "a.md");
+    // Escape takes the pane away, and the next note opened is not a split.
+    win.send(Key::Escape);
+    assert_eq!(win.state().model.page, "editor");
+    assert!(!win.state().panes.split());
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.send(Key::Command('k'));
+    assert!(win.0.find("finder").is_some());
+    win.type_keys("c\n");
+    assert!(!win.state().panes.split());
+    assert_eq!(win.state().current.as_ref().unwrap().id, "c.md");
+    // Chosen by name, it opens beside the first and takes the keyboard.
+    win.press(Key::Command('d'), "cmd");
+    win.type_keys("b\n");
+    assert_eq!(pane_ids(&win), ["c.md", "b.md"]);
+    assert_eq!(win.state().current.as_ref().unwrap().id, "b.md");
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    assert!(win.text().contains("bbb"));
+    // A name nobody has yet starts a note in the new pane.
+    win.press(Key::Command('d'), "cmd shift");
+    assert_eq!(pane_ids(&win), ["c.md", "b.md", ""]);
+    win.type_keys("Fresh\n");
+    assert_eq!(win.state().panes.cols[1].len(), 2);
+    assert_eq!(pane_ids(&win).len(), 3);
+    assert!(win.text().starts_with("# Fresh"));
+    assert_eq!(win.state().pane_text("c.md").unwrap().1, "# C\n\nccc");
+}
+#[test]
+fn leaving_an_empty_pane_leaves_no_trace() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.split(false);
+    win.act("open:b.md");
+    let two = pane_ids(&win);
+    assert_eq!(two, ["a.md", "b.md"]);
+    // By going to another pane, home, or the launcher, by splitting twice, and by closing.
+    for way in ["pane", "all", "commands", "again", "close-tab"] {
+        win.act("tab:0");
+        win.press(Key::Command('d'), "cmd shift");
+        assert_eq!(pane_ids(&win).len(), 3, "{way}");
+        match way {
+            "pane" => {
+                let other = win.state().panes.cols[0][0].uid;
+                win.act(&format!("pane-to:{other}"))
+            }
+            "again" => {
+                win.press(Key::Command('d'), "cmd shift");
+                assert_eq!(pane_ids(&win).len(), 3);
+                win.send(Key::Escape)
+            }
+            "close-tab" => win.0.update(|s, tx| s.close(tx)),
+            way => win.act(way),
+        }
+        win.step();
+        win.step();
+        assert_eq!(pane_ids(&win).len(), 2, "{way}");
+        assert!(pane_ids(&win).iter().all(|n| !n.is_empty()), "{way}");
+        assert!(win.state().splitting.is_none());
+        if win.state().model.page != "editor" {
+            win.act("close")
+        }
+        win.act("pane-go:left");
+        win.act("pane-go:up");
+    }
+    // A note that is already in a tab can be chosen by the tab's number.
+    win.press(Key::Command('d'), "cmd shift");
+    win.press(Key::Command('1'), "cmd");
+    assert_eq!(pane_ids(&win).len(), 3);
+    assert_eq!(win.state().model.page, "editor");
+}
+#[test]
+fn search_inside_notes_looks_for_the_words() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    // The phrase in a text, and its words far apart in another.
+    fs::write(root.join("x.md"), "# X\n\nWe took the Lean Oar home").unwrap();
+    fs::write(root.join("y.md"), "# Y\n\nAn oar\n\nand something lean").unwrap();
+    let mut win = three(root);
+    win.press(Key::Command('k'), "cmd shift");
+    assert!(win.0.find("finder").is_some());
+    assert!(win.state().deep, "from a note it opens reading text");
+    let found = |win: &Window| -> Vec<String> {
+        let all = win.state().model.notes.iter();
+        all.map(|n| n.id.clone()).collect()
+    };
+    win.type_keys("lean oar");
+    let mut ids = found(&win);
+    ids.sort();
+    assert_eq!(ids, ["x.md", "y.md"]);
+    win.press(Key::Command('k'), "cmd shift");
+    assert!(!win.state().deep, "again goes back to names");
+    assert!(found(&win).is_empty());
+    win.send(Key::Escape);
+    win.send(Key::Command('k'));
+    assert!(!win.state().deep, "⌘K keeps to its own setting");
+    win.send(Key::Escape);
+    win.act("all");
+    win.press(Key::Command('k'), "cmd shift");
+    assert!(win.state().finding && win.state().deep);
+    win.type_keys("lean oar");
+    assert_eq!(found(&win).len(), 2);
+}
+#[test]
+fn r_renames_the_note_under_the_cursor_at_home() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.act("open:b.md");
+    win.act("all");
+    // One open in a tab behind, one on screen before, one not open at all.
+    for (old, new) in [("a", "Ferry"), ("b", "Lantern"), ("c", "Tea")] {
+        win.0.update(move |s, _| {
+            let id = format!("{old}.md");
+            s.settings.pin(&id);
+            s.selected = s.model.notes.iter().position(|n| n.id == id)
+        });
+        win.type_keys("r");
+        assert_eq!(win.state().panel, "rename");
+        assert_eq!(win.state().prompt.text, old);
+        win.type_keys(new);
+        win.type_keys("\n");
+        assert!(win.state().panel.is_empty(), "{}", win.state().error);
+        assert_eq!(win.state().model.page, "all");
+        let id = format!("{new}.md");
+        assert!(d.path().join(&id).exists() && !d.path().join(format!("{old}.md")).exists());
+        let at = win.state().selected.unwrap();
+        assert_eq!(win.state().model.notes[at].id, id);
+        assert!(win.state().model.notes[at].pinned);
+    }
+    let tabs: Vec<_> = (0..2).map(|i| win.state().tab_note(i).id.clone()).collect();
+    assert_eq!(tabs, ["Ferry.md", "Lantern.md"]);
+    // A name that is taken says so and changes nothing.
+    win.0
+        .update(|s, _| s.selected = s.model.notes.iter().position(|n| n.id == "Tea.md"));
+    win.type_keys("r");
+    win.type_keys("Ferry\n");
+    assert!(win.state().error.contains("already"));
+    assert!(d.path().join("Tea.md").exists());
+    win.send(Key::Escape);
+    win.send(Key::Escape);
+    // The note still saves under its new name.
+    win.act("open:Lantern.md");
+    win.type_keys("A!\x1b");
+    win.1 += 1.;
+    win.step();
+    let text = fs::read_to_string(d.path().join("Lantern.md")).unwrap();
+    assert!(text.contains('!'), "{text}");
+}
+#[test]
+fn jk_leaves_the_search_field_for_the_results() {
+    let mut win = Window::new();
+    for from in ["home", "note", "pane"] {
+        if from != "home" {
+            win.0.update(|s, _| s.demo_editor());
+            win.step();
+        }
+        if from == "pane" {
+            win.press(Key::Command('d'), "cmd")
+        } else {
+            win.send(Key::Command('k'))
+        }
+        win.type_keys("o");
+        let n = win.0.state.model.notes.len();
+        assert!(n > 3);
+        win.type_keys("jk");
+        assert!(win.0.state.easy, "{from}");
+        assert_eq!(win.0.state.model.query, "o", "the j is taken back");
+        assert_eq!(win.0.state.search.text, "o");
+        win.type_keys("jj");
+        assert_eq!(win.0.state.selected, Some(2));
+        win.type_keys("k");
+        assert_eq!(win.0.state.selected, Some(1));
+        win.type_keys("G");
+        assert_eq!(win.0.state.selected, Some(n - 1));
+        win.type_keys("gz");
+        assert_eq!(win.0.state.selected, Some(0));
+        assert_eq!(
+            win.0.state.search.text, "o",
+            "nothing is typed in Normal mode"
+        );
+        // Back to typing, where a slow j k is two letters.
+        win.type_keys("i");
+        assert!(!win.0.state.easy);
+        win.type_keys("j");
+        win.1 += 1.;
+        win.step();
+        win.type_keys("k");
+        assert_eq!(win.0.state.search.text, "ojk", "{from}");
+        win.send(Key::Backspace);
+        win.send(Key::Backspace);
+        win.type_keys("jk");
+        let id = win.0.state.model.notes[0].id.clone();
+        win.type_keys("l");
+        assert_eq!(win.0.state.model.page, "editor", "{from}");
+        assert_eq!(win.0.state.current.as_ref().unwrap().id, id);
+        assert!(!win.0.state.easy);
+    }
+    // Without Vim keys they are letters.
+    win.0.update(|s, _| {
+        s.settings.vim = false;
+        s.vim.reset(false)
+    });
+    win.send(Key::Command('k'));
+    win.type_keys("jk");
+    assert_eq!(win.0.state.search.text, "jk");
+}
+#[test]
+fn folders_in_sight_answer_to_their_numbers() {
+    let d = tempdir().unwrap();
+    for f in ["Art", "Work/Clients/Old", "Work/Ideas"] {
+        fs::create_dir_all(d.path().join(f)).unwrap();
+        fs::write(d.path().join(f).join("n.md"), "x").unwrap()
+    }
+    let mut win = three(d.path());
+    win.act("all");
+    let at = |win: &Window| win.state().model.folder.clone();
+    for (key, folder) in [
+        ("1", "Art"),
+        // Nothing inside, so its neighbours stay in sight.
+        ("2", "Work"),
+        ("1", "Work/Clients"),
+        ("1", "Work/Clients/Old"),
+        ("9", "Work/Clients/Old"),
+        ("h", "Work/Clients"),
+        ("0", "Work"),
+        ("2", "Work/Ideas"),
+        ("\x1b", "Work"),
+        ("\x1b", ""),
+    ] {
+        win.type_keys(key);
+        assert_eq!(at(&win), folder, "after {key:?}");
+    }
+    win.type_keys("2");
+    let tab = |win: &mut Window| {
+        win.send(Key::Tab);
+        win.state().model.folder.clone()
+    };
+    assert_eq!(tab(&mut win), "Work/Clients");
+    win.act("filter:Work");
+    // The sidebar shows the same ones in place.
+    win.type_keys("s");
+    assert!(win.state().settings.sidebar);
+    assert!(win.0.find("side-Work/Clients").is_some());
+    assert!(win.0.find("side-Work/Clients/Old").is_none());
+    win.press(Key::Text("s".into()), "cmd ctrl");
+    assert!(!win.state().settings.sidebar);
+}
+#[test]
+fn a_sidebar_without_room_says_so() {
+    let mut win = Window::new();
+    win.0.update(|s, _| s.settings.sidebar = false);
+    win.send(Key::Command('\\'));
+    assert!(win.0.state.toast.as_ref().unwrap().0.contains("wider"));
+}
+#[test]
+fn a_picture_keeps_the_width_it_is_given() {
+    use crate::pictures::{embeds, fit, with_width};
+    for (md, wide, out) in [
+        ("![A](a.png)", Some(320), "![A|320](a.png)"),
+        ("![A|320](a.png)", Some(90), "![A|90](a.png)"),
+        ("![A|320](a.png)", None, "![A](a.png)"),
+        ("![](a.png)", Some(90), "![|90](a.png)"),
+        ("![a|b](a.png)", Some(90), "![a|b|90](a.png)"),
+        ("![[a.png]]", Some(90), "![[a.png|90]]"),
+        ("![[a.png|90]]", None, "![[a.png]]"),
+        (
+            "![[a.png|By the sea]]",
+            Some(90),
+            "![[a.png|By the sea|90]]",
+        ),
+    ] {
+        assert_eq!(with_width(md, wide), out);
+        let e = embeds(out).next().unwrap();
+        assert_eq!(e.wide, wide.map(|w| w as f32), "{out}");
+        assert_eq!(e.at, 0..out.len());
+        assert_eq!(e.file, "a.png")
+    }
+    assert_eq!(fit((1000., 2000.), None, 700.), (230., 460.));
+    assert_eq!(fit((1000., 2000.), Some(600.), 700.), (600., 1200.));
+    assert_eq!(fit((100., 50.), None, 700.), (100., 50.));
+    assert_eq!(fit((100., 50.), Some(900.), 700.), (700., 350.));
+    use crate::pictures::pull;
+    assert_eq!(pull((200., 100.), (20., 10.), 700.), 220.);
+    assert_eq!(pull((200., 100.), (-900., -450.), 700.), 60.);
+    assert_eq!(pull((200., 100.), (900., 450.), 700.), 700.);
+}
+#[test]
+fn a_picture_is_resized_by_its_corners_and_by_keys() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo_editor();
+        let file = std::path::PathBuf::from("/sample/moon.jpg");
+        s.pics.put(&file, false, sample());
+        s.found.insert(("Travel".into(), "moon.jpg".into()), file);
+        s.edit = TextEdit::new("Hi\n\n![Moon](moon.jpg)\n\nBye");
+        s.edit.set_caret(0);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    let text = |win: &Window| win.0.state.edit.text.clone();
+    for (reading, zoom) in [(false, 1.), (true, 1.), (false, 1.25)] {
+        win.0.update(move |s, tx| {
+            s.reading = reading;
+            s.settings.zoom = zoom;
+            s.resize_picture(4, Some(300.), tx)
+        });
+        win.step();
+        win.step();
+        assert!(text(&win).contains("![Moon|300](moon.jpg)"));
+        assert!(win.0.find("picture-4").is_some());
+        // Each corner, dragged outwards along the picture's own diagonal, then the last one back in.
+        for (n, sx, sy) in [(0, -1., -1.), (1, 1., -1.), (2, -1., 1.), (3, 1., 1.)] {
+            win.0.update(|s, tx| s.resize_picture(4, Some(300.), tx));
+            win.step();
+            win.step();
+            let (w, h) = {
+                let px = sample().size();
+                (300., 300. * px.1 as f32 / px.0 as f32)
+            };
+            let (x, y) = win.0.find(&format!("corner-4-{n}")).unwrap();
+            win.0.pointer_down(x, y);
+            win.step();
+            for i in 1..=5 {
+                let k = i as f32 / 15.;
+                win.0.pointer_move(x + sx * w * k, y + sy * h * k);
+                win.step();
+            }
+            assert!(win.0.state.sizing.is_some());
+            // The corner stays under the pointer, whichever it is.
+            let (cx, cy) = win.0.find(&format!("corner-4-{n}")).unwrap();
+            assert!((cx - x - sx * w / 3.).abs() < 1.5, "{n}: {cx} from {x}");
+            assert!((cy - y - sy * h / 3.).abs() < 1.5, "{n}: {cy} from {y}");
+            assert!(text(&win).contains("|300]"), "written once it is let go");
+            win.0.pointer_up(x + sx * w / 3., y + sy * h / 3.);
+            win.step();
+            assert!(text(&win).contains("|400]"), "{n}: {}", text(&win));
+            assert!(win.0.state.sizing.is_none());
+            assert_eq!(win.0.state.edit.focus, 0, "the cursor stays where it was");
+            assert!(text(&win).ends_with("\n\nBye"));
+        }
+    }
+    win.0.update(|s, _| s.settings.zoom = 1.);
+    win.step();
+    win.type_keys("jj");
+    win.type_keys("-");
+    assert!(text(&win).contains("|348]"), "{}", text(&win));
+    win.type_keys("+=");
+    assert!(text(&win).contains("![Moon](moon.jpg)"));
+    win.type_keys("u");
+    assert!(text(&win).contains("|400]"), "{}", text(&win));
+}
+#[test]
+fn every_picture_of_a_long_note_stays() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    // Two by one pixels, as a BMP.
+    let mut bmp = b"BM".to_vec();
+    for n in [62u32, 0, 54, 40, 2, 1, 0x0018_0001, 0, 8, 0, 0, 0, 0] {
+        bmp.extend(n.to_le_bytes())
+    }
+    bmp.extend([9; 8]);
+    let mut text = String::from("# Many\n\n");
+    for i in 0..40 {
+        fs::write(root.join(format!("{i}.bmp")), &bmp).unwrap();
+        text += &format!("![]({i}.bmp)\n\n")
+    }
+    fs::write(root.join("many.md"), text).unwrap();
+    let mut win = three(root);
+    win.act("open:many.md");
+    let ready = |win: &Window| {
+        (0..40)
+            .filter(|i| {
+                matches!(
+                    win.state().look("", &format!("{i}.bmp")),
+                    Some(crate::pictures::Look::Ready(_))
+                )
+            })
+            .count()
+    };
+    for _ in 0..100 {
+        win.step();
+        if ready(&win) == 40 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20))
+    }
+    assert_eq!(ready(&win), 40);
+    win.act("reading");
+    win.0.update(|s, _| s.load_images());
+    assert_eq!(ready(&win), 40);
+}
+#[test]
+fn panes_glide_into_place() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    for _ in 0..20 {
+        win.step()
+    }
+    let wide = |win: &Window| {
+        win.0
+            .presented(&format!("pane-{}", win.state().panes.last))
+            .unwrap()
+            .0
+    };
+    let full = wide(&win)[2];
+    win.press(Key::Command('d'), "cmd");
+    win.0.key(KeyEvent {
+        mods: Mods::default(),
+        key: Key::Enter,
+    });
+    let mut seen = vec![];
+    for _ in 0..40 {
+        win.0.frame(1. / 60.);
+        seen.push(wide(&win)[2])
+    }
+    assert!(
+        seen.iter().any(|w| *w < full - 5. && *w > full * 0.5 + 5.),
+        "{seen:?}"
+    );
+    assert!((seen[39] - full * 0.5).abs() < 1.);
+}
+#[test]
+fn lines_become_checkboxes_and_back() {
+    let mut win = editing("Buy tea\n- milk\n1. first", 3);
+    win.press(Key::Command('l'), "cmd");
+    assert_eq!(win.text(), "- [ ] Buy tea\n- milk\n1. first");
+    // The cursor stays on its letter, and Return with ⌘ ticks and unticks.
+    assert_eq!(win.state().edit.focus, 9);
+    win.press(Key::Enter, "cmd");
+    assert!(win.text().starts_with("- [x] Buy tea"));
+    win.press(Key::Enter, "cmd");
+    assert!(win.text().starts_with("- [ ] Buy tea"));
+    // The same under the space bar in Normal mode.
+    win.type_keys(" x");
+    assert!(win.text().starts_with("- [x] Buy tea"));
+    win.type_keys(" t");
+    assert!(win.text().starts_with("Buy tea"));
+    win.type_keys("j t");
+    assert!(win.text().contains("\n- [ ] milk\n"));
+    // Numbers keep their number both ways.
+    win.type_keys("j t");
+    assert!(win.text().ends_with("1. [ ] first"));
+    win.type_keys(" t");
+    assert!(win.text().ends_with("\n1. first"));
+    // Several at once: the odd ones out are converted, then all are ticked.
+    win.type_keys("ggVG t");
+    assert_eq!(win.text(), "- [ ] Buy tea\n- [ ] milk\n1. [ ] first");
+    win.type_keys("ggVG x");
+    assert_eq!(win.text(), "- [x] Buy tea\n- [x] milk\n1. [x] first");
+    win.type_keys("ggVG t");
+    assert_eq!(win.text(), "Buy tea\nmilk\n1. first");
+    let mut win = editing("", 0);
+    win.press(Key::Command('l'), "cmd");
+    assert_eq!(win.text(), "- [ ] ");
+    let mut win = editing("## Käse kaufen", 0);
+    win.press(Key::Command('l'), "cmd");
+    assert_eq!(win.text(), "- [ ] Käse kaufen");
+}
+#[test]
+fn the_block_cursor_blinks_only_while_it_waits() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.0.window_focus(true);
+    let watch = |win: &mut Window| {
+        let mut seen = [false; 2];
+        for _ in 0..40 {
+            win.0.frame(0.05);
+            seen[win.state().dark as usize] = true
+        }
+        seen
+    };
+    assert_eq!(watch(&mut win), [true, true]);
+    win.act("blink");
+    assert!(!win.state().settings.blink);
+    assert_eq!(watch(&mut win), [true, false]);
+    win.act("blink");
+    // While typing, the system's own caret takes over.
+    win.type_keys("i");
+    assert_eq!(watch(&mut win), [true, false]);
+}
+#[test]
+fn every_story_brings_its_picture_sign_and_words() {
+    let mut win = Window::new();
+    let stories = || finder::THEMES.iter().filter(|t| !t.of.is_empty());
+    assert_eq!(stories().count(), 35);
+    for t in stories() {
+        assert!(worlds::thumb(t).is_some(), "{} has no picture", t.id);
+        assert!(!t.icon.is_empty() && t.said.len() == 2 && t.quip.len() == 2);
+        assert!(!t.day.is_empty() && !t.none.is_empty());
+        win.act(&format!("pick:{}", t.id));
+        assert!(win.0.find("banner").is_some(), "{}", t.id);
+        assert!(win.state().tally().contains(&t.day), "{}", t.id);
+        // The picker finds it by the story's name.
+        assert_eq!(
+            finder::THEMES[finder::theme_matches(&t.of, "")[0]].id,
+            t.id,
+            "{}",
+            t.of
+        );
+    }
+    // The picture can go, and the meter takes its place.
+    win.act("home-art");
+    win.step();
+    assert!(win.0.find("banner").is_none() && win.0.find("days").is_some());
+    win.act("home-art");
+    win.step();
+    assert!(win.0.find("banner").is_some() && win.0.find("days").is_none());
+    // So can the art behind a note.
+    win.act("open");
+    win.0.update(|s, _| s.act("open"));
+    win.step();
+    assert!(win.0.find("page-art").is_some() || win.state().model.page != "editor");
+    win.act("art");
+    win.step();
+    assert!(win.0.find("page-art").is_none());
+}
+
+#[test]
+fn the_skies_are_painted_ahead_of_time() {
+    // A day for each of eight themes, and two pages' worth of hours.
+    assert_eq!(worlds::skies(), 8 + 48);
+}
+#[test]
+fn bundled_fonts_are_known_without_listing_every_font() {
+    for f in finder::FONTS.iter().filter(|f| f.bundled) {
+        let (sans, mono) = finder::families(&f.name);
+        assert!(sans.contains(&f.name));
+        assert_eq!(mono == sans, f.mono, "{}", f.name);
+    }
+}
+#[test]
+fn resting_gives_back_pictures_of_notes_that_are_not_open() {
+    let d = tempdir().unwrap();
+    png(&d.path().join("moon.jpg"));
+    fs::write(d.path().join("p.md"), "ab\n![[moon.jpg|120]]\ncd").unwrap();
+    fs::write(d.path().join("q.md"), "no pictures").unwrap();
+    let mut win = on_disk(d.path(), "p.md");
+    developed(&mut win, "moon.jpg");
+    let rest = |win: &mut Window| {
+        win.0.update(|s: &mut State, tx| {
+            s.rest(tx);
+        });
+        win.step()
+    };
+    // The page on screen keeps its own.
+    rest(&mut win);
+    assert!(win.0.find("picture-3").is_some());
+    let other = win.state().library.notes.iter().find(|n| n.id == "q.md");
+    let other = other.unwrap().clone();
+    win.0.update(move |s: &mut State, _| s.open(other));
+    win.step();
+    // Going straight back is instant. After a rest the picture is read again.
+    assert!(win.state().look("", "moon.jpg").is_some());
+    rest(&mut win);
+    assert!(win.state().look("", "moon.jpg").is_none());
+    let first = win.state().library.notes.iter().find(|n| n.id == "p.md");
+    let first = first.unwrap().clone();
+    win.0.update(move |s: &mut State, _| s.open(first));
+    developed(&mut win, "moon.jpg");
+    assert!(win.0.find("picture-3").is_some());
 }

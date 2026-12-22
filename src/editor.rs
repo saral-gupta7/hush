@@ -5,8 +5,6 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
 };
-static IMAGES: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"!\[([^\]\n]*)\]\(([^)\n]+)\)").unwrap());
 /// Inline Markdown, longest forms first: code, bold-italic, bold, italic, strike, highlight,
 /// wiki links, links, bare URLs, tags, footnotes and HTML comments.
 static INLINE: LazyLock<Regex> = LazyLock::new(|| {
@@ -37,7 +35,7 @@ static CODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#""[^"]*"|'[^'\n]*'|\b(fn|function|const|let|var|def|return|if|else|elif|for|while|in|import|from|use|pub|struct|enum|impl|class|interface|type|true|false|null|None|nil|mut|async|await|match|package|func|go|select|case|switch|break|continue|try|catch|throw|new|self|this)\b|//.*|#.*|\b\d+(\.\d+)?\b"#).unwrap()
 });
 
-fn image_data(path: &Path) -> std::io::Result<Vec<u8>> {
+pub fn image_data(path: &Path) -> std::io::Result<Vec<u8>> {
     let meta = path.metadata()?;
     if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
         return Err(std::io::Error::other("Select an image up to 32 MB"));
@@ -45,33 +43,6 @@ fn image_data(path: &Path) -> std::io::Result<Vec<u8>> {
     fs::read(path)
 }
 impl State {
-    pub fn load_images(&mut self) {
-        self.images.clear();
-        if self.demo || !self.edit.text.contains("![") {
-            return;
-        }
-        let Some(note) = &self.current else { return };
-        let Ok(root) = self.settings.root.canonicalize() else {
-            return;
-        };
-        let dir = root.join(&note.id);
-        for cap in IMAGES.captures_iter(&self.edit.text).take(10) {
-            let name = &cap[2];
-            let Ok(path) = dir.parent().unwrap().join(name).canonicalize() else {
-                continue;
-            };
-            if !path.starts_with(&root) {
-                continue;
-            }
-            if let Ok(bytes) = image_data(&path)
-                && let Ok((w, h, data)) =
-                    rune::raster_rgba_contain(&bytes, 1100, 700, ImageLimits::new())
-            {
-                self.images
-                    .push((name.into(), Pixels::from_rgba(w, h, data)))
-            }
-        }
-    }
     fn attach(&mut self, data: &[u8], ext: &str, tx: &mut Tx) {
         if self.demo {
             return;
@@ -113,8 +84,8 @@ struct Styles {
     strikes: Vec<(usize, usize, Option<Color>)>,
     /// Ranges set in another family: the marker fonts that draw bullets, boxes and rules.
     faces: Vec<Face>,
-    /// The `# ` of an opening title, hidden, with an indent that centres the rest.
-    title: Option<Range<usize>>,
+    /// Pictures written into the text, outside code.
+    embeds: Vec<Range<usize>>,
 }
 /// Obsidian callout colours, softened toward the theme.
 fn callout_color(kind: &str, p: Palette) -> Color {
@@ -144,20 +115,28 @@ pub fn styles_for_test(
     p: Palette,
     active: Option<usize>,
 ) -> (Vec<Range<usize>>, Vec<Face>) {
-    let s = styles(src, size, p, active, 1.);
+    let s = styles(src, size, p, active);
     (s.hidden, s.faces)
+}
+/// The panel behind a callout.
+fn panel(from: usize, to: usize, c: Color) -> rune::LineFill {
+    rune::LineFill::new(from, to)
+        .bg(c.alpha(0.1))
+        .radius(6.)
+        .outset_x(12.)
+        .outset_y(5.)
 }
 fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
 }
-/// The title's size beside the text, before it shrinks to fit one line.
-const TITLE: f32 = 1.65;
-fn styles(source: &str, size: f32, p: Palette, active: Option<usize>, fit: f32) -> Styles {
+/// The title's size beside the text.
+const TITLE: f32 = 1.7;
+fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles {
     let mut out = Styles::default();
     let code_bg = p.ink.alpha(if p.light { 0.045 } else { 0.055 });
     let mut start = 0;
     let mut fence: Option<(usize, usize, &str)> = None;
-    let mut callout: Option<Color> = None;
+    let mut callout: Option<(Color, usize)> = None;
     // YAML front matter reads as a quiet block of metadata.
     if let Some(rest) = source.strip_prefix("---\n")
         && let Some(close) = rest.find("\n---")
@@ -263,7 +242,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>, fit: f32) 
             {
                 let kind = rest[2..close].to_lowercase();
                 let c = callout_color(&kind, p);
-                callout = Some(c);
+                callout = Some((c, a));
                 let label = body + 2..body + close;
                 let mut after = body + close + 1;
                 if source[after..b].starts_with(['-', '+']) {
@@ -294,27 +273,19 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>, fit: f32) 
                     out.spans
                         .push(Span::new(label.start, label.end).weight(700.).color(c))
                 }
-                out.fills.push(
-                    rune::LineFill::new(a, b)
-                        .bg(c.alpha(if p.light { 0.08 } else { 0.1 }))
-                        .left_bar(3., c)
-                        .radius(0.)
-                        .outset_x(12.),
-                );
+                out.fills.push(panel(a, b, c));
                 continue;
             }
             match callout {
-                Some(c) => out.fills.push(
-                    rune::LineFill::new(a, b)
-                        .bg(c.alpha(if p.light { 0.08 } else { 0.1 }))
-                        .left_bar(3., c)
-                        .radius(0.)
-                        .outset_x(12.),
-                ),
+                // One panel behind the whole callout, grown line by line.
+                Some((c, open)) => {
+                    out.fills.pop();
+                    out.fills.push(panel(open, b, c))
+                }
                 None => {
                     out.fills.push(
                         rune::LineFill::new(a, b)
-                            .left_bar(3., p.soft.alpha(0.45))
+                            .left_bar(2., p.ink.alpha(0.2))
                             .outset_x(12.),
                     );
                     out.spans.push(Span::new(body, b).color(p.soft))
@@ -329,13 +300,12 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>, fit: f32) 
         if (1..=6).contains(&level) && text[level..].starts_with(' ') {
             let content = body + level + 1;
             if level == 1 && a == 0 && body == 0 {
-                out.title = Some(content..b);
                 out.hidden.push(0..content);
                 if content < b {
                     out.spans.push(
                         Span::new(content, b)
-                            .weight(700.)
-                            .size(size * TITLE * fit)
+                            .weight(640.)
+                            .size(size * TITLE)
                             .color(p.ink),
                     )
                 }
@@ -498,6 +468,11 @@ fn inline(out: &mut Styles, source: &str, a: usize, b: usize, active: Option<usi
             );
             hide(out, i..i + 2);
             hide(out, j - 2..j);
+        } else if cap.name("img").is_some()
+            || cap.name("wiki").is_some() && crate::pictures::embeds(t).next().is_some()
+        {
+            out.embeds.push(i..j);
+            out.spans.push(Span::new(i, j).color(p.soft));
         } else if cap.name("wiki").is_some() {
             let open = if t.starts_with('!') { 3 } else { 2 };
             let inner = &t[open..t.len() - 2];
@@ -509,8 +484,6 @@ fn inline(out: &mut Styles, source: &str, a: usize, b: usize, active: Option<usi
             );
             hide(out, i..i + shown);
             hide(out, j - 2..j);
-        } else if cap.name("img").is_some() {
-            out.spans.push(Span::new(i, j).color(p.soft));
         } else if cap.name("link").is_some() {
             let close = t.find("](").unwrap_or(t.len() - 1);
             out.spans.push(
@@ -574,14 +547,14 @@ fn toggle(s: &mut State, offset: usize, tx: &mut Tx) -> bool {
     }
     false
 }
-fn line_at(text: &str, i: usize) -> (usize, usize) {
+pub fn line_at(text: &str, i: usize) -> (usize, usize) {
     let i = text.floor_char_boundary(i.min(text.len()));
     (
         text[..i].rfind('\n').map_or(0, |x| x + 1),
         text[i..].find('\n').map_or(text.len(), |x| i + x),
     )
 }
-fn fenced(text: &str, start: usize) -> bool {
+pub fn fenced(text: &str, start: usize) -> bool {
     text[..start]
         .lines()
         .filter(|l| l.trim_start().starts_with("```"))
@@ -818,8 +791,94 @@ pub fn wrap(ed: &mut TextEdit, mark: &str) {
     ed.insert(&inner);
     ed.set_selection(a + n, b + n)
 }
+/// The lines the selection touches, or the cursor's own.
+fn lines_at(ed: &TextEdit) -> (usize, usize) {
+    let (a, b) = ed.range();
+    let last = if b > a && ed.text[..b].ends_with('\n') {
+        b - 1
+    } else {
+        b
+    };
+    (line_at(&ed.text, a).0, line_at(&ed.text, last).1)
+}
+fn boxed(line: &str) -> bool {
+    LIST.captures(line).is_some_and(|m| m.name("box").is_some())
+}
+/// Make the lines at the cursor into checkboxes, or plain lines again when they all are.
+pub fn checkbox(s: &mut State, tx: &mut Tx) {
+    let (from, to) = lines_at(&s.edit);
+    let text = &s.edit.text[from..to];
+    let full = |l: &&str| !l.trim().is_empty();
+    let some = text.split('\n').any(|l| full(&l));
+    let off = some && text.split('\n').filter(full).all(boxed);
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|l| {
+            if some && !full(&l) {
+                return l.to_owned();
+            }
+            let (ind, rest) = l.split_at(l.len() - l.trim_start().len());
+            let marker = LIST.captures(l);
+            let Some(m) = marker else {
+                // A heading's marks would only show up as text.
+                let rest = rest.trim_start_matches('#').trim_start();
+                return format!("{ind}- [ ] {rest}");
+            };
+            let mark = &m["mark"];
+            let words = &l[m.get(0).unwrap().end()..];
+            let number = mark.len() > 1;
+            match (off, m.name("box").is_some()) {
+                (true, _) if number => format!("{ind}{mark} {words}"),
+                (true, _) => format!("{ind}{words}"),
+                (_, true) => l.to_owned(),
+                _ => format!("{ind}{mark} [ ] {words}"),
+            }
+        })
+        .collect();
+    let new = lines.join("\n");
+    if new == text {
+        return;
+    }
+    // The cursor keeps its distance to the end of its line.
+    let one = s.edit.range().0 == s.edit.range().1;
+    let left = if one { to - s.edit.focus } else { 0 };
+    let end = from + new.len();
+    s.edit.set_selection(from, to);
+    s.edit.insert(&new);
+    let at = s
+        .edit
+        .text
+        .floor_char_boundary(end.saturating_sub(left).max(from));
+    s.edit.set_caret(at.max(lead(&s.edit.text, at)));
+    s.changed(tx)
+}
 /// Check or uncheck the task at the cursor; any other line becomes one.
 pub fn task(s: &mut State, tx: &mut Tx) {
+    let (from, to) = lines_at(&s.edit);
+    if s.edit.text[from..to].contains('\n') {
+        // Several at once: all ticked, unless they already are.
+        let done = |l: &str| check(l) == Some(true);
+        let text = &s.edit.text[from..to];
+        let all = text.split('\n').filter(|l| boxed(l)).all(done);
+        let new: Vec<String> = text
+            .split('\n')
+            .map(|l| match LIST.captures(l).and_then(|m| m.name("state")) {
+                Some(state) => {
+                    let tick = if all { " " } else { "x" };
+                    format!("{}{tick}{}", &l[..state.start()], &l[state.end()..])
+                }
+                None => l.to_owned(),
+            })
+            .collect();
+        let new = new.join("\n");
+        if new != text {
+            s.edit.set_selection(from, to);
+            s.edit.insert(&new);
+            s.edit.set_caret(from + new.len());
+            s.changed(tx)
+        }
+        return;
+    }
     let at = s.edit.focus;
     let (a, b) = line_at(&s.edit.text, at);
     let line = &s.edit.text[a..b];
@@ -872,122 +931,174 @@ fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     let g = text.get(at..)?.graphemes(true).next()?;
     (!g.starts_with(['\n', '\r'])).then(|| at..at + g.len())
 }
-/// A Neovim-style status line: mode block, file, then counts and position.
-fn statusline(s: &State, p: Palette) -> El {
-    let src = &s.edit.text;
-    let mut bar = row()
+/// Height of the bar at the foot of every page, and of a picture over it until it is changed.
+pub const LOW: f32 = 34.;
+const PICTURE: f32 = 150.;
+/// The bar along the foot of a page. It has no ground, only a hairline that is gone at both ends.
+pub fn foot(s: &State, p: Palette, w: f32, h: f32, tall: f32) -> El {
+    row()
         .key("status")
-        .w_full()
-        .h(24.)
-        .pr(12.)
-        .gap(12.)
-        .items_center();
-    bar = if p.glass {
-        bar.backdrop_blur(BackdropBlur::new(18.).saturate(1.4))
-            .fill(p.bg.alpha(0.55))
-    } else {
-        bar.fill(p.bg)
+        .absolute(0., h - tall)
+        .size(w, tall)
+        .items_center()
+        .child(quiet::quiet(whisper(w, p), s))
+}
+/// The mode in its own colour, where the note lives and what it is called, then whether it is saved,
+/// its length, and how far down it you are.
+fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
+    let src = &s.edit.text;
+    let at = s.edit.focus.min(src.len());
+    let before = &src[..src.floor_char_boundary(at)];
+    let line = before.matches('\n').count() + 1;
+    let lines = src.matches('\n').count() + 1;
+    let slim = w < 560.;
+    let mut bar = foot(s, p, w, h, LOW).pl(12.).pr(16.).gap(8.);
+    let pill = || row().key("mode").h(20.).px(9.).radius(6.).center();
+    // The mode stays through the hush. The rest goes. A page asked to stand alone has none of it.
+    if s.alone() {
+        return el().absolute(0., 0.).size(w, 44.).window_drag();
     }
-    .border_sides([1., 0., 0., 0.], p.line);
-    let block = |name: &str, c: Color| {
-        row()
-            .h_full()
-            .px(10.)
-            .items_center()
-            .fill(c)
-            .motion(tok::motion::SNAPPY)
-            .child(
-                text(name.to_owned())
-                    .font(tok::TextStyle {
-                        tracking: 0.4,
-                        ..font(10.5, 680.)
-                    })
-                    .color(p.bg),
-            )
-    };
-    if s.reading {
+    if s.splitting.is_some() {
+        // The keyboard is in the empty pane, not in the note.
+    } else if s.reading {
         bar = bar.child(
-            button(block("READ", p.ink), "reading", "Back to editing  ⇧⌘R", p)
-                .px(0.)
-                .h_full()
-                .radius(0.),
+            pill()
+                .role("button")
+                .label("Back to editing")
+                .help(airy("Back to editing  ⇧⌘R"))
+                .fill(p.ink.alpha(0.12))
+                .on_press(|s: &mut State| s.act("reading"))
+                .child(label("Reading", 11.5, 560., p.ink)),
         )
     } else if s.settings.vim {
         let mode = s.vim.mode();
-        bar = bar.child(block(mode.name(), mode_color(mode, p)).key("mode"));
-    } else {
-        bar = bar.pl(12.)
-    }
-    if let Some(n) = &s.current {
-        bar = bar.child(code(&n.id, 11., p.body).elide_middle().min_w(0.).shrink());
-        if s.dirty.is_some() {
-            bar = bar.child(code("[+]", 11., p.match_color))
+        let name = mode.name().to_lowercase();
+        let name = name[..1].to_uppercase() + &name[1..];
+        bar = bar.child(
+            pill()
+                .min_w(62.)
+                .fill(mode_color(mode, p))
+                .child(label(name, 11.5, 620., p.bg)),
+        );
+        let pending = s.vim.pending();
+        if !pending.is_empty() {
+            bar = bar.child(code(pending, 12.5, p.ink).pl(4.))
         }
     }
-    let pending = s.vim.pending();
-    if s.settings.vim && !pending.is_empty() {
-        bar = bar.child(code(pending, 11., p.ink))
+    let mut place = row().h_full().items_center().min_w(0.).shrink();
+    if let Some(n) = &s.current {
+        if !slim {
+            let (name, act) = if n.folder.is_empty() {
+                (s.vault_name(), "home".to_owned())
+            } else {
+                let last = n.folder.rsplit('/').next().unwrap_or(&n.folder);
+                (last.to_owned(), format!("filter:{}", n.folder))
+            };
+            place = place
+                .child(
+                    row()
+                        .key("place")
+                        .role("button")
+                        .label(format!("Show {name}"))
+                        .help(format!("Show {name}"))
+                        .h(24.)
+                        .px(8.)
+                        .radius(6.)
+                        .items_center()
+                        .hover_fill(p.hover)
+                        .on_press(move |s: &mut State| s.act(&act))
+                        .child(label(name, 12., 440., p.soft).max_w(180.)),
+                )
+                .child(label("/", 12., 440., p.soft.alpha(0.5)).pr(8.))
+        }
+        place = place.child(label(&n.title, 12., 500., p.body).min_w(0.).shrink())
     }
-    bar = bar.child(space());
+    let mut facts = row().key("facts").h_full().gap(18.).items_center();
+    if !slim && !s.reading {
+        facts = facts.child(
+            code(
+                s.said(),
+                12.,
+                if s.dirty.is_some() {
+                    p.match_color
+                } else {
+                    p.soft
+                },
+            )
+            .help(if s.dirty.is_some() {
+                "Not saved yet"
+            } else {
+                "Saved"
+            }),
+        )
+    }
     if s.settings.counts {
         let n = src
             .split_whitespace()
             .filter(|x| x.chars().any(char::is_alphanumeric))
             .count();
-        bar = bar.child(code(format!("{n}w"), 11., p.soft))
+        facts = facts.child(code(
+            format!("{n} word{}", if n == 1 { "" } else { "s" }),
+            12.,
+            p.soft,
+        ))
     }
-    let at = s.edit.focus.min(src.len());
-    let before = &src[..src.floor_char_boundary(at)];
-    let line = before.matches('\n').count() + 1;
-    let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-    let total = src.matches('\n').count() + 1;
-    let pct = if line <= 1 {
-        "Top".to_owned()
-    } else if line >= total {
-        "Bot".to_owned()
-    } else {
-        format!("{}%", line * 100 / total)
-    };
-    bar.child(code(format!("{line}:{column}"), 11., p.soft))
-        .child(code(pct, 11., p.soft.alpha(0.8)))
+    if !s.reading {
+        facts = facts.child(
+            row()
+                .gap(10.)
+                .items_center()
+                .child(crate::meter::track(
+                    line as f32 / lines as f32,
+                    p.accent.alpha(0.9),
+                    p,
+                ))
+                .child(code(format!("Line {line}"), 12., p.soft)),
+        )
+    }
+    bar.child(quiet::quiet(place, s))
+        .child(space())
+        .child(quiet::quiet(facts, s))
 }
-/// The folder a note lives in, set small above its title.
-fn path(s: &State, p: Palette) -> El {
-    let folder = s.current.as_ref().map_or("", |n| n.folder.as_str());
-    row()
-        .w_full()
-        .h(18.)
-        .justify_center()
-        .child(code(folder.replace('/', "  /  "), 12., p.soft).max_w_full())
+/// One page: the open note, or in a split one of the others, which only shows its text.
+struct Leaf<'a> {
+    uid: u32,
+    live: bool,
+    note: &'a Note,
+    src: &'a str,
+    w: f32,
+    h: f32,
+    /// Space above the title, and the picture there if there is one.
+    top: f32,
+    art: Option<El>,
 }
-pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> El {
+fn leaf(s: &State, p: Palette, at: Leaf) -> El {
+    let Leaf {
+        uid,
+        live,
+        note,
+        src,
+        w,
+        h,
+        top,
+        art,
+    } = at;
+    let reading = s.reading || !live;
     let size = s.settings.size;
     // Equal margins left and right, the column never wider than the window allows.
     let gutter = if w < 640. { 28. } else { 56. };
     let width = s.settings.width.min(w - gutter * 2.);
-    let style = font(size, 400.).lh(size * 1.55);
-    let src = &s.edit.text;
+    let style = font(size, 400.).lh(size * 1.6);
     let mode = s.settings.vim.then(|| s.vim.mode());
     let insert = mode.is_none_or(vim::Mode::typing);
     // Block syntax shows on the cursor's line, inline syntax only where the cursor is.
-    let active = (!s.reading).then_some(s.edit.focus);
-    // The title is one line, centred: measured at full size, then shrunk to fit.
+    let active = (!reading).then_some(s.edit.focus);
     let own = src.starts_with("# ");
-    let name = if own {
-        src[2..].lines().next().unwrap_or("").to_owned()
-    } else {
-        s.title.text.clone()
-    };
-    let long = cx.layout_size("title-probe").map_or(0., |s| s[0]);
-    let fit = if long > 0. {
-        (width * 0.97 / long).clamp(0.6, 1.)
-    } else {
-        1.
-    };
-    let mut md = styles(src, size, p, active, fit);
+    let mut md = styles(src, size, p, active);
     let tone = mode.map_or(p.accent, |m| mode_color(m, p));
     // Every match of the last search, until it is cleared.
-    if s.vim.lit
+    if live
+        && s.vim.lit
         && s.settings.vim
         && let Some(re) = vim::pattern(&s.vim.search)
     {
@@ -996,9 +1107,28 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
                 .push(Span::new(m.start(), m.end()).bg(p.match_color.alpha(0.3), 1.))
         }
     }
+    // Pictures stand in for their text. One that can't be found stays as text.
+    let mut pictures = vec![];
+    for range in std::mem::take(&mut md.embeds) {
+        let Some(e) = crate::pictures::embeds(&src[range.clone()]).next() else {
+            continue;
+        };
+        let Some(look) = s.look(&note.folder, &e.file) else {
+            continue;
+        };
+        let raw = !reading && s.raw == Some(range.start);
+        let on = !reading && !raw && (range.start..=range.end).contains(&s.edit.focus);
+        if !raw {
+            md.hidden.push(range.clone())
+        }
+        pictures.push((range, e, look, on))
+    }
     // Normal mode: a solid block over the character under the cursor, like Neovim.
     let normal = matches!(mode, Some(vim::Mode::Normal | vim::Mode::Command));
-    let on_char = normal.then(|| block(src, s.edit.focus)).flatten();
+    let on_picture = pictures.iter().any(|x| x.3);
+    let on_char = (live && normal && !on_picture && !s.dark)
+        .then(|| block(src, s.edit.focus))
+        .flatten();
     if let Some(r) = on_char.clone() {
         md.spans.push(
             Span::new(r.start, r.end)
@@ -1009,23 +1139,27 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
     let caret = if !insert {
         // Hidden behind the block, or a narrow block on an empty line.
         rune::CaretStyle::new()
-            .width(if on_char.is_some() { 0.5 } else { size * 0.48 })
+            .width(if on_char.is_some() || on_picture || s.dark {
+                0.5
+            } else {
+                size * 0.48
+            })
             .radius(1.)
     } else {
         rune::CaretStyle::new().width(2.).radius(0.5)
     };
-    let caret_color = if on_char.is_some() {
+    let caret_color = if on_char.is_some() || (on_picture || s.dark) && normal {
         tone.alpha(0.)
     } else {
         tone.alpha(0.85)
     };
     // Reading shows the title above the text, so its own line goes.
-    if s.reading && own {
+    if reading && own {
         let end = src.find('\n').map_or(src.len(), |x| x + 1);
         md.hidden.push(0..end);
     }
-    let mut body = if s.reading {
-        rich(src.clone(), md.spans).font(style).selectable(true)
+    let mut body = if reading {
+        rich(src.to_owned(), md.spans).font(style).selectable(live)
     } else {
         text_input(&s.edit, style)
             .key("editor")
@@ -1033,7 +1167,7 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
             .autofocus()
             .caret(caret_color, tone.alpha(0.24))
             .caret_style(caret)
-            .caret_blink(false)
+            .caret_blink(s.settings.blink)
             .return_inserts_newline(true)
             .on_edit(|s: &mut State| &mut s.edit)
             .on_input_change(|s: &mut State, tx| s.changed(tx))
@@ -1062,60 +1196,107 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
         .wrap_anywhere()
         .hanging_indent_leading_whitespace(0)
         .w(width)
-        .min_h(h - 210.);
-    if !s.reading {
+        // The text reaches the foot of the page, so a click anywhere under it lands in it.
+        .min_h(
+            (h - top
+                - if own && !reading {
+                    0.
+                } else {
+                    size * TITLE * 1.6 + size * 0.65
+                })
+            .max(0.),
+        )
+        .pb(h * 0.4);
+    if !reading {
         // `zz` and its kin scroll to this.
         let at = s.edit.focus.min(src.len());
         body = body.text_highlight(
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
-        if let Some(r) = &md.title {
-            let room = ((width - long * fit) * 0.5).max(0.5);
-            body = body.text_indent(room).line_widget(r.end, 6., el())
-        }
     }
-    for cap in IMAGES.captures_iter(src) {
-        let range = cap.get(0).unwrap().range();
-        if let Some((_, img)) = s.images.iter().find(|(name, _)| name == &cap[2]) {
-            let (x, y) = img.size();
-            let scale = (width / x as f32).min(330. / y as f32).min(1.);
-            let (x, y) = (x as f32 * scale, y as f32 * scale);
-            // A field can't hold pictures in its text, so there they sit under their line.
-            body = if s.reading {
-                body.inline_image(
-                    range,
-                    rune::InlineImage::new(img.clone(), x, y, 0.).label(&cap[1]),
-                )
-            } else {
-                body.line_widget(
-                    range.end,
-                    y + 20.,
-                    row().w_full().h_full().items_center().child(
-                        el().size(x, y)
-                            .radius(4.)
-                            .label(cap[1].to_owned())
-                            .pixels_fit(img, rune::SurfaceFit::Fill),
-                    ),
-                )
+    for (range, e, look, on) in pictures {
+        // Until it is read, a picture holds a quiet space of the usual shape.
+        let (x, y) = match &look {
+            crate::pictures::Look::Ready(px) => {
+                let (x, y) = px.size();
+                (x as f32, y as f32)
             }
+            crate::pictures::Look::Wait => (width, width * 0.5),
+        };
+        let (x, y) = crate::pictures::fit((x, y), s.width_of(range.start, e.wide), width);
+        let mut pic = el()
+            .key(format!("picture-{}", range.start))
+            .size(x, y)
+            .radius(6.)
+            .label(e.alt);
+        pic = match &look {
+            crate::pictures::Look::Ready(px) => pic.pixels_fit(px, rune::SurfaceFit::Fill),
+            crate::pictures::Look::Wait => pic.fill(p.ink.alpha(0.05)),
+        };
+        let corners = live && matches!(look, crate::pictures::Look::Ready(_));
+        if on && !corners {
+            pic = pic.border(1.5, tone)
         }
+        let frame = |pic: El| {
+            if corners {
+                let look = (on, tone, p);
+                crate::pictures::framed(s, range.start, (x, y), width, pic, look)
+            } else {
+                (pic, y)
+            }
+        };
+        if reading {
+            // A real element, not `inline_image`: those are dropped after a second and a half of slow
+            // scrolling, since the framework keeps the text's drawing without keeping its pictures.
+            let (pic, tall) = frame(pic);
+            let slot = rune::InlineBox::new(x, tall).align(rune::InlineAlign::TextTop);
+            body = body.inline(range.start, slot, pic);
+            continue;
+        }
+        let (start, end) = (range.start, range.end);
+        let pic = pic
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.edit
+                    .set_caret(if s.settings.vim && !s.vim.mode().typing() {
+                        start
+                    } else {
+                        end
+                    });
+                tx.focus("editor", false)
+            })
+            .on_double_press(move |s: &mut State| {
+                s.edit.set_caret(end);
+                s.raw = Some(start)
+            });
+        let (pic, tall) = frame(pic);
+        // A field can't hold pictures in its text, so they sit under their own, now empty, line.
+        body = body.line_widget(
+            range.end,
+            tall + 10.,
+            row().w_full().items_start().child(pic),
+        )
     }
-    let art = crate::library::banner(s, s.note_banner(), w, 200., p);
-    let top = if art.is_some() { 180. } else { bar + 26. };
     let mut page = col().w_full().items_center();
     if let Some(art) = art {
-        page = page.child(art)
+        page = page.child(art);
     }
-    let mut column = col().w(width).pt(top).pb(h * 0.4).child(path(s, p).mb(4.));
-    if !own || s.reading {
-        let big = size * TITLE * fit;
-        let face = font(big, 700.).lh(big * 1.35);
-        let head = if s.reading {
-            let shown = vault::plain(&name);
-            text(if shown.is_empty() {
-                name.clone()
+    let mut column = col().w(width).pt(top);
+    if !own || reading {
+        let big = size * TITLE;
+        // Every title has the same line height, so those of neighbouring panes sit level.
+        let high = 1.6;
+        let under = if own { 0. } else { size * 0.65 };
+        let face = font(big, 640.).lh(big * high);
+        let head = if reading {
+            let name = if own {
+                vault::plain(src.lines().next().unwrap_or(""))
             } else {
-                shown
+                note.title.clone()
+            };
+            text(if name.is_empty() {
+                note.title.clone()
+            } else {
+                name
             })
             .key("title")
             .font(face)
@@ -1129,7 +1310,7 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
                 .placeholder("Untitled", p.soft.alpha(0.6))
                 .caret(p.accent, p.accent.alpha(0.24))
                 .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-                .caret_blink(false)
+                .caret_blink(s.settings.blink)
                 .on_edit(|s: &mut State| &mut s.title)
                 .on_input_change(|s: &mut State, _| s.titling = true)
                 .on_input_key(workspace::title_key)
@@ -1138,41 +1319,109 @@ pub fn view(s: &State, cx: &Cx<State>, p: Palette, w: f32, h: f32, bar: f32) -> 
                         s.error = e.to_string()
                     }
                 })
-                .h(big * 1.35)
+                .h(big * high)
         };
-        column = column.child(
-            head.color(p.ink)
-                .align(rune::Align::Center)
-                .w_full()
-                .mb(size * 1.3),
-        )
+        column = column.child(head.color(p.ink).w_full().mb(under))
     }
-    let probe = if name.is_empty() { " ".into() } else { name };
-    backdrop(col().w_full().h_full(), p)
-        .child(
-            text(probe)
-                .key("title-probe")
-                .font(tok::TextStyle {
-                    size: size * TITLE,
-                    weight: 700.,
-                    ..style
-                })
-                .nowrap()
-                .opacity(0.)
-                .absolute(0., 0.)
-                .inert()
-                .a11y_hidden(),
-        )
-        .child(
-            col()
-                .key("page")
-                .w_full()
-                .h_full()
-                .scroll(ScrollSpec::default())
-                .child(page.child(column.child(body))),
-        )
-        .child(toolbar(s, p, w, bar))
-        .child(statusline(s, p).absolute(0., h - 24.))
+    let view = col()
+        .key("page")
+        .w_full()
+        .h_full()
+        .scroll(ScrollSpec::default());
+    let out = panes::arrive(s, uid, w, h, view.child(page.child(column.child(body))));
+    if live {
+        return out;
+    }
+    out.opacity(0.5)
+        .role("button")
+        .label(format!("Go to {}", note.title))
+        .on_press(move |s: &mut State| s.act(&format!("pane-to:{uid}")))
+}
+pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
+    let mut root = el().w_full().h_full();
+    let Some(note) = &s.current else { return root };
+    let tall = h - LOW - bar;
+    s.panes.room.set((w, tall));
+    let split = s.panes.split();
+    let behind = worlds::over_note(s, w, bar, split, p);
+    let pictured = behind.is_some();
+    if let Some(art) = behind {
+        root = root.child(quiet::quiet(art, s))
+    }
+    if split {
+        for (pane, live, [x, y, wide, high]) in s.panes.rects(w, tall) {
+            let rule = |side: &str, w: f32, h: f32| {
+                el().key(format!("{side}-{}", pane.uid))
+                    .absolute(x, bar + y)
+                    .size(w, h)
+                    .fill(p.line)
+                    .frame_motion(panes::glide())
+                    .transition(Transition::opacity())
+            };
+            if live && s.splitting.is_some() {
+                let page = crate::finder::chooser(s, p, wide, high);
+                root = root.child(panes::arrive(s, pane.uid, wide, high, page).absolute(x, bar + y))
+            }
+            if let Some((note, src)) = s.pane_text(&pane.note) {
+                let at = Leaf {
+                    uid: pane.uid,
+                    live,
+                    note,
+                    src,
+                    w: wide,
+                    h: high,
+                    top: 26.,
+                    art: None,
+                };
+                root = root.child(leaf(s, p, at).absolute(x, bar + y))
+            }
+            if x > 0. {
+                root = root.child(rule("left", 1., high))
+            }
+            if y > 0. {
+                root = root.child(rule("over", wide, 1.))
+            }
+        }
+    } else {
+        let key = s.note_key(&note.id);
+        let high = s.banner_height(&key);
+        let art = crate::library::banner(s, w, high, p, true);
+        if let Some(mark) = worlds::watermark(s, w, h - LOW, p) {
+            root = root.child(quiet::quiet(mark, s))
+        }
+        let at = Leaf {
+            uid: s.panes.last,
+            live: true,
+            note,
+            src: &s.edit.text,
+            w,
+            h: tall,
+            top: if s.banner_shown() {
+                high + 36.
+            } else if pictured {
+                60.
+            } else {
+                44.
+            },
+            art,
+        };
+        root = root.child(leaf(s, p, at).absolute(0., bar))
+    }
+    root.child(quiet::quiet(toolbar(s, p, w, bar), s))
+        .child(statusline(s, p, w, h))
+}
+impl State {
+    /// How tall the picture over home or a note is, by its settings key.
+    pub fn banner_height(&self, key: &str) -> f32 {
+        let set = self.frame(key).height;
+        if set > 0. { set } else { PICTURE }
+    }
+    pub fn vault_name(&self) -> String {
+        self.settings
+            .root
+            .file_name()
+            .map_or("Vault".into(), |x| x.to_string_lossy().into_owned())
+    }
 }
 
 /// Where the cursor starts in a note: its first line of text under the title.

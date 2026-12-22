@@ -517,10 +517,11 @@ fn parse(keys: &str, visual: bool) -> Parse {
         'r' | 'm' | '@' | 'q' | 'z' | 'Z' => format!("{k}{}", key!()),
         ' ' => {
             let m = key!();
-            if m != 'm' {
-                return Parse::Bad;
+            match m {
+                't' | 'x' => format!(" {m}"),
+                'm' => format!(" m{}", key!()),
+                _ => return Parse::Bad,
             }
-            format!(" m{}", key!())
         }
         _ => k.into(),
     };
@@ -1124,6 +1125,11 @@ impl Vim {
         if c.op.is_some() {
             return;
         }
+        match what {
+            " t" => return *act = "checkbox".into(),
+            " x" => return *act = "task".into(),
+            _ => {}
+        }
         if self.visual.is_some() {
             return self.run_visual(ed, c);
         }
@@ -1658,6 +1664,8 @@ impl Vim {
                     "e" | "edit" | "find" | "ls" | "buffers" | "tabe" => "find",
                     "theme" | "colorscheme" | "colo" => "theme",
                     "font" => "font",
+                    "vs" | "vsp" | "vsplit" => "pane-right",
+                    "sp" | "split" => "pane-down",
                     "read" => "reading",
                     "h" | "help" => "keys",
                     "" => "",

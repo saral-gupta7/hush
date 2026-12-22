@@ -28,6 +28,8 @@ pub struct Settings {
     pub glass: bool,
     /// Springs, fades and glides.
     pub motion: bool,
+    /// Let everything but the note fade while typing.
+    pub hush: bool,
     /// Size of the whole interface.
     pub zoom: f32,
     /// Let the finder look inside notes as well as at their names.
@@ -38,10 +40,27 @@ pub struct Settings {
     pub welcomed: bool,
     /// Family used for the whole app: a bundled font or any installed one.
     pub font: String,
-    /// Library banner: auto, a scene id, or none.
+    /// What is over home: the theme's `art`, a picture of your own as `file:` and its name, or `none`.
     pub banner: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
+    /// How banners that were moved sit in their strip, by note path or `home`.
+    pub frames: HashMap<String, crate::pictures::Frame>,
+    /// The folder quick captures go to. Empty means the end of Inbox.md.
+    pub jot: PathBuf,
+    /// The keys that bring up quick capture from any app.
+    pub shortcut: String,
+    /// How often splitting has explained itself.
+    pub hints: u8,
+    /// The theme's picture behind the head of a note, and its emblem at the foot.
+    pub art: bool,
+    /// Rain, snow and petals over home, for the themes that have any.
+    pub weather: bool,
+    /// The cursor blinks while it waits.
+    pub blink: bool,
+    /// Saved by a version that has themes with pictures.
+    #[serde(default)]
+    pub arty: bool,
 }
 fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
@@ -50,31 +69,85 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             root: home().join("Documents/Hush"),
-            theme: "fuji-dusk".into(),
+            theme: "hush-dark".into(),
             pins: HashMap::new(),
             vim: true,
             preview: true,
-            size: 17.,
+            size: 16.,
             width: 680.,
             counts: true,
             sync: true,
             nvim: home().join(".config/nvim"),
-            glass: true,
+            glass: false,
             motion: true,
+            hush: true,
             zoom: 1.,
             inside: false,
-            sidebar: true,
+            sidebar: false,
             welcomed: false,
-            font: "Paper Mono".into(),
-            banner: "auto".into(),
+            font: "Geist".into(),
+            banner: "art".into(),
             banners: HashMap::new(),
+            frames: HashMap::new(),
+            jot: PathBuf::new(),
+            shortcut: "cmd+shift+space".into(),
+            hints: 0,
+            art: true,
+            weather: true,
+            blink: true,
+            arty: true,
         }
     }
 }
+/// A preview build keeps its own preferences, so trying it changes nothing in the real app.
+pub const PREVIEW: bool = option_env!("HUSH_PREVIEW").is_some();
+fn support(app: &str) -> PathBuf {
+    home()
+        .join("Library/Application Support")
+        .join(app)
+        .join("preferences.json")
+}
 fn prefs() -> PathBuf {
-    home().join("Library/Application Support/Hush/preferences.json")
+    support(if PREVIEW { "Hush Preview" } else { "Hush" })
+}
+/// Where the user's own banners are kept, away from their notes.
+pub fn banners() -> PathBuf {
+    if cfg!(test) || std::env::var_os("HUSH_VAULT").is_some() {
+        return std::env::temp_dir().join("hush-trial-banners");
+    }
+    prefs().with_file_name("banners")
+}
+/// Copy a picture in to be used as a banner. Returns its name there.
+pub fn keep_banner(file: &Path) -> io::Result<String> {
+    let ext = file
+        .extension()
+        .map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+    if !crate::pictures::is_picture(&format!("x.{ext}")) {
+        return Err(io::Error::other("Choose a PNG, JPEG, WebP or GIF picture"));
+    }
+    let data = crate::editor::image_data(file)?;
+    let dir = banners();
+    fs::create_dir_all(&dir)?;
+    let name = format!("{}.{ext}", Local::now().format("%Y%m%d-%H%M%S-%f"));
+    atomic(&dir.join(&name), &data)?;
+    Ok(name)
 }
 impl Settings {
+    /// Settle what older versions saved: themes that are gone become the closest one there is, and
+    /// notes keep only pictures of their own as banners.
+    pub fn settle(mut self) -> Self {
+        if !crate::finder::THEMES.iter().any(|t| t.id == self.theme) {
+            let light = matches!(self.theme.as_str(), "fuji-dawn" | "washi");
+            self.theme = if light { "hush-light" } else { "hush-dark" }.into()
+        }
+        // 2.1 had no pictures but your own, and wrote `none` for everybody else.
+        if !self.banner.starts_with("file:") && (self.banner != "none" || !self.arty) {
+            self.banner = "art".into()
+        }
+        self.arty = true;
+        self.banners.retain(|_, id| id.starts_with("file:"));
+        self
+    }
     pub fn load() -> Self {
         if let Some(dir) = std::env::var_os("HUSH_VAULT") {
             return Self {
@@ -90,7 +163,19 @@ impl Settings {
             return Self {
                 welcomed: true,
                 ..settings
-            };
+            }
+            .settle();
+        }
+        // The first preview run starts from the real settings.
+        if PREVIEW
+            && let Ok(data) = fs::read(support("Hush"))
+            && let Ok(settings) = serde_json::from_slice::<Self>(&data)
+        {
+            return Self {
+                welcomed: true,
+                ..settings
+            }
+            .settle();
         }
         let mut settings = Self::default();
         // Import existing Hush preferences once. Never write the original plist.
@@ -126,7 +211,7 @@ impl Settings {
                 );
             }
         }
-        settings
+        settings.settle()
     }
     pub fn persist(&self) -> io::Result<()> {
         // Tests and trial runs never touch the real settings.
@@ -168,13 +253,21 @@ fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 fn replace(path: &Path, data: &[u8], expected: Option<&str>) -> io::Result<()> {
     let mut tmp = NamedTempFile::new_in(path.parent().unwrap())?;
-    if let Ok(meta) = fs::symlink_metadata(path) {
+    let old = fs::symlink_metadata(path).ok();
+    if let Some(meta) = &old {
         if !meta.is_file() || meta.permissions().readonly() {
             return Err(io::Error::other("Not a writable file"));
         }
         tmp.as_file().set_permissions(meta.permissions())?;
     }
     tmp.write_all(data)?;
+    // Saving swaps in a new file. It keeps the day the note was first written.
+    if let Some(born) = old.and_then(|m| m.created().ok()) {
+        use std::os::macos::fs::FileTimesExt;
+        let _ = tmp
+            .as_file()
+            .set_times(fs::FileTimes::new().set_created(born));
+    }
     tmp.as_file().sync_all()?;
     if let Some(before) = expected {
         let disk = fs::read_to_string(path)?;
@@ -324,12 +417,16 @@ pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
         .to_string_lossy()
         .into_owned();
     let content = fs::read_to_string(path)?;
+    let meta = path.metadata()?;
+    let modified = meta.modified()?;
     let mut n = Note {
         id,
         folder,
+        // Copying a file can make it look younger than its last edit.
+        born: Some(meta.created().map_or(modified, |c| c.min(modified))),
         ..Default::default()
     };
-    n.refresh(content.into(), path.metadata()?.modified()?);
+    n.refresh(content.into(), modified);
     Ok(n)
 }
 static LIST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -402,6 +499,7 @@ impl Note {
         }
         self.excerpt = first.chars().take(180).collect();
         self.content = content;
+        self.date_made();
     }
 }
 #[derive(Default)]
@@ -409,6 +507,8 @@ pub struct Library {
     pub notes: Vec<Note>,
     pub folders: Vec<String>,
     pub skipped: usize,
+    /// Every picture in the vault by its file name, for links that give only that.
+    pub pictures: HashMap<String, PathBuf>,
 }
 impl Library {
     #[cfg(test)]
@@ -440,9 +540,6 @@ impl Library {
                 continue;
             }
             if ft.is_dir() {
-                if ent.file_name() == "attachments" {
-                    continue;
-                }
                 // Only folders that hold Markdown somewhere inside are listed.
                 let notes = self.notes.len();
                 let at = self.folders.len();
@@ -454,7 +551,14 @@ impl Library {
                 if self.notes.len() == notes {
                     self.folders.truncate(at)
                 }
-            } else if ft.is_file() && is_note(&path) {
+            } else if ft.is_file()
+                && crate::pictures::is_picture(&ent.file_name().to_string_lossy())
+            {
+                if let Ok(rel) = path.strip_prefix(root) {
+                    self.pictures
+                        .insert(ent.file_name().to_string_lossy().to_lowercase(), rel.into());
+                }
+            } else if ft.is_file() && is_note(&path) && !within_attachments(root, &path) {
                 if let Ok(rel) = path.strip_prefix(root)
                     && let Some(old) = rel.to_str().and_then(|id| cache.remove(id))
                     && let Ok(meta) = ent.metadata()
@@ -473,6 +577,11 @@ impl Library {
         Ok(())
     }
 }
+/// Hush keeps pasted pictures in folders of this name. Nothing in them is a note.
+fn within_attachments(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root)
+        .is_ok_and(|p| p.components().any(|c| c.as_os_str() == "attachments"))
+}
 pub fn is_note(path: &Path) -> bool {
     path.extension()
         .and_then(|s| s.to_str())
@@ -489,7 +598,12 @@ impl Monitor {
         let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
             if let Ok(ev) = ev
                 && !ev.kind.is_access()
-                && (ev.kind.is_remove() || ev.paths.iter().any(|p| is_note(p) || p.is_dir()))
+                && (ev.kind.is_remove()
+                    || ev.paths.iter().any(|p| {
+                        is_note(p)
+                            || p.is_dir()
+                            || crate::pictures::is_picture(&p.to_string_lossy())
+                    }))
             {
                 let _ = changes.try_send(());
             }

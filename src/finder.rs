@@ -8,15 +8,36 @@ pub struct Theme {
     pub id: String,
     pub light: bool,
     pub colors: Vec<String>,
+    /// The story it comes from, when it comes from one, and what it brings along: see `worlds`.
+    #[serde(default)]
+    pub of: String,
+    #[serde(default)]
+    pub weather: String,
+    /// How far down its painting the part worth seeing is, from 0 to 1.
+    #[serde(default)]
+    pub y: Option<f32>,
+    /// Its words for a saved note and one that isn't yet.
+    #[serde(default)]
+    pub said: Vec<String>,
+    /// The end of “Five notes today”, a line for a day without any, and one for an empty folder.
+    #[serde(default)]
+    pub day: String,
+    #[serde(default)]
+    pub none: String,
+    #[serde(default)]
+    pub quip: Vec<String>,
+    /// Its emblem, as the inside of an SVG.
+    #[serde(default)]
+    pub icon: String,
 }
 pub static THEMES: LazyLock<Vec<Theme>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../web/themes.json")).unwrap());
+    LazyLock::new(|| serde_json::from_str(include_str!("../assets/themes.json")).unwrap());
 
 /// One side of the finder.
 fn pane(body: El, p: Palette) -> El {
     let c = col()
         .radius(8.)
-        .border(1., p.ink.alpha(if p.light { 0.12 } else { 0.1 }))
+        .border(1., p.ink.alpha(0.13))
         .fill(if p.glass { p.pop.alpha(0.9) } else { p.pop })
         .child(col().w_full().h_full().clip_rounded(8.).child(body));
     lift(
@@ -167,51 +188,11 @@ fn preview(n: &Note, find: Option<&regex::Regex>, p: Palette) -> El {
         .child(content)
         .scroll(ScrollSpec::default())
 }
-pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
+/// What was found, or the offer to start it.
+fn results(s: &State, room: f32, p: Palette) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');
-    // Centred both ways, keys included.
-    let width = (w - 48.).min(1040.);
-    let height = (h - 170.).clamp(240., 580.);
-    let y = ((h - height - 32.) * 0.5).max(46.);
-    let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
-    let left = if show { width * 0.46 } else { width };
-    let total = s.library.notes.len();
-    let count = if command {
-        format!("{}", m.notes.len())
-    } else {
-        format!("{}/{}", m.notes.len(), total)
-    };
-    let placeholder = if command {
-        "command…"
-    } else if s.settings.inside {
-        "name or text…"
-    } else {
-        "note name…"
-    };
-    let field = crate::library::query(s, "query", placeholder, p);
-    let prompt = row()
-        .h(42.)
-        .w_full()
-        .pl(16.)
-        .pr(10.)
-        .gap(9.)
-        .items_center()
-        .child(text("❯").font(mono(14., 700.)).color(p.accent))
-        .child(field.h(17.2))
-        .child(code(count, 11., p.soft))
-        .child(crate::library::inside(s, p))
-        .child(
-            button(
-                icon(&SPLIT, 15.).color(if m.preview { p.accent } else { p.soft }),
-                "split",
-                "Toggle preview  ⌘\\",
-                p,
-            )
-            .h(22.)
-            .px(5.),
-        );
-    let list = if m.notes.is_empty() {
+    if m.notes.is_empty() {
         let q = m.query.trim();
         col()
             .w_full()
@@ -259,11 +240,101 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                         m.notes.len(),
                         TALL,
                         |_: &State, i| format!("match-{i}").into(),
-                        move |s: &State, i| result(s, i, left, p),
+                        move |s: &State, i| result(s, i, room, p),
                     ),
             )
+    }
+}
+fn press(k: &str, what: &str, p: Palette) -> El {
+    row()
+        .gap(7.)
+        .items_center()
+        .child(chord(k, 11., p.body))
+        .child(code(what, 11.5, p.soft))
+}
+/// What an empty pane shows: a line to type in and the notes, set like a page and not like a window.
+pub fn chooser(s: &State, p: Palette, w: f32, h: f32) -> El {
+    let gutter = if w < 420. { 18. } else { 40. };
+    let room = (w - gutter * 2.).min(520.);
+    let field = crate::library::query(s, "query", "Open a note here", 16., p);
+    let mut keys = row().h(34.).w_full().px(10.).gap(18.).items_center();
+    keys = if s.easy {
+        keys.child(press("j k", "move", p))
+            .child(press("i", "type", p))
+    } else {
+        keys.child(press("↵", "open", p))
+            .child(press("⌘N", "new", p))
     };
-    let results = pane(
+    if room > 280. {
+        keys = keys.child(press("esc", "close", p))
+    }
+    row().key("chooser").size(w, h).justify_center().child(
+        col()
+            .w(room)
+            .h_full()
+            .pt(if h < 260. { 14. } else { 26. })
+            .child(
+                row()
+                    .w_full()
+                    .h(40.)
+                    .px(10.)
+                    .gap(10.)
+                    .items_center()
+                    .child(crate::library::sigil(s, p))
+                    .child(field.h(21.2))
+                    .child(crate::library::inside(s, p)),
+            )
+            .child(el().w_full().h(1.).fill(p.line))
+            .child(results(s, room, p))
+            .child(keys),
+    )
+}
+pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
+    let m = &s.model;
+    let command = m.query.starts_with('>');
+    // Centred both ways, keys included.
+    let width = (w - 48.).min(940.);
+    let height = (h - 170.).clamp(240., 580.);
+    let y = ((h - height - 32.) * 0.5).max(46.);
+    let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
+    let left = if show { (width * 0.62).round() } else { width };
+    let total = s.library.notes.len();
+    let count = if command {
+        format!("{}", m.notes.len())
+    } else {
+        format!("{}/{}", m.notes.len(), total)
+    };
+    let placeholder = if command {
+        "command…"
+    } else if s.deep {
+        "name or text…"
+    } else {
+        "note name…"
+    };
+    let field = crate::library::query(s, "query", placeholder, 13., p);
+    let prompt = row()
+        .h(42.)
+        .w_full()
+        .pl(16.)
+        .pr(10.)
+        .gap(9.)
+        .items_center()
+        .child(crate::library::sigil(s, p))
+        .child(field.h(17.2))
+        .child(code(count, 11., p.soft))
+        .child(crate::library::inside(s, p))
+        .child(
+            button(
+                icon(&SPLIT, 15.).color(if m.preview { p.accent } else { p.soft }),
+                "split",
+                "Toggle preview  ⌘\\",
+                p,
+            )
+            .h(22.)
+            .px(5.),
+        );
+    let list = results(s, left, p);
+    let found = pane(
         col()
             .w_full()
             .h_full()
@@ -274,9 +345,9 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     )
     .w(left)
     .h_full();
-    let mut panes = row().w_full().h(height).gap(10.).child(results);
+    let mut panes = row().w_full().h(height).gap(10.).child(found);
     if show && let Some(n) = s.selected.and_then(|i| m.notes.get(i)) {
-        let find = (s.settings.inside && !n.line.is_empty())
+        let find = (s.deep && !n.line.is_empty())
             .then(|| {
                 regex::RegexBuilder::new(&regex::escape(m.query.trim()))
                     .case_insensitive(true)
@@ -313,59 +384,68 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .h_full(),
         )
     }
-    let hint = |k: &str, what: &str| {
-        row()
-            .gap(7.)
-            .items_center()
-            .child(chord(k, 11., p.body))
-            .child(code(what, 11.5, p.soft))
-    };
+    // On a ground of its own, so what is behind never runs through it.
     let mut keys = row()
-        .w_full()
-        .h(22.)
+        .h(30.)
+        .px(16.)
+        .radius(6.)
+        .fill(p.pop)
+        .border(1., p.line)
         .items_center()
-        .justify_center()
         .gap(20.)
-        .child(hint("↑↓", "move"))
-        .child(hint("↵", if command { "run" } else { "open" }));
-    if !command {
-        keys = keys.child(hint(
-            "⇧⌘K",
-            if s.settings.inside {
-                "names only"
-            } else {
-                "inside notes"
-            },
-        ));
-        if width > 640. {
-            keys = keys
-                .child(hint("⌘N", "create"))
-                .child(hint("⌘P", "pin"))
-                .child(hint("⇧⌘P", "commands"))
+        .child(if s.easy {
+            press("j k", "move", p)
+        } else {
+            press("↑↓", "move", p)
+        })
+        .child(press("↵", if command { "run" } else { "open" }, p));
+    if s.easy {
+        keys = keys
+            .child(press("g G", "ends", p))
+            .child(press("i", "type", p))
+    } else {
+        if s.settings.vim && width > 460. {
+            keys = keys.child(press("jk", "Normal", p))
+        }
+        if !command {
+            let other = if s.deep { "names only" } else { "inside notes" };
+            keys = keys.child(press("⇧⌘K", other, p));
+            if width > 640. {
+                keys = keys
+                    .child(press("⌘N", "create", p))
+                    .child(press("⌘P", "pin", p))
+                    .child(press("⇧⌘P", "commands", p))
+            }
         }
     }
-    keys = keys.child(hint("esc", "close"));
-    let panel = appear(
-        col()
-            .key("finder")
-            .absolute((w - width) * 0.5, y)
-            .w(width)
-            .gap(12.)
-            .modal_tx(true, |s: &mut State, _| s.act("close"))
-            .child(panes)
-            .child(keys),
-    );
-    base.child(scrim(p, "close")).child(panel)
+    keys = keys.child(press("esc", "close", p));
+    let panel = col()
+        .key("finder")
+        .absolute((w - width) * 0.5, y)
+        .w(width)
+        .gap(12.)
+        .modal_tx(true, |s: &mut State, _| s.act("close"))
+        .child(panes)
+        .child(row().w_full().justify_center().child(keys));
+    base.child(still(p, "close")).child(panel)
 }
 
-/// Themes for the picker. With no query: the current theme, then dark, then light.
+fn kind(t: &Theme) -> &'static str {
+    match (t.of.is_empty(), t.light) {
+        (false, _) => "Stories",
+        (_, true) => "Light",
+        _ => "Dark",
+    }
+}
+/// Themes for the picker. With no query: the current theme, then dark, light, and those from stories,
+/// which answer to the story's name as well.
 pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
     if q.is_empty() {
         let now = THEMES.iter().position(|t| t.id == current);
         let mut out: Vec<usize> = now.into_iter().collect();
-        for light in [false, true] {
-            out.extend((0..THEMES.len()).filter(|&i| THEMES[i].light == light && Some(i) != now))
+        for group in ["Dark", "Light", "Stories"] {
+            out.extend((0..THEMES.len()).filter(|&i| kind(&THEMES[i]) == group && Some(i) != now))
         }
         return out;
     }
@@ -373,9 +453,10 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(i, t)| {
-            let kind = if t.light { "light" } else { "dark" };
+            let kind = kind(t).to_lowercase();
             workspace::fuzzy(&t.name, &q)
                 .map(|x| x.0)
+                .max(workspace::fuzzy(&t.of, &q).map(|x| x.0))
                 .or_else(|| kind.starts_with(&q).then_some(1))
                 .map(|score| (score, i))
         })
@@ -383,12 +464,22 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     found.into_iter().map(|x| x.1).collect()
 }
-fn strip(t: &Theme) -> El {
-    let mut r = row().h(16.).w(48.).radius(2.).clip_rounded(2.);
-    for i in [0, 1, 3, 5, 6] {
-        r = r.child(el().h_full().grow(1.).fill(hex(&t.colors[i]).unwrap()))
+/// The app's mark on a chip of the theme's page, a bar for each of its colours.
+fn strip(t: &'static Theme, p: Palette) -> El {
+    let tone = |i: usize| hex(&t.colors[i]).unwrap();
+    if let Some(px) = worlds::thumb(t) {
+        return el()
+            .size(44., 24.)
+            .radius(4.)
+            .pixels_fit(&px, rune::SurfaceFit::Fill);
     }
-    r
+    row()
+        .size(44., 24.)
+        .radius(4.)
+        .center()
+        .fill(tone(0))
+        .border(1., p.ink.alpha(0.14))
+        .child(crate::meter::bars(12., [4, 5, 2, 6, 4].map(tone)))
 }
 /// A font family the picker offers.
 pub struct Face {
@@ -396,21 +487,24 @@ pub struct Face {
     pub mono: bool,
     pub bundled: bool,
 }
-/// Bundled families first, then everything installed that can set text.
+/// The families that come with the app, and whether they are monospaced.
+pub const BUNDLED: [(&str, bool); 5] = [
+    ("Geist", false),
+    ("Inter", false),
+    ("Host Grotesk", false),
+    ("Geist Mono", true),
+    ("Paper Mono", true),
+];
+/// Bundled families first, then everything installed that can set text. Listing what is installed
+/// takes a while, so nothing on the way to the first page may ask for this.
 pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
-    let mut all: Vec<Face> = [
-        ("Paper Mono", true),
-        ("Geist Mono", true),
-        ("Geist", false),
-        ("Host Grotesk", false),
-        ("Inter", false),
-    ]
-    .map(|(name, mono)| Face {
-        name: name.into(),
-        mono,
-        bundled: true,
-    })
-    .into();
+    let mut all: Vec<Face> = BUNDLED
+        .map(|(name, mono)| Face {
+            name: name.into(),
+            mono,
+            bundled: true,
+        })
+        .into();
     const SKIP: &[&str] = &[
         "emoji",
         "symbol",
@@ -438,12 +532,15 @@ pub static FONTS: LazyLock<Vec<Face>> = LazyLock::new(|| {
 });
 /// The text and code families for a chosen font. Code stays monospaced either way.
 pub fn families(name: &str) -> (String, String) {
-    let list = format!("\"{}\", \"Paper Mono\"", name.replace('"', ""));
-    let mono = FONTS.iter().any(|f| f.name == name && f.mono);
+    let list = format!("\"{}\", \"Geist\"", name.replace('"', ""));
+    let mono = match BUNDLED.iter().find(|f| f.0 == name) {
+        Some(f) => f.1,
+        None => FONTS.iter().any(|f| f.name == name && f.mono),
+    };
     let code = if mono {
         list.clone()
     } else {
-        "Paper Mono".into()
+        "Geist Mono".into()
     };
     (list, code)
 }
@@ -527,7 +624,7 @@ fn picker(
 ) -> El {
     let width = 480f32.min(w - 40.);
     let grouped = s.pick_query.text.trim().is_empty();
-    let natural = rows.clamp(1, 11) as f32 * 34. + if grouped { 90. } else { 0. } + 12.;
+    let natural = rows.clamp(1, 11) as f32 * 34. + if grouped { 120. } else { 0. } + 12.;
     let list_h = natural.min(h - 200.);
     let y = ((h - list_h - 94.) * 0.5).max(48.);
     let field = text_input(&s.pick_query, font(15., 440.))
@@ -538,7 +635,7 @@ fn picker(
         .color(p.ink)
         .caret(p.accent, p.accent.alpha(0.28))
         .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-        .caret_blink(false)
+        .caret_blink(s.settings.blink)
         .on_edit(|s: &mut State| &mut s.pick_query)
         .on_input_key(workspace::keys)
         .on_input_change(|s: &mut State, tx| {
@@ -565,7 +662,7 @@ fn picker(
                 .virtual_rows(rows, 34., |_: &State, i| format!("pk-{i}").into(), make),
         )
     };
-    let panel = float(
+    let panel = lift(
         glass(
             col()
                 .key(format!("dialog-{}", s.panel))
@@ -611,7 +708,7 @@ fn picker(
         ),
         p,
     );
-    base.child(scrim(p, "close")).child(panel)
+    base.child(still(p, "close")).child(panel)
 }
 fn pick_label(name: &str, chosen: bool, p: Palette) -> El {
     label(
@@ -628,18 +725,18 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let n = list.len();
     let make = move |s: &State, i: usize| {
         let t = &THEMES[list[i]];
-        let kind = |t: &Theme| if t.light { "Light" } else { "Dark" };
         let head = match i {
             _ if !grouped => None,
             0 => Some("Current"),
             1 => Some(kind(t)),
-            _ => (THEMES[list[i - 1]].light != t.light).then(|| kind(t)),
+            _ => (kind(&THEMES[list[i - 1]]) != kind(t)).then(|| kind(t)),
         };
         let body = row()
             .items_center()
             .gap(12.)
-            .child(strip(t))
-            .child(pick_label(&t.name, i == s.pick, p).grow(1.).min_w(0.));
+            .child(strip(t, p))
+            .child(pick_label(&t.name, i == s.pick, p).grow(1.).min_w(0.))
+            .child(code(t.of.clone(), 12., p.soft));
         choice(s, i, head, &t.name, s.settings.theme == t.id, body, p)
     };
     picker(s, base, (&THEME, "Theme…", count), n, make, p, (w, h))

@@ -30,7 +30,9 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.switch_root(path);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = s.pics.collect();
+    changed |= s.pass(now, tx) | s.blink(now, tx);
+    s.sync_jot();
     if s.scheme != Some(s.model.light) {
         s.scheme = Some(s.model.light);
         tx.set_color_scheme(if s.model.light {
@@ -87,6 +89,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 let id = s.chosen().map(|n| n.id.clone());
                 s.library = lib;
                 s.check_tabs();
+                s.load_images();
                 s.refresh();
                 if let Some(id) = id
                     && let Some(i) = s.model.notes.iter().position(|n| n.id == id)
@@ -110,28 +113,45 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.action.is_empty() {
         let action = std::mem::take(&mut s.action);
         let cmd = action.split(':').next().unwrap_or("");
-        // Pointer toggles get their short spring. Navigation lands at once.
+        // Going anywhere ends the hush. Working on the note doesn't.
+        if !matches!(
+            cmd,
+            "hush" | "save" | "task" | "checkbox" | "larger" | "smaller" | "say"
+        ) && !cmd.starts_with("view-")
+        {
+            s.hush(false)
+        }
+        // Pointer toggles get their short spring, and panes glide. Navigation lands at once.
+        let panes = match cmd {
+            "pane-right" | "pane-down" => true,
+            "find" | "close" => s.splitting.is_some(),
+            "pane-close" | "close-tab" | "quit" => s.panes.split(),
+            _ => false,
+        };
         if !s.settings.motion
-            || !matches!(
-                cmd,
-                "glass"
-                    | "motion"
-                    | "inside"
-                    | "vim"
-                    | "sync"
-                    | "counts"
-                    | "split"
-                    | "sidebar"
-                    | "pick"
-                    | "filter"
-                    | "larger"
-                    | "smaller"
-                    | "reset-size"
-                    | "banner"
-                    | "note-banner"
-            )
+            || !panes
+                && !matches!(
+                    cmd,
+                    "glass"
+                        | "motion"
+                        | "inside"
+                        | "deep"
+                        | "hush"
+                        | "vim"
+                        | "sync"
+                        | "counts"
+                        | "split"
+                        | "sidebar"
+                        | "pick"
+                        | "filter"
+                        | "larger"
+                        | "smaller"
+                        | "reset-size"
+                )
         {
             tx.instant();
+        } else if panes {
+            tx.animated()
         }
         if let Err(e) = s.dispatch(&action, tx) {
             s.error = e.to_string()
@@ -154,8 +174,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 to -= g.len()
             }
         }
+        to = s.off_picture(to);
         if to != i {
             s.edit.set_caret(to);
+            changed = true
+        }
+    }
+    // A picture shown as text goes back to being a picture once the cursor leaves it.
+    if let Some(from) = s.raw {
+        let (a, b) = crate::editor::line_at(&s.edit.text, s.edit.focus);
+        if s.model.page != "editor" || !(a..=b).contains(&from) {
+            s.raw = None;
             changed = true
         }
     }
@@ -163,10 +192,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.reset_title()
     }
     // Buttons and empty margins take the keyboard when clicked. Hand it back to the page.
-    match s.wants_focus() {
+    match s.wants_focus().filter(|_| s.framing.is_none()) {
         Some("editor") if tx.focused() == Some("title") && s.named_by_file() => {}
         Some(key) if tx.focused() != Some(key) => tx.focus_when_shown(key, false),
-        None if s.panel.is_empty() && s.error.is_empty() && tx.focused().is_some() => tx.blur(),
+        None if (s.panel.is_empty() || s.recording)
+            && s.error.is_empty()
+            && tx.focused().is_some() =>
+        {
+            tx.blur()
+        }
         _ => {}
     }
     changed
@@ -283,26 +317,54 @@ fn inside(content: &str, re: &regex::Regex) -> Option<(String, Vec<[usize; 2]>)>
         vec![[at, at + m.len()]],
     ))
 }
+/// Several words that are all in a note, though not next to each other: the line with the first.
+fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
+    let mut words = q.split_whitespace().filter_map(|w| {
+        regex::RegexBuilder::new(&regex::escape(w))
+            .case_insensitive(true)
+            .build()
+            .ok()
+    });
+    let first = inside(content, &words.next()?)?;
+    let mut rest = words.peekable();
+    rest.peek()?;
+    rest.all(|re| re.is_match(content)).then_some(first)
+}
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
+    ("today", "Today’s note"),
+    ("outline", "Headings in this note"),
+    ("links", "Notes that link here"),
+    ("pane-right", "Split to the right"),
+    ("pane-down", "Split below"),
+    ("pane-close", "Close pane"),
     ("theme", "Change theme"),
     ("font", "Change font"),
     ("folder", "Folders"),
-    ("banner", "Home banner"),
-    ("note-banner", "Note banner"),
+    ("banner", "Put a picture on home"),
+    ("no-banner", "Remove home’s picture"),
+    ("note-banner", "Put a picture on this note"),
+    ("no-note-banner", "Remove this note’s picture"),
+    ("frame", "Move or resize the picture"),
     ("zoom-in", "Zoom in"),
     ("zoom-out", "Zoom out"),
     ("zoom-reset", "Actual size"),
     ("larger", "Larger note text"),
     ("smaller", "Smaller note text"),
-    ("inside", "Toggle search inside notes"),
+    ("deep", "Search inside notes"),
     ("close-tab", "Close tab"),
     ("only-tab", "Close other tabs"),
     ("next-tab", "Next tab"),
     ("prev-tab", "Previous tab"),
-    ("task", "Toggle task"),
+    ("checkbox", "Turn line into a checkbox"),
+    ("task", "Tick the checkbox"),
+    ("art", "Toggle art behind notes"),
+    ("home-art", "Toggle the picture on home"),
+    ("weather", "Toggle weather on home"),
+    ("blink", "Toggle the blinking cursor"),
     ("motion", "Toggle animations"),
+    ("hush", "Only the page"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
@@ -313,7 +375,29 @@ const COMMANDS: &[(&str, &str)] = &[
     ("keys", "Keyboard shortcuts"),
     ("more", "Settings"),
 ];
+/// The folder a folder is in.
+pub fn parent(folder: &str) -> &str {
+    folder.rsplit_once('/').map_or("", |x| x.0)
+}
 impl State {
+    /// The folders in sight on home: one folder and what is right inside it. That is the open folder,
+    /// or the one around it when the open one holds no others.
+    pub fn rail(&self) -> (&str, Vec<&str>) {
+        let of = |base: &str| -> Vec<&str> {
+            self.library
+                .folders
+                .iter()
+                .map(String::as_str)
+                .filter(|f| !f.is_empty() && parent(f) == base)
+                .collect()
+        };
+        let open = self.model.folder.as_str();
+        let inner = of(open);
+        if inner.is_empty() && !open.is_empty() {
+            return (parent(open), of(parent(open)));
+        }
+        (open, inner)
+    }
     pub fn open_files(&mut self, paths: &[PathBuf], tx: &mut Tx) {
         if self.demo || !self.flush() {
             return;
@@ -338,10 +422,7 @@ impl State {
         self.handle = Some(h)
     }
     pub fn quick_capture(&mut self, tx: &mut Tx) {
-        if let Some(h) = &self.handle {
-            h.open()
-        }
-        if self.setting_up() {
+        if self.setting_up() || self.show_jot() {
             return;
         }
         self.panel = "capture".into();
@@ -361,8 +442,11 @@ impl State {
         self.current = None;
         self.tabs.clear();
         self.tab = 0;
+        self.panes = Default::default();
+        self.found.clear();
         self.finding = false;
         self.model.folder.clear();
+        self.only = None;
         self.library = Library::default();
         self.model.page = "all".into();
         self.loading = true;
@@ -376,6 +460,7 @@ impl State {
     }
     pub fn refresh(&mut self) {
         self.index();
+        self.load_banners();
         let m = &mut self.model;
         m.preview = self.settings.preview;
         let pins = self.settings.pins.get(&self.settings.root);
@@ -405,7 +490,7 @@ impl State {
                 .collect()
         } else {
             let mut found = Vec::new();
-            let text = (self.settings.inside && q.chars().count() > 1)
+            let text = (self.deep && q.chars().count() > 1)
                 .then(|| {
                     regex::RegexBuilder::new(&regex::escape(&q))
                         .case_insensitive(true)
@@ -420,13 +505,24 @@ impl State {
                 {
                     continue;
                 }
+                if !finder
+                    && !self.finding
+                    && self.only.is_some_and(|day| n.days().all(|d| d != day))
+                {
+                    continue;
+                }
                 let mut line = None;
                 let (score, hits) = if q.is_empty() {
                     (0, vec![])
                 } else {
-                    // File names first. Text inside notes only counts when that is switched on.
-                    line = text.as_ref().and_then(|re| inside(&n.content, re));
-                    match fuzzy(&n.title, &q) {
+                    // Names answer to letters in order. When text counts too, they have to hold the
+                    // words themselves, or stray letters would bury the notes that do.
+                    line = text.as_ref().and_then(|re| {
+                        inside(&n.content, re).or_else(|| scattered(&n.content, &q))
+                    });
+                    let title = n.title.to_lowercase();
+                    let named = text.is_none() || q.split_whitespace().all(|w| title.contains(w));
+                    match named.then(|| fuzzy(&n.title, &q)).flatten() {
                         Some(found) => found,
                         None if line.is_some() => (i32::MIN, vec![]),
                         None => continue,
@@ -465,6 +561,20 @@ impl State {
                 })
                 .collect()
         }
+        if m.notes.is_empty() && !finder && !self.finding && !self.loading {
+            self.quip = crate::lists::quip(&if self.demo {
+                Default::default()
+            } else {
+                crate::lists::look_inside(&self.settings.root.join(&self.model.folder))
+            });
+            // An empty folder is where a theme gets to say something.
+            if let [title, line] = &self.theme().quip[..]
+                && self.quip.0 == "No notes here."
+            {
+                self.quip = (title.clone(), line.clone())
+            }
+        }
+        let m = &mut self.model;
         if (finder || self.finding) && !m.notes.is_empty() {
             self.selected = Some(0)
         } else if !m.notes.is_empty() {
@@ -483,6 +593,34 @@ impl State {
         self.toast = Some((msg.into(), due));
         tx.wake_at(due)
     }
+    /// Normal mode's block is drawn by the page and not by the system, so it blinks here: solid while
+    /// it moves, then in step with the other carets, and at rest after a minute. Returns whether the
+    /// window needs drawing again.
+    fn blink(&mut self, now: f64, tx: &mut Tx) -> bool {
+        const HALF: f64 = 0.53;
+        let seen = (self.edit.focus, self.edit.text.len());
+        if (self.stirred.1, self.stirred.2) != seen {
+            self.stirred = (now, seen.0, seen.1)
+        }
+        let block =
+            self.settings.vim && matches!(self.vim.mode(), vim::Mode::Normal | vim::Mode::Command);
+        let since = now - self.stirred.0;
+        let on = self.settings.blink
+            && self.settings.motion
+            && !self.demo
+            && block
+            && self.model.page == "editor"
+            && self.panel.is_empty()
+            && !self.reading
+            && self.easel.front.get()
+            && since < 60.;
+        let half = (since / HALF) as u64;
+        if on {
+            tx.wake_at(self.stirred.0 + (half + 1) as f64 * HALF + 0.001)
+        }
+        let dark = on && half % 2 == 1;
+        std::mem::replace(&mut self.dark, dark) != dark
+    }
     pub fn persist(&mut self) {
         if !self.demo
             && let Err(e) = self.settings.persist()
@@ -493,6 +631,7 @@ impl State {
     pub fn changed(&mut self, tx: &mut Tx) {
         let due = tx.clock() + 0.35;
         self.dirty = Some(due);
+        self.typed(tx.clock());
         tx.wake_at(due)
     }
     pub fn flush(&mut self) -> bool {
@@ -520,6 +659,7 @@ impl State {
         }
         self.dirty = None;
         self.error.clear();
+        self.load_images();
         // Once the title line is done, a new note takes its name from it.
         let at = self.edit.focus.min(self.edit.text.len());
         if self.edit.text[..self.edit.text.floor_char_boundary(at)].contains('\n') {
@@ -558,17 +698,7 @@ impl State {
         match vault::retitle(&self.settings.root, &n.id, &name) {
             Ok(renamed) => {
                 let old = n.id.clone();
-                let root = self.settings.root.clone();
-                if let Some(pins) = self.settings.pins.get_mut(&root)
-                    && pins.remove(&old)
-                {
-                    pins.insert(renamed.id.clone());
-                }
-                let key = |id: &str| root.join(id).to_string_lossy().into_owned();
-                if let Some(b) = self.settings.banners.remove(&key(&old)) {
-                    self.settings.banners.insert(key(&renamed.id), b);
-                }
-                self.persist();
+                self.moved(&old, &renamed.id);
                 self.library.notes.retain(|x| x.id != old);
                 self.library.notes.push(renamed.clone());
                 self.auto = Some(renamed.id.clone());
@@ -577,6 +707,28 @@ impl State {
             }
             Err(e) => self.error = format!("Rename failed. {e}"),
         }
+    }
+    /// Carry everything kept under a note's old name over to its new one.
+    fn moved(&mut self, old: &str, new: &str) {
+        let root = self.settings.root.clone();
+        if let Some(pins) = self.settings.pins.get_mut(&root)
+            && pins.remove(old)
+        {
+            pins.insert(new.to_owned());
+        }
+        let (from, to) = (self.note_key(old), self.note_key(new));
+        if let Some(b) = self.settings.banners.remove(&from) {
+            self.settings.banners.insert(to.clone(), b);
+        }
+        if let Some(f) = self.settings.frames.remove(&from) {
+            self.settings.frames.insert(to, f);
+        }
+        for pane in self.panes.cols.iter_mut().flatten() {
+            if pane.note == old {
+                pane.note = new.to_owned()
+            }
+        }
+        self.persist()
     }
     /// Show a note in its own tab, going back to that tab when it is already open.
     pub(crate) fn open(&mut self, n: Note) {
@@ -628,9 +780,12 @@ impl State {
         self.vim.reset(self.settings.vim);
         self.vim.leave_note();
         self.reset_title();
-        self.load_images()
+        self.raw = None;
+        self.check_panes();
+        self.load_images();
+        self.load_banners()
     }
-    fn show_tab(&mut self, i: usize, tx: &mut Tx) {
+    pub(crate) fn show_tab(&mut self, i: usize, tx: &mut Tx) {
         if i >= self.tabs.len() || !self.flush() {
             return;
         }
@@ -665,6 +820,7 @@ impl State {
             }
         } else {
             self.tab = self.tab.min(self.tabs.len().saturating_sub(1));
+            self.check_panes();
             self.refresh()
         }
     }
@@ -678,7 +834,7 @@ impl State {
         self.dirty = None
     }
     /// After a scan: drop tabs whose files are gone and refresh ones edited elsewhere.
-    fn check_tabs(&mut self) {
+    pub(crate) fn check_tabs(&mut self) {
         let live = self.current.is_some().then_some(self.tab);
         for i in (0..self.tabs.len()).rev() {
             if live == Some(i) {
@@ -702,15 +858,15 @@ impl State {
                 }
             }
         }
-        self.tab = self.tab.min(self.tabs.len().saturating_sub(1))
+        self.tab = self.tab.min(self.tabs.len().saturating_sub(1));
+        self.check_panes()
     }
-    /// A tab's name and folder.
-    pub fn tab_name(&self, i: usize) -> (String, String) {
-        let n = match &self.current {
+    /// The note in a tab.
+    pub(crate) fn tab_note(&self, i: usize) -> &Note {
+        match &self.current {
             Some(n) if i == self.tab => n,
             _ => &self.tabs[i].note,
-        };
-        (n.title.clone(), n.folder.clone())
+        }
     }
     /// Whether the header shows the file name, because the text has no heading of its own.
     pub fn named_by_file(&self) -> bool {
@@ -734,46 +890,46 @@ impl State {
         let done = if name.is_empty() || same || !self.flush() {
             Ok(())
         } else {
-            self.rename_current(&name)
+            let id = self
+                .current
+                .as_ref()
+                .map_or(String::new(), |n| n.id.clone());
+            self.rename_note(&id, &name).map(|_| ())
         };
         self.reset_title();
         done
     }
-    fn rename_current(&mut self, name: &str) -> std::io::Result<()> {
-        let Some(n) = self.current.clone() else {
-            return Ok(());
-        };
+    /// Give a note's file another name, wherever the note is open. Returns its new id.
+    fn rename_note(&mut self, id: &str, name: &str) -> std::io::Result<String> {
+        let live = self.current.as_ref().is_some_and(|n| n.id == id);
         if self.demo {
-            if let Some(n) = &mut self.current {
+            if let Some(n) = self.current.as_mut().filter(|_| live) {
                 n.title = name.into()
             }
-            return Ok(());
+            return Ok(id.into());
         }
         let root = self.settings.root.clone();
-        let renamed = vault::rename(&root, &n.id, name).map_err(|e| {
+        let renamed = vault::rename(&root, id, name).map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
                 std::io::Error::other(format!("There is already a note called “{name}” here."))
             } else {
                 e
             }
         })?;
-        if let Some(pins) = self.settings.pins.get_mut(&root)
-            && pins.remove(&n.id)
-        {
-            pins.insert(renamed.id.clone());
-        }
-        let key = |id: &str| root.join(id).to_string_lossy().into_owned();
-        if let Some(b) = self.settings.banners.remove(&key(&n.id)) {
-            self.settings.banners.insert(key(&renamed.id), b);
-        }
-        self.persist();
-        self.auto = None;
-        self.library.notes.retain(|x| x.id != n.id);
+        self.moved(id, &renamed.id);
+        self.library.notes.retain(|x| x.id != id);
         self.library.notes.push(renamed.clone());
-        self.current = Some(renamed);
+        for t in self.tabs.iter_mut().filter(|t| t.note.id == id) {
+            t.note = renamed.clone()
+        }
+        let new = renamed.id.clone();
+        if live {
+            self.auto = None;
+            self.current = Some(renamed)
+        }
         self.last_write = Some(std::time::Instant::now());
         self.refresh();
-        Ok(())
+        Ok(new)
     }
     /// The field that takes typing on the page as it stands.
     fn wants_focus(&self) -> Option<&'static str> {
@@ -781,6 +937,7 @@ impl State {
             return None;
         }
         match self.panel.as_str() {
+            _ if self.recording => None,
             "" => match self.model.page.as_str() {
                 "editor" if !self.reading => Some("editor"),
                 "finder" => Some("query"),
@@ -840,7 +997,7 @@ impl State {
         self.model.page = "editor".into();
         self.refresh()
     }
-    fn goto(&mut self, page: &str, tx: &mut Tx) {
+    pub(crate) fn goto(&mut self, page: &str, tx: &mut Tx) {
         if let Err(e) = self.commit_title() {
             self.error = e.to_string()
         }
@@ -849,10 +1006,14 @@ impl State {
             self.auto = None;
         }
         self.panel.clear();
+        self.recording = false;
+        self.end_framing(true);
         self.finding = false;
         if page != "finder" {
             self.model.query.clear()
         }
+        self.drop_split();
+        self.easy = false;
         self.model.page = page.into();
         self.refresh();
         match page {
@@ -861,7 +1022,7 @@ impl State {
             _ => {}
         }
     }
-    fn new_note(&mut self, name: &str, body: &str, tx: &mut Tx) -> std::io::Result<()> {
+    pub(crate) fn new_note(&mut self, name: &str, body: &str, tx: &mut Tx) -> std::io::Result<()> {
         let n = if self.demo {
             Note {
                 id: "example".into(),
@@ -920,11 +1081,79 @@ impl State {
         match cmd {
             "sidebar" => {
                 self.settings.sidebar = !self.settings.sidebar;
+                self.persist();
+                if self.settings.sidebar && self.size.get().0 < crate::sidebar::WINDOW {
+                    self.notify("The sidebar needs a wider window", tx)
+                }
+            }
+            "pane-right" | "pane-down" => self.choose_split(cmd == "pane-down", tx)?,
+            "pane-close" => self.close_pane(tx),
+            "pane-go" => self.pane_go(id, tx),
+            "pane-to" => {
+                if let Ok(uid) = id.parse() {
+                    self.pane_to(uid, tx)
+                }
+            }
+            "today" => self.today(tx)?,
+            "outline" | "links" => self.open_list(cmd, tx),
+            "goto" => {
+                self.panel.clear();
+                let at = id.parse::<usize>().unwrap_or(0).min(self.edit.text.len());
+                let at = self.edit.text.floor_char_boundary(at);
+                self.edit
+                    .set_caret(crate::editor::lead(&self.edit.text, at).max(at));
+                tx.focus("editor", false);
+                tx.scroll_key_to("cursor", 110.)
+            }
+            "banner" => self.pick_banner(true, tx),
+            // The one a note has is moved. Settings can swap it for another.
+            "note-banner" if self.note_banner().is_some() && self.panel.is_empty() => {
+                self.begin_framing()
+            }
+            "note-banner" => self.pick_banner(false, tx),
+            "no-banner" | "no-note-banner" => {
+                let key = if cmd == "no-banner" {
+                    self.settings.banner = worlds::ART.into();
+                    pictures::HOME.to_owned()
+                } else {
+                    let Some(n) = &self.current else {
+                        return Ok(());
+                    };
+                    let key = self.note_key(&n.id);
+                    self.settings.banners.remove(&key);
+                    key
+                };
+                self.settings.frames.remove(&key);
+                self.cursor = self
+                    .cursor
+                    .min(crate::panels::setting_rows(self).len().saturating_sub(1));
                 self.persist()
+            }
+            "frame" => {
+                if self.banner_shown() {
+                    self.begin_framing()
+                } else {
+                    self.panel.clear();
+                    self.notify("There is no picture here to move", tx)
+                }
+            }
+            "frame-done" => self.end_framing(true),
+            "record" => self.recording = !self.recording,
+            "jot-pick" => self.pick_jot(tx),
+            "jot-to" => {
+                let all = self.jot_places();
+                let i = all
+                    .iter()
+                    .position(|p| *p == self.settings.jot)
+                    .unwrap_or(0) as isize;
+                let step = if id == "-1" { -1 } else { 1 };
+                let next = all[(i + step).rem_euclid(all.len() as isize) as usize].clone();
+                self.set_jot(&next)
             }
             "all" => self.goto("all", tx),
             "home" => {
                 self.model.folder.clear();
+                self.only = None;
                 self.goto("all", tx)
             }
             "commands" => {
@@ -935,6 +1164,11 @@ impl State {
                 self.search.set_caret(1);
                 self.model.query = ">".into();
                 self.goto("finder", tx)
+            }
+            "close-tab" | "quit"
+                if id.is_empty() && self.panes.split() && self.model.page == "editor" =>
+            {
+                self.close_pane(tx)
             }
             "close-tab" | "quit" => {
                 if self.model.page == "editor" || !id.is_empty() {
@@ -953,12 +1187,19 @@ impl State {
                     self.retitle();
                     let keep = self.tabs.swap_remove(self.tab);
                     self.tabs = vec![keep];
-                    self.tab = 0
+                    self.tab = 0;
+                    self.check_panes()
                 }
             }
             "tab" => {
                 if let Ok(i) = id.parse::<usize>() {
-                    self.show_tab(i.min(self.tabs.len().saturating_sub(1)), tx)
+                    let i = i.min(self.tabs.len().saturating_sub(1));
+                    // While a new pane is choosing, a tab is a choice.
+                    if self.splitting.is_some() {
+                        let id = self.tab_note(i).id.clone();
+                        return self.dispatch(&format!("open:{id}"), tx);
+                    }
+                    self.show_tab(i, tx)
                 }
             }
             "next-tab" | "prev-tab" => {
@@ -977,10 +1218,36 @@ impl State {
             }
             "say" => self.notify(id, tx),
             "follow" => self.follow(tx),
-            "task" => {
-                if self.model.page == "editor" {
-                    crate::editor::task(self, tx)
+            "task" | "checkbox" => {
+                if self.model.page == "editor" && !self.reading {
+                    if cmd == "task" {
+                        crate::editor::task(self, tx)
+                    } else {
+                        crate::editor::checkbox(self, tx)
+                    }
+                    if matches!(self.vim.mode(), vim::Mode::Visual | vim::Mode::VisualLine) {
+                        self.vim.reset(self.settings.vim)
+                    }
                 }
+            }
+            "art" | "weather" | "blink" => {
+                let set = &mut self.settings;
+                let on = match cmd {
+                    "art" => &mut set.art,
+                    "weather" => &mut set.weather,
+                    _ => &mut set.blink,
+                };
+                *on = !*on;
+                self.persist()
+            }
+            "home-art" => {
+                self.settings.banner = if self.settings.banner == worlds::NONE {
+                    worlds::ART
+                } else {
+                    worlds::NONE
+                }
+                .into();
+                self.persist()
             }
             "view-center" => tx.scroll_center("cursor"),
             "view-top" => tx.scroll_key_to("cursor", 110.),
@@ -997,63 +1264,49 @@ impl State {
                 let z = (self.settings.zoom * 100.).round();
                 self.notify(format!("Zoom {z}%"), tx)
             }
+            "day" => self.show_day(id.parse().ok()),
+            "hush" => {
+                self.hush(false);
+                if self.model.page == "editor" {
+                    self.bare = !self.bare;
+                    if self.bare {
+                        self.notify("Only the page   ⌘. brings the rest back", tx)
+                    }
+                }
+            }
+            "auto-hush" => {
+                self.settings.hush = !self.settings.hush;
+                self.persist()
+            }
             "motion" => {
                 self.settings.motion = !self.settings.motion;
                 self.persist()
             }
+            // The setting is what ⌘K does. ⇧⌘K always reads the text, and switches a search over.
             "inside" => {
                 self.settings.inside = !self.settings.inside;
-                self.persist();
-                self.refresh()
+                self.persist()
+            }
+            "deep" => {
+                if self.model.page == "finder" || self.finding {
+                    self.deep = !self.deep;
+                    self.refresh()
+                } else {
+                    self.panel.clear();
+                    self.dispatch("find", tx)?;
+                    self.deep = true
+                }
             }
             "unfind" => {
                 self.finding = false;
+                self.easy = false;
                 self.model.query.clear();
                 self.refresh()
             }
-            "banner" | "note-banner" => {
-                let ids: Vec<&str> = crate::BANNERS
-                    .iter()
-                    .map(|b| b.0)
-                    .filter(|b| cmd == "banner" || *b != "auto")
-                    .collect();
-                let key = self.current.as_ref().map(|n| {
-                    self.settings
-                        .root
-                        .join(&n.id)
-                        .to_string_lossy()
-                        .into_owned()
-                });
-                let now = if cmd == "banner" {
-                    self.settings.banner.clone()
-                } else if key.is_some() {
-                    self.note_banner().to_owned()
-                } else {
-                    return Ok(());
-                };
-                let step = if id == "-1" { -1 } else { 1 };
-                let i = ids.iter().position(|b| *b == now).unwrap_or(0) as isize;
-                let next = ids[(i + step).rem_euclid(ids.len() as isize) as usize].to_owned();
-                let name = crate::BANNERS
-                    .iter()
-                    .find(|b| b.0 == next)
-                    .map_or("", |b| b.1);
-                if cmd == "banner" {
-                    self.settings.banner = next;
-                } else if let Some(key) = key {
-                    if next == "none" {
-                        self.settings.banners.remove(&key);
-                    } else {
-                        self.settings.banners.insert(key, next);
-                    }
-                }
-                self.persist();
-                self.notify(format!("Banner: {name}"), tx)
-            }
             "reset-size" => {
-                self.settings.size = 17.;
+                self.settings.size = 16.;
                 self.persist();
-                self.notify("Note text 17 pt", tx)
+                self.notify("Note text 16 pt", tx)
             }
             "restore" => {
                 let text = self.edit.text.clone();
@@ -1079,6 +1332,8 @@ impl State {
                     return self.dispatch("unfind", tx);
                 }
                 self.finding = true;
+                self.deep = self.settings.inside;
+                self.easy = false;
                 self.search = TextEdit::new(id);
                 self.search.set_caret(id.len());
                 self.model.query = id.into();
@@ -1086,6 +1341,7 @@ impl State {
                 tx.scroll_to_instant("entries", 0., 0.)
             }
             "find" if self.model.page != "finder" => {
+                self.deep = self.settings.inside;
                 self.previous = self.model.page.clone();
                 self.search = TextEdit::new(id);
                 self.search.set_caret(id.len());
@@ -1093,6 +1349,7 @@ impl State {
                 self.goto("finder", tx)
             }
             "find" | "close" => {
+                self.recording = false;
                 if self.panel == "theme" {
                     self.apply_theme()
                 }
@@ -1120,6 +1377,7 @@ impl State {
                     return self.dispatch(command, tx);
                 }
                 if let Some(n) = self.library.notes.iter().find(|n| n.id == id).cloned() {
+                    self.fill_split(id);
                     if self
                         .current
                         .as_ref()
@@ -1143,6 +1401,8 @@ impl State {
                 } else {
                     String::new()
                 };
+                // A note begun in a new pane belongs there.
+                self.fill_split("new");
                 self.new_note(&title, &format!("# {title}\n\n"), tx)?
             }
             "pinNote" | "pin" => {
@@ -1208,28 +1468,11 @@ impl State {
             }
             "capture" => self.quick_capture(tx),
             "capture-save" => {
-                let body = self.capture.text.trim().to_owned();
-                if body.is_empty() {
+                let body = self.capture.text.clone();
+                if body.trim().is_empty() {
                     return Ok(());
                 }
-                if !self.demo {
-                    let root = &self.settings.root;
-                    let inbox = if root.join("Inbox.md").exists() {
-                        let old = vault::read(root, &root.join("Inbox.md"))?;
-                        let after = format!("{}\n\n{}\n", old.content.trim_end(), body);
-                        vault::write(root, "Inbox.md", &old.content, &after)?;
-                        vault::read(root, &root.join("Inbox.md"))?
-                    } else {
-                        vault::create(root, "", "Inbox", &format!("# Inbox\n\n{body}\n"))?
-                    };
-                    self.last_write = Some(std::time::Instant::now());
-                    if self.current.as_ref().is_some_and(|n| n.id == inbox.id) {
-                        self.open(inbox.clone())
-                    }
-                    self.library.notes.retain(|x| x.id != inbox.id);
-                    self.library.notes.push(inbox);
-                    self.refresh();
-                }
+                self.jot(&body)?;
                 self.capture = TextEdit::default();
                 self.dispatch("close", tx)?
             }
@@ -1288,15 +1531,21 @@ impl State {
                     tx.scroll_into_view(format!("entry-{i}"))
                 }
             }
+            "folder-up" => {
+                self.model.folder = parent(&self.model.folder).to_owned();
+                self.refresh()
+            }
+            "folder-at" => {
+                let n = id.parse::<usize>().unwrap_or(0);
+                if let Some(f) = self.rail().1.get(n.wrapping_sub(1)).map(|f| f.to_string()) {
+                    self.model.folder = f;
+                    self.refresh()
+                }
+            }
             "next-folder" | "prev-folder" => {
-                let mut all = vec![String::new()];
-                all.extend(
-                    self.library
-                        .folders
-                        .iter()
-                        .filter(|f| !f.contains('/'))
-                        .cloned(),
-                );
+                let (base, inner) = self.rail();
+                let mut all = vec![base.to_owned()];
+                all.extend(inner.into_iter().map(str::to_owned));
                 let i = all
                     .iter()
                     .position(|f| *f == self.model.folder)
@@ -1311,16 +1560,22 @@ impl State {
                 self.title.set_selection(0, self.title.text.len());
                 tx.focus("title", false)
             }
-            "rename" | "mkdir" => {
-                self.panel = cmd.into();
-                self.prompt = TextEdit::new(if cmd == "rename" {
-                    self.current
-                        .as_ref()
-                        .map(|n| n.id.rsplit('/').next().unwrap().trim_end_matches(".md"))
-                        .unwrap_or("")
-                } else {
-                    ""
-                });
+            "rename" | "rename-note" | "mkdir" => {
+                // From home it is the chosen note, whether or not it is open.
+                let id = match cmd {
+                    "rename" => self.current.as_ref(),
+                    "rename-note" => self.chosen().filter(|n| !n.id.starts_with(':')),
+                    _ => None,
+                }
+                .map(|n| n.id.clone());
+                if cmd != "mkdir" && id.is_none() {
+                    return Ok(());
+                }
+                let name = id.as_deref().unwrap_or("");
+                let name = name.rsplit('/').next().unwrap().trim_end_matches(".md");
+                self.prompt = TextEdit::new(name);
+                self.panel = if cmd == "mkdir" { cmd } else { "rename" }.into();
+                self.target = id.map(|id| (false, id));
                 self.prompt.set_selection(0, self.prompt.text.len());
                 tx.focus("prompt", false)
             }
@@ -1340,8 +1595,28 @@ impl State {
                     }
                     "rename" if !name.is_empty() => {
                         let name = name.to_owned();
-                        self.rename_current(&name)?;
-                        self.goto("editor", tx)
+                        let Some((_, id)) = self.target.take() else {
+                            self.panel.clear();
+                            return Ok(());
+                        };
+                        let new = match self.rename_note(&id, &name) {
+                            Ok(new) => new,
+                            Err(e) => {
+                                // The panel stays, so another name can be tried.
+                                self.target = Some((false, id));
+                                return Err(e);
+                            }
+                        };
+                        if self.model.page == "editor" {
+                            self.goto("editor", tx);
+                            return Ok(());
+                        }
+                        self.panel.clear();
+                        self.refresh();
+                        self.selected = self.model.notes.iter().position(|n| n.id == new);
+                        if let Some(i) = self.selected {
+                            tx.scroll_into_view(format!("entry-{i}"))
+                        }
                     }
                     "delete" => {
                         let Some((folder, id)) = self.target.take() else {
@@ -1374,6 +1649,7 @@ impl State {
                         if let Some(pins) = self.settings.pins.get_mut(&root) {
                             pins.retain(|p| !gone(p));
                         }
+
                         self.library.notes.retain(|x| !gone(&x.id));
                         if folder {
                             self.library
@@ -1478,7 +1754,7 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if keys(s, e, tx) {
+    if pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
         return true;
     }
     // Up from the very start of the text goes to the header.
@@ -1500,6 +1776,51 @@ pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     false
+}
+/// Moving between panes: ⌃ with h, j, k or l as in Vim, when they aren't busy typing, and ⌥⌘ with
+/// the arrows at any time.
+fn pane_key(s: &mut State, e: &KeyEvent) -> bool {
+    if !s.panes.split() || s.model.page != "editor" || !s.panel.is_empty() {
+        return false;
+    }
+    let typing = s.settings.vim && s.vim.mode().typing() && !s.reading;
+    let side = match &e.key {
+        Key::Left if e.mods.cmd && e.mods.alt => "left",
+        Key::Right if e.mods.cmd && e.mods.alt => "right",
+        Key::Up if e.mods.cmd && e.mods.alt => "up",
+        Key::Down if e.mods.cmd && e.mods.alt => "down",
+        Key::Text(t) if e.mods.ctrl && !e.mods.cmd && !typing => match t.as_str() {
+            "h" | "\u{8}" => "left",
+            "j" | "\n" => "down",
+            "k" | "\u{b}" => "up",
+            "l" | "\u{c}" => "right",
+            _ => return false,
+        },
+        Key::Backspace if e.mods.ctrl && !typing => "left",
+        _ => return false,
+    };
+    s.act(&format!("pane-go:{side}"));
+    true
+}
+/// The lists of headings and links.
+fn list_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(d) = vertical(e, true) {
+        let n = s.lines.len().max(1) as isize;
+        s.cursor = (s.cursor as isize + d).rem_euclid(n) as usize;
+        tx.instant();
+        tx.scroll_into_view(format!("line-{}", s.cursor));
+        return true;
+    }
+    match (&e.key, text_key(e)) {
+        (Key::Enter, _) | (_, Some("l" | "o")) => {
+            if let Some(line) = s.lines.get(s.cursor) {
+                s.action = line.act.clone()
+            }
+        }
+        _ if e.key == Key::Escape || text_key(e) == Some("q") => s.act("close"),
+        _ => return false,
+    }
+    true
 }
 fn text_key(e: &KeyEvent) -> Option<&str> {
     match &e.key {
@@ -1606,7 +1927,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "banner" | "note-banner" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
+            "jot-to" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
             "zoom" => s.act(if side > 0 { "zoom-in" } else { "zoom-out" }),
             _ => return false,
@@ -1614,15 +1935,79 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if e.key == Key::Enter || text_key(e) == Some(" ") {
-        if !matches!(row, "themes" | "size" | "zoom") {
-            s.act(row)
+        match row {
+            "themes" | "size" | "zoom" => {}
+            // Return opens the folder dialog; the arrows go through the vault's own folders.
+            "jot-to" => s.act("jot-pick"),
+            _ => s.act(row),
         }
         return true;
     }
     false
 }
+/// Vim in the search field: `jk` typed quickly leaves the text for the results, which then move with
+/// the usual keys. `i` goes back to typing.
+fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    const QUICK: f64 = 0.35;
+    let list = if s.finding { "entry" } else { "match" };
+    let half = match (&e.key, e.mods.ctrl && !e.mods.cmd) {
+        (Key::Text(t), true) if t == "d" => 8,
+        (Key::Text(t), true) if t == "u" => -8,
+        _ => 0,
+    };
+    let last = s.model.notes.len().saturating_sub(1);
+    let mut jump = |s: &mut State, i: usize| {
+        if !s.model.notes.is_empty() {
+            s.selected = Some(i);
+            tx.instant();
+            tx.scroll_into_view(format!("{list}-{i}"))
+        }
+        true
+    };
+    if half != 0 {
+        let at = s.selected.unwrap_or(0) as isize + half;
+        return jump(s, at.clamp(0, last as isize) as usize);
+    }
+    let Some(key) = text_key(e) else {
+        return false;
+    };
+    if !s.easy {
+        let now = tx.clock();
+        let quick = s.last_j.take().is_some_and(|t| now - t <= QUICK);
+        let at = s.search.focus;
+        if key == "k" && quick && s.search.text[..at].ends_with('j') {
+            s.search.set_selection(at - 1, at);
+            s.search.insert("");
+            s.model.query = s.search.text.clone();
+            s.refresh();
+            s.easy = true;
+            tx.instant();
+            return true;
+        }
+        if key == "j" {
+            s.last_j = Some(now)
+        }
+        return false;
+    }
+    let at = s.selected.unwrap_or(0);
+    match key {
+        "j" => return jump(s, if at >= last { 0 } else { at + 1 }),
+        "k" => return jump(s, if at == 0 { last } else { at - 1 }),
+        "g" => return jump(s, 0),
+        "G" => return jump(s, last),
+        "l" | "o" => s.act("open"),
+        "p" => s.act("pinNote"),
+        "q" => s.act(if s.finding { "unfind" } else { "close" }),
+        "i" | "a" | "A" | "I" | "/" => s.easy = false,
+        _ => {}
+    }
+    true
+}
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
+    if s.record(e, tx) || s.error.is_empty() && (s.framing_key(e) || pane_key(s, e)) {
+        return true;
+    }
     let shift = e.mods.shift;
     if !s.error.is_empty() {
         match key {
@@ -1658,6 +2043,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "theme" | "font" => return picker_keys(s, e, tx),
         "more" => return settings_keys(s, e, tx),
         "folder" => return folder_keys(s, e, tx),
+        "outline" | "links" => return list_keys(s, e, tx),
         "delete" | "gone" if *key == Key::Enter || text_key(e) == Some("y") => {
             s.act(if s.panel == "delete" {
                 "confirm"
@@ -1684,6 +2070,9 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let finding = s.model.page == "all" && s.finding;
     let all = s.model.page == "all" && !finding;
     let editor = s.model.page == "editor";
+    if (finder || finding) && s.settings.vim && easy_keys(s, e, tx) {
+        return true;
+    }
     // ⌘ zooms the whole app, ⌃ only the note's text.
     let (size_key, whole) = match key {
         Key::Command(c) => (c.to_string(), !e.mods.ctrl),
@@ -1716,8 +2105,12 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         s.act(&format!("tab:{}", if n == 9 { 98 } else { n - 1 }));
         return true;
     }
-    let cmd = if e.is_command('k') && shift {
-        "inside"
+    let cmd = if editor && e.is_command('d') {
+        if shift { "pane-down" } else { "pane-right" }
+    } else if editor && e.is_command('l') {
+        if shift { "outline" } else { "checkbox" }
+    } else if e.is_command('k') && shift {
+        "deep"
     } else if e.is_command('k') || e.is_command('t') && !shift {
         "find"
     } else if *key == Key::Tab && e.mods.ctrl
@@ -1735,6 +2128,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "commands"
     } else if e.is_command('h') && shift {
         "home"
+    } else if e.is_command('.') && editor {
+        "hush"
     } else if e.is_command('b') && shift {
         "note-banner"
     } else if matches!(size_key, "=" | "+") {
@@ -1745,6 +2140,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if whole { "zoom-reset" } else { "reset-size" }
     } else if e.is_command('n') {
         "new"
+    } else if e.mods.ctrl && (e.is_command('s') || held && size_key == "s") {
+        "sidebar"
     } else if e.is_command('s') {
         "save"
     } else if e.is_command('t') && shift {
@@ -1783,6 +2180,10 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             return false;
         }
+    } else if all && matches!(key, Key::Left | Key::Right) {
+        s.step_day(*key == Key::Left);
+        tx.instant();
+        return true;
     } else if all {
         match (key, text_key(e)) {
             (_, Some("/" | "i")) => "find",
@@ -1793,6 +2194,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             (_, Some("t")) => "theme",
             (_, Some("f")) => "folder",
             (_, Some("d")) => "delete-note",
+            (_, Some("r")) => "rename-note",
+            (_, Some("s")) => "sidebar",
             (_, Some("o" | "l")) => "open",
             (_, Some("g")) => "top",
             (_, Some("G")) => "bottom",
@@ -1805,7 +2208,17 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
                     "next-folder"
                 }
             }
-            (Key::Escape, _) if !s.model.folder.is_empty() => "filter:",
+            (Key::Escape, _) if s.only.is_some() => "day",
+            (Key::Escape | Key::Backspace, _) | (_, Some("h" | "0"))
+                if !s.model.folder.is_empty() =>
+            {
+                "folder-up"
+            }
+            // The folders in sight, by their numbers.
+            (_, Some(n)) if n.parse::<usize>().is_ok_and(|n| n > 0) => {
+                s.act(&format!("folder-at:{n}"));
+                return true;
+            }
             _ => "",
         }
     } else if editor && *key == Key::Escape && s.reading {

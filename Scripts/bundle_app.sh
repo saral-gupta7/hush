@@ -3,7 +3,19 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
-APP_BUNDLE="$DIST_DIR/Hush.app"
+NAME="Hush"
+ID="xyz.srlgpta.hush"
+VERSION="2.3.1"
+# A preview installs beside the released app, with its own name and preferences.
+if [[ "${1:-}" == "--preview" ]]; then
+  NAME="Hush Preview"
+  ID="xyz.srlgpta.hush.preview"
+  VERSION="2.3.1"
+  export HUSH_PREVIEW=1
+else
+  unset HUSH_PREVIEW
+fi
+APP_BUNDLE="$DIST_DIR/$NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
@@ -30,7 +42,7 @@ install -m 755 "$BIN_PATH" "$MACOS_DIR/Hush"
 cp Scripts/Hush.icns "$RESOURCES_DIR/Hush.icns"
 cp Scripts/Rune-LICENSE.txt "$RESOURCES_DIR/Rune-LICENSE.txt"
 
-cat > "$CONTENTS/Info.plist" << 'EOF'
+cat > "$CONTENTS/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -38,23 +50,23 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Hush</string>
+    <string>$NAME</string>
     <key>CFBundleExecutable</key>
     <string>Hush</string>
     <key>CFBundleIconFile</key>
     <string>Hush</string>
     <key>CFBundleIdentifier</key>
-    <string>xyz.srlgpta.hush</string>
+    <string>$ID</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Hush</string>
+    <string>$NAME</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.7.0</string>
+    <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>8</string>
+    <string>14</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>
@@ -81,7 +93,7 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
 </plist>
 EOF
 
-echo "==> Signing Hush.app (ad-hoc local signature)..."
+echo "==> Signing $NAME.app (ad-hoc local signature)..."
 codesign --force --sign - "$APP_BUNDLE"
 codesign --verify --strict "$APP_BUNDLE"
 

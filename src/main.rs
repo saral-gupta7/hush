@@ -1,8 +1,8 @@
 // The same AppSpec drives the native window and the examples/hello headless CLI.
 use hush::{State, spec};
 use rune::{
-    App, CloseResponse, MenuItem, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon, TrayItem,
-    TraySpec,
+    App, AppHandle, CloseResponse, MenuItem, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon,
+    TrayItem, TraySpec,
 };
 fn main() {
     // Transparent so glass can show the desktop through the window. Solid themes fill it.
@@ -11,7 +11,7 @@ fn main() {
         .titlebar(Titlebar::new(44.))
         .chrome(rune::Chrome {
             full_size_content: true,
-            traffic_lights: Some((19., 21.)),
+            traffic_lights: Some((18., 16.)),
             drag_regions: true,
         })
         // Replaces the standard Close item: a tab closes first, then the window.
@@ -35,6 +35,7 @@ fn main() {
                 QuitResponse::Defer
             }
         })
+        .on_rest(State::rest)
         .on_quit(|s, _| {
             s.flush();
         });
@@ -43,14 +44,17 @@ fn main() {
         return;
     }
     let handle = app.handle();
-    let main = handle.clone();
-    let app = app
-        .keep_running()
+    // The menu bar's icon waits for the first page to be up.
+    app.keep_running()
         .on_ready(move |_| {
-            let h = main.clone();
-            main.update(move |s, _| s.connect(h))
+            let h = handle.clone();
+            handle.update(move |s, _| s.connect(h));
+            tray(handle.clone())
         })
-        .global_shortcut("cmd+shift+space", |s: &mut State, tx| s.quick_capture(tx));
+        .run()
+}
+/// Hush's place in the menu bar, for as long as it runs.
+fn tray(handle: AppHandle<State>) {
     let mut pixels = vec![0u8; 36 * 36 * 4];
     for (i, half) in [5, 11, 16, 11, 5].into_iter().enumerate() {
         for y in 18 - half..18 + half {
@@ -60,7 +64,11 @@ fn main() {
         }
     }
     let tray = TraySpec::new(
-        "xyz.srlgpta.hush",
+        if hush::PREVIEW {
+            "xyz.srlgpta.hush.preview"
+        } else {
+            "xyz.srlgpta.hush"
+        },
         "Hush",
         TrayIcon::rgba(36, 36, pixels).template(true),
     )
@@ -70,14 +78,13 @@ fn main() {
         TrayItem::Separator,
         TrayItem::action("quit", "Quit Hush"),
     ]);
-    let _tray = Tray::new(tray, move |ev| match ev {
+    let tray = Tray::new(tray, move |ev| match ev {
         TrayEvent::Menu(id) if id == "quit" => handle.request_quit(),
         TrayEvent::Menu(id) if id == "open" => handle.open(),
         TrayEvent::Menu(_) | TrayEvent::Activate { .. } => {
-            handle.open();
             handle.update(|s, tx| s.quick_capture(tx))
         }
         _ => {}
     });
-    app.run()
+    std::mem::forget(tray)
 }
