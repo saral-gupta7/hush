@@ -1686,6 +1686,11 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     }
     root = root
         .child(quiet::quiet(toolbar(s, p, w, bar), s))
+        .children(
+            s.hushed()
+                .then(|| heading(s, p, (w, bar, Rail::new(bar, p).k), 90. / s.settings.zoom))
+                .flatten(),
+        )
         .child(statusline(s, p, w, h));
     match panes::carried(s, p, w, tall, bar) {
         Some(tab) => root.child(tab),

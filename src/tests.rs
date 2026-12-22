@@ -3862,4 +3862,21 @@ fn the_heading_waits_in_the_bar_while_reading() {
     win.act("reading");
     win.step();
     assert!(win.0.find("pinned").is_none());
+    // In the hush it is all that is left of the bar, reading or writing, however narrow.
+    for win in [&mut win, &mut narrow] {
+        if win.state().reading {
+            win.act("reading")
+        }
+        win.act("hush");
+        win.step();
+        assert!(win.state().hushed() && !win.state().reading);
+        down(win, 600.);
+        let (w, _) = win.state().size.get();
+        let (x, _) = win.0.find("pinned").unwrap();
+        assert!(win.state().passed && (x - w / 2.).abs() < 1., "{x}");
+    }
+    // Pressing it keeps the keyboard in the note.
+    win.click("pinned");
+    win.step();
+    assert_eq!(win.focused().as_deref(), Some("editor"));
 }
