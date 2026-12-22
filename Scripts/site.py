@@ -10,7 +10,9 @@ WEB = ROOT / "web"
 THEMES = ["gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
           "undercity", "wisteria", "offworld", "winter", "bebop", "construct"]
 # What is photographed. "page" is "note" with everything but the words gone, so the two line up.
-SHOTS = {"home": "library", "note": "editor", "page": "alone", "split": "choosing", "find": "inside"}
+SHOTS = {"home": "library", "compact": "compact-list", "pick": "visual", "note": "editor", "page": "alone",
+         "crop": "cropping", "find": "home-search", "inside": "inside", "half": "carry", "quarter": "carry-quarter",
+         "folders": "library-sidebar"}
 
 
 def paint(name):
@@ -36,7 +38,7 @@ def shoot(name):
             png = f"{d}/{shot}.png"
             subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "840x560", "--scale", "2",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
-            Image.open(png).convert("RGB").save(WEB / f"app/{name}-{shot}.webp", quality=80, method=6)
+            Image.open(png).convert("RGB").save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)
 
 
 if __name__ == "__main__":

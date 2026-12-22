@@ -954,8 +954,8 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
     let slim = w < 560.;
     let mut bar = foot(s, p, w, h, LOW).pl(12.).pr(16.).gap(8.);
     let pill = || row().key("mode").h(20.).px(9.).radius(6.).center();
-    // The mode stays through the hush. The rest goes. A page asked to stand alone has none of it.
-    if s.alone() {
+    // A page asked to stand alone has none of it.
+    if s.hushed() {
         return el().absolute(0., 0.).size(w, 44.).window_drag();
     }
     if s.splitting.is_some() {
@@ -1060,6 +1060,29 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
         .child(space())
         .child(quiet::quiet(facts, s))
 }
+/// The lines around the cursor up to the nearest empty ones. An empty line still belongs to the
+/// paragraph right over it.
+pub fn paragraph(text: &str, at: usize) -> Range<usize> {
+    let at = text.floor_char_boundary(at.min(text.len()));
+    let mut a = line_at(text, at).0;
+    while a > 0 {
+        let (from, to) = line_at(text, a - 1);
+        if text[from..to].trim().is_empty() {
+            break;
+        }
+        a = from
+    }
+    let (from, mut b) = line_at(text, at);
+    let blank = text[from..b].trim().is_empty();
+    while b < text.len() && !blank {
+        let (from, to) = line_at(text, b + 1);
+        if text[from..to].trim().is_empty() {
+            break;
+        }
+        b = to
+    }
+    a..b
+}
 /// One page: the open note, or in a split one of the others, which only shows its text.
 struct Leaf<'a> {
     uid: u32,
@@ -1105,6 +1128,16 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         for m in re.find_iter(src).filter(|m| !m.is_empty()).take(500) {
             md.spans
                 .push(Span::new(m.start(), m.end()).bg(p.match_color.alpha(0.3), 1.))
+        }
+    }
+    // On a page by itself, the paragraph being written keeps its ink and the others step back.
+    if live && !reading && s.hushed() && s.settings.soften {
+        let r = paragraph(src, s.edit.focus);
+        let far = p.body.alpha(0.42);
+        for (a, b) in [(0, r.start), (r.end, src.len())] {
+            if a < b {
+                md.spans.push(Span::new(a, b).color(far))
+            }
         }
     }
     // Pictures stand in for their text. One that can't be found stays as text.
@@ -1187,6 +1220,8 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             .on_drop_files(State::files)
             .decorations(md.spans)
     };
+    // A note being read ends with the theme's sign, the way a story in a magazine does.
+    let ended = reading && live;
     body = body
         .conceal(md.hidden)
         .line_fills(md.fills)
@@ -1197,16 +1232,18 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         .hanging_indent_leading_whitespace(0)
         .w(width)
         // The text reaches the foot of the page, so a click anywhere under it lands in it.
-        .min_h(
+        .min_h(if ended {
+            0.
+        } else {
             (h - top
                 - if own && !reading {
                     0.
                 } else {
                     size * TITLE * 1.6 + size * 0.65
                 })
-            .max(0.),
-        )
-        .pb(h * 0.4);
+            .max(0.)
+        })
+        .pb(if ended { size * 3. } else { h * 0.4 });
     if !reading {
         // `zz` and its kin scroll to this.
         let at = s.edit.focus.min(src.len());
@@ -1217,28 +1254,33 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     for (range, e, look, on) in pictures {
         // Until it is read, a picture holds a quiet space of the usual shape.
         let (x, y) = match &look {
-            crate::pictures::Look::Ready(px) => {
-                let (x, y) = px.size();
-                (x as f32, y as f32)
-            }
+            crate::pictures::Look::Ready(px) => crate::pictures::shape(px, e.crop),
             crate::pictures::Look::Wait => (width, width * 0.5),
         };
         let (x, y) = crate::pictures::fit((x, y), s.width_of(range.start, e.wide), width);
-        let mut pic = el()
-            .key(format!("picture-{}", range.start))
-            .size(x, y)
-            .radius(6.)
-            .label(e.alt);
-        pic = match &look {
-            crate::pictures::Look::Ready(px) => pic.pixels_fit(px, rune::SurfaceFit::Fill),
-            crate::pictures::Look::Wait => pic.fill(p.ink.alpha(0.05)),
-        };
+        let mut pic = match &look {
+            crate::pictures::Look::Ready(px) => crate::pictures::show(px, e.crop, (x, y)),
+            crate::pictures::Look::Wait => el().size(x, y).radius(6.).fill(p.ink.alpha(0.05)),
+        }
+        .key(format!("picture-{}", range.start))
+        .label(e.alt);
         let corners = live && matches!(look, crate::pictures::Look::Ready(_));
         if on && !corners {
             pic = pic.border(1.5, tone)
         }
+        let mut cut = s.cropping.filter(|c| live && c.at == range.start);
+        if let Some(c) = &mut cut {
+            // A pane can be narrower than the window was thought to be.
+            let k = (width / c.size.0).min(1.);
+            c.size = (c.size.0 * k, c.size.1 * k)
+        }
         let frame = |pic: El| {
-            if corners {
+            if let Some(c) = cut
+                && let crate::pictures::Look::Ready(px) = &look
+            {
+                let tall = c.size.1 + crate::pictures::CROP_FOOT;
+                (crate::pictures::cropper(c, px, p), tall)
+            } else if corners {
                 let look = (on, tone, p);
                 crate::pictures::framed(s, range.start, (x, y), width, pic, look)
             } else {
@@ -1249,7 +1291,8 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             // A real element, not `inline_image`: those are dropped after a second and a half of slow
             // scrolling, since the framework keeps the text's drawing without keeping its pictures.
             let (pic, tall) = frame(pic);
-            let slot = rune::InlineBox::new(x, tall).align(rune::InlineAlign::TextTop);
+            let slot = rune::InlineBox::new(cut.map_or(x, |c| c.size.0), tall)
+                .align(rune::InlineAlign::TextTop);
             body = body.inline(range.start, slot, pic);
             continue;
         }
@@ -1323,12 +1366,23 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         };
         column = column.child(head.color(p.ink).w_full().mb(under))
     }
+    column = column.child(body);
+    if ended {
+        column = column.child(
+            row()
+                .key("end")
+                .w_full()
+                .justify_center()
+                .pb(h * 0.3)
+                .child(worlds::emblem(s.theme(), 18., p.soft.alpha(0.55))),
+        )
+    }
     let view = col()
         .key("page")
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default());
-    let out = panes::arrive(s, uid, w, h, view.child(page.child(column.child(body))));
+    let out = panes::arrive(s, uid, w, h, view.child(page.child(column)));
     if live {
         return out;
     }
@@ -1407,8 +1461,13 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         };
         root = root.child(leaf(s, p, at).absolute(0., bar))
     }
-    root.child(quiet::quiet(toolbar(s, p, w, bar), s))
-        .child(statusline(s, p, w, h))
+    root = root
+        .child(quiet::quiet(toolbar(s, p, w, bar), s))
+        .child(statusline(s, p, w, h));
+    match panes::carried(s, p, w, tall, bar) {
+        Some(tab) => root.child(tab),
+        None => root,
+    }
 }
 impl State {
     /// How tall the picture over home or a note is, by its settings key.

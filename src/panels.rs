@@ -75,19 +75,20 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Appearance",
             vec![
-                "font", "zoom", "home-art", "banner", "art", "weather", "motion", "glass",
+                "font", "zoom", "compact", "home-art", "banner", "art", "weather", "motion",
+                "glass",
             ],
         ),
         (
             "Writing",
-            vec!["size", "blink", "auto-hush", "vim", "sync", "counts"],
+            vec!["size", "blink", "soften", "vim", "sync", "counts"],
         ),
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Capture", vec!["capture", "jot-to", "record"]),
         ("Folder", vec!["vault", "mkdir", "keys"]),
     ];
     if s.home_banner().is_some() {
-        out[1].1.insert(4, "no-banner")
+        out[1].1.insert(5, "no-banner")
     }
     if s.model.page == "editor" {
         let mut rows = vec!["reading", "rename", "note-banner"];
@@ -117,6 +118,17 @@ pub fn section_at(s: &State) -> usize {
 /// The first row of a section.
 pub fn section_start(s: &State, i: usize) -> usize {
     sections(s).iter().take(i).map(|x| x.1.len()).sum()
+}
+fn section_icon(name: &str) -> &'static Icon {
+    match name {
+        "Themes" => &THEME,
+        "Appearance" => &GEAR,
+        "Writing" => &PEN,
+        "Finding" => &FIND,
+        "Capture" => &TRAY,
+        "Folder" => &FOLDER,
+        _ => &PAGE,
+    }
 }
 fn switch(on: bool, p: Palette) -> El {
     let knob = el()
@@ -322,10 +334,15 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "only the note",
                 amount(format!("{} pt", set.size), ["smaller", "larger"], p),
             ),
-            "auto-hush" => (
-                "Hush",
-                "fade all but the note while typing",
-                switch(set.hush, p),
+            "compact" => (
+                "Compact list",
+                "names in a tight column on home",
+                switch(set.compact, p),
+            ),
+            "soften" => (
+                "Soft paragraphs",
+                "⌘. dims the ones you aren’t in",
+                switch(set.soften, p),
             ),
             "vim" => ("Vim keys", "modes, motions and macros", switch(set.vim, p)),
             "sync" => (
@@ -409,13 +426,20 @@ fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             .radius(6.)
             .items_center()
             .motion(tok::motion::SNAPPY)
-            .on_press(move |s: &mut State| s.act(&act))
-            .child(label(
-                name,
-                if slim { 12.5 } else { 13.5 },
-                if on { 540. } else { 440. },
-                if on { p.ink } else { p.soft },
-            ));
+            .on_press(move |s: &mut State| s.act(&act));
+        if !slim {
+            r = r.gap(10.).child(icon(section_icon(name), 15.).color(if on {
+                p.accent
+            } else {
+                p.soft
+            }))
+        }
+        r = r.child(label(
+            name,
+            if slim { 12.5 } else { 13.5 },
+            if on { 540. } else { 440. },
+            if on { p.ink } else { p.soft },
+        ));
         r = if on {
             r.fill(p.ink.alpha(0.08))
         } else {
@@ -556,6 +580,9 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["n"], "New note"),
                 (&["p"], "Pin"),
                 (&["d"], "Move to Trash"),
+                (&["v"], "Pick several"),
+                (&["space"], "Pick, then d"),
+                (&["c"], "Compact list"),
                 (&["r"], "Rename"),
                 (&["f"], "Folders"),
                 (&["1", "9"], "Go to a folder"),
@@ -573,6 +600,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["⇧⌘R"], "Reading mode"),
                 (&["⌘."], "Only the page"),
                 (&["+", "−", "="], "Size a picture"),
+                (&["c"], "Crop a picture"),
                 (&["i", "esc"], "Insert, Normal"),
                 (&["v", "V"], "Visual, line"),
                 (&["/", ":"], "Search, command"),
@@ -592,18 +620,177 @@ fn keymap(s: &State, p: Palette) -> El {
 pub fn keepable(s: &State) -> bool {
     s.dirty.is_some() || s.error.starts_with("File removed externally")
 }
+/// A line to type in. The words sit in the middle of it, whatever its height.
 fn field(edit: &TextEdit, key: &'static str, blink: bool, p: Palette) -> El {
-    text_input(edit, font(16., 420.))
-        .autofocus()
-        .key(key)
+    const SIZE: f32 = 13.5;
+    row()
         .w_full()
-        .px(12.)
-        .radius(5.)
+        .h(34.)
+        .px(10.)
+        .radius(6.)
+        .items_center()
         .fill(p.ink.alpha(0.05))
-        .border(1., p.line)
-        .color(p.ink)
-        .caret(p.accent, p.accent.alpha(0.28))
-        .caret_blink(blink)
+        .border(1., p.ink.alpha(0.12))
+        .child(
+            text_input(edit, font(SIZE, 440.))
+                .autofocus()
+                .key(key)
+                .single_line()
+                .grow(1.)
+                .min_w(0.)
+                .h(SIZE * 1.32)
+                .placeholder("Name", p.soft)
+                .color(p.ink)
+                .caret(p.accent, p.accent.alpha(0.28))
+                .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
+                .caret_blink(blink)
+                .on_edit(|s: &mut State| &mut s.prompt)
+                .on_submit(|s: &mut State, _| s.act("confirm")),
+        )
+}
+/// The small dialogs: a sign and a title, a line or two, and the buttons. Each is as tall as what is
+/// in it.
+fn slip(s: &State, kind: &str, p: Palette, w: f32, h: f32) -> El {
+    const WIDE: f32 = 364.;
+    let say = |words: String| {
+        text(words)
+            .w_full()
+            .wrap()
+            .font(font(13., 420.).lh(19.))
+            .color(p.soft)
+    };
+    let small = |name: &str, id: &'static str, key: &str, main: bool| {
+        let b = if main {
+            solid(name, id, key, p)
+        } else {
+            quieter(name, id, key, p)
+        };
+        b.h(28.).px(10.).gap(7.)
+    };
+    let named = |sign: &'static Icon, name: String| {
+        row()
+            .w_full()
+            .h(24.)
+            .gap(9.)
+            .items_center()
+            .child(icon(sign, 14.).color(p.soft))
+            .child(label(name, 13., 480., p.ink).grow(1.).min_w(0.))
+    };
+    let mut foot = row().w_full().gap(4.).items_center().child(space());
+    let mut body = col().w_full();
+    let (sign, title): (&'static Icon, String) = match kind {
+        "rename" | "mkdir" => {
+            body = body.child(field(&s.prompt, "prompt", s.settings.blink, p));
+            let new = kind == "mkdir";
+            foot = foot
+                .child(small("Cancel", "close", "esc", false))
+                .child(small(
+                    if new { "Create" } else { "Rename" },
+                    "confirm",
+                    "↵",
+                    true,
+                ));
+            if new {
+                (&FOLDER, "New folder".into())
+            } else {
+                (&PEN, "Rename".into())
+            }
+        }
+        "delete" => {
+            const LISTED: usize = 4;
+            let doomed = s.doomed();
+            let folder = matches!(&s.target, Some((true, _)));
+            for (sign, name) in doomed.iter().take(LISTED) {
+                body = body.child(named(sign, name.clone()))
+            }
+            if doomed.len() > LISTED {
+                let more = format!("and {} more", doomed.len() - LISTED);
+                body = body.child(
+                    row()
+                        .h(24.)
+                        .pl(23.)
+                        .items_center()
+                        .child(label(more, 13., 420., p.soft)),
+                )
+            }
+            foot = foot
+                .child(small("Cancel", "close", "esc", false))
+                .child(small("Move to Trash", "confirm", "↵", true));
+            let title = match doomed.len() {
+                _ if folder => "Move this folder to the Trash?".into(),
+                0 | 1 => "Move to the Trash?".into(),
+                n => format!("Move {n} notes to the Trash?"),
+            };
+            (&TRASH, title)
+        }
+        "gone" => {
+            body = body.child(say(s.notice.clone()));
+            if !s.edit.text.trim().is_empty() {
+                foot = foot.child(small("Restore as a new note", "restore", "", false))
+            }
+            foot = foot.child(small("OK", "close", "↵", true));
+            (&PAGE, "Note removed".into())
+        }
+        _ => {
+            body = body.child(say(s.error.clone()));
+            if keepable(s) {
+                foot = foot
+                    .child(small("Keep editing", "dismiss", "esc", false))
+                    .child(small("Save a copy", "copy", "↵", true));
+                (&WARN, "Not saved yet".into())
+            } else {
+                foot = foot
+                    .child(small("Open folder…", "vault", "", false))
+                    .child(small("OK", "dismiss", "↵", true));
+                (&WARN, "That didn’t work".into())
+            }
+        }
+    };
+    let close = if kind == "error" { "dismiss" } else { "close" };
+    let card = float(
+        glass(
+            col()
+                .key(format!("dialog-{kind}"))
+                .w(WIDE.min(w - 32.))
+                .padding(14.)
+                .gap(12.)
+                .radius(10.)
+                .modal_tx(true, move |s: &mut State, _| s.act(close))
+                .child(
+                    row()
+                        .w_full()
+                        .h(20.)
+                        .gap(9.)
+                        .items_center()
+                        .child(icon(sign, 15.).color(p.accent))
+                        .child(label(title, 13.5, 580., p.ink).min_w(0.)),
+                )
+                .child(body)
+                .child(foot),
+            p,
+            0.9,
+        ),
+        p,
+    );
+    // A little over the middle, where the eye already is.
+    col()
+        .absolute(0., 0.)
+        .size(w, h)
+        .items_center()
+        .justify_center()
+        .pb(h * 0.08)
+        .child(card)
+}
+/// A button of a small dialog that isn't the main one.
+fn quieter(title: &str, id: &'static str, key: &str, p: Palette) -> El {
+    let b = press(title, id)
+        .hover_fill(p.hover)
+        .child(label(title, 13., 460., p.body));
+    if key.is_empty() {
+        b
+    } else {
+        b.child(chord(key, 11.5, p.soft))
+    }
 }
 pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let kind = if s.error.is_empty() {
@@ -632,159 +819,52 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     if kind == "folder" {
         return folders(s, root, p, w, h);
     }
-    let close = if kind == "error" { "dismiss" } else { "close" };
-    let (name, width, natural): (&str, f32, f32) = match kind {
-        "keys" => ("Keyboard", 720., 860.),
-        "gone" => ("Note removed", 440., 156.),
-        "rename" => ("Rename file", 460., 178.),
-        "mkdir" => ("New folder", 460., 178.),
-        "delete" => ("Move to Trash?", 440., 158.),
-        _ => {
-            // As tall as the message needs.
-            let lines = (s.error.chars().count() as f32 / 48.).ceil().max(1.);
-            (
-                if keepable(s) {
-                    "Not saved yet"
-                } else {
-                    "That didn’t work"
-                },
-                460.,
-                126. + lines * 19.,
-            )
-        }
-    };
-    let width = width.min(w - 32.);
-    let height = natural.min(h - 48.);
-    let mut content = col().w_full().gap(6.);
-    match kind {
-        "keys" => content = keymap(s, p),
-        "gone" => {
-            content = content
-                .gap(14.)
-                .child(
-                    text(s.notice.clone())
-                        .w_full()
-                        .wrap()
-                        .font(font(14., 440.))
-                        .color(p.body),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.)
-                        .items_center()
-                        .child(if s.edit.text.trim().is_empty() {
-                            el()
-                        } else {
-                            button(
-                                label("Restore as a new note", 13., 520., p.accent),
-                                "restore",
-                                "Restore",
-                                p,
-                            )
-                        })
-                        .child(space())
-                        .child(solid("OK", "close", "↵", p)),
-                )
-        }
-        "rename" | "mkdir" => {
-            content = content
-                .gap(12.)
-                .child(
-                    field(&s.prompt, "prompt", s.settings.blink, p)
-                        .single_line()
-                        .h(42.)
-                        .placeholder("Name", p.soft)
-                        .on_edit(|s: &mut State| &mut s.prompt)
-                        .on_submit(|s: &mut State, _| s.act("confirm")),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .child(space())
-                        .child(solid("Save", "confirm", "↵", p)),
-                )
-        }
-        "delete" => {
-            let (folder, id) = s.target.clone().unwrap_or_default();
-            let what = if folder {
-                let n = s
-                    .library
-                    .notes
-                    .iter()
-                    .filter(|n| std::path::Path::new(&n.id).starts_with(&id))
-                    .count();
-                format!("{id}/  ·  {n} note{}", if n == 1 { "" } else { "s" })
-            } else {
-                s.library
-                    .notes
-                    .iter()
-                    .find(|n| n.id == id)
-                    .map_or(id.clone(), |n| n.title.clone())
-            };
-            content = content.gap(14.).child(label(what, 15., 520., p.ink)).child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .child(code("Restore it from the Trash", 11.5, p.soft))
-                    .child(space())
-                    .child(solid("Move to Trash", "confirm", "↵", p)),
-            )
-        }
-        _ => {
-            content = content.child(
-                text(s.error.clone())
-                    .w_full()
-                    .wrap()
-                    .font(font(14., 440.))
-                    .color(p.body),
-            );
-            let mut foot = row().w_full().pt(8.).gap(10.).justify_end();
-            foot = if keepable(s) {
-                foot.child(outline("Keep editing", "dismiss", "esc", p))
-                    .child(solid("Save a copy", "copy", "↵", p))
-            } else {
-                foot.child(outline("Open folder…", "vault", "", p))
-                    .child(solid("OK", "dismiss", "↵", p))
-            };
-            content = content.child(foot)
-        }
+    if kind != "keys" {
+        let close = if kind == "error" { "dismiss" } else { "close" };
+        return root.child(scrim(p, close)).child(slip(s, kind, p, w, h));
     }
+    let width = 720f32.min(w - 32.);
+    let height = 860f32.min(h - 48.);
     let title = row()
         .w_full()
         .items_center()
         .justify_between()
-        .px(if kind == "keys" { 12. } else { 0. })
-        .child(label(name, 20., 650., p.ink))
-        .child(button(keycap("esc", p), close, "Close", p).mr(-8.));
-    let pad = if kind == "keys" { 12. } else { 22. };
+        .px(12.)
+        .child(
+            row()
+                .gap(10.)
+                .items_center()
+                .child(icon(&BOARD, 17.).color(p.accent))
+                .child(label("Keyboard", 15., 600., p.ink)),
+        )
+        .child(button(keycap("esc", p), "close", "Close", p).mr(-8.));
     let card = float(
         glass(
             col()
-                .key(format!("dialog-{kind}"))
+                .key("dialog-keys")
                 .absolute((w - width) * 0.5, (h - height) * 0.5)
                 .size(width, height)
-                .padding(pad)
-                .pt(18.)
-                .gap(10.)
+                .padding(12.)
+                .pt(14.)
+                .gap(8.)
                 .radius(10.)
-                .modal_tx(true, move |s: &mut State, _| s.act(close))
+                .modal_tx(true, |s: &mut State, _| s.act("close"))
                 .child(title)
                 .child(
                     col()
-                        .key(format!("sheet-{kind}"))
+                        .key("sheet-keys")
                         .w_full()
                         .grow(1.)
                         .min_h(0.)
                         .scroll(ScrollSpec::default())
-                        .child(content.pb(6.)),
+                        .child(keymap(s, p).pb(6.)),
                 ),
             p,
             0.84,
         ),
         p,
     );
-    root.child(scrim(p, close)).child(card)
+    root.child(scrim(p, "close")).child(card)
 }
 
 /// The folder picker: small, centred, keyboard first.

@@ -460,7 +460,7 @@ fn headless_settings_keyboard_and_glass() {
     assert_eq!(win.0.state.panel, "more");
     assert!(!win.0.state.settings.glass);
     // The theme and the grid, then Glass at the end of Appearance.
-    win.type_keys("jjjjjjjjj");
+    win.type_keys("jjjjjjjjjj");
     win.send(Key::Enter);
     assert!(win.0.state.settings.glass);
     // Let the sheet finish scrolling to the highlighted row.
@@ -469,7 +469,7 @@ fn headless_settings_keyboard_and_glass() {
     }
     win.click("sheet-more/glass");
     assert!(!win.0.state.settings.glass);
-    win.type_keys("kkkkkkk");
+    win.type_keys("kkkkkkkk");
     win.send(Key::Right);
     assert_eq!(win.0.state.settings.font, "Inter", "h/l steps the font");
     win.type_keys("k");
@@ -1427,51 +1427,26 @@ fn write_for(win: &mut Window, seconds: f64) {
     win.0.frame(0.);
 }
 #[test]
-fn steady_typing_brings_the_hush_and_the_pointer_lifts_it() {
+fn the_bars_stay_however_long_you_type() {
     let mut win = dusk();
     win.type_keys("i");
-    write_for(&mut win, 1.5);
-    assert!(!win.0.state.hushed(), "a few letters change nothing");
-    // A long pause starts the count again.
-    win.0.frame(5.);
-    write_for(&mut win, 1.5);
-    assert!(!win.0.state.hushed());
-    write_for(&mut win, 2.);
-    assert!(win.0.state.hushed());
-    // A nudge of the desk isn't a wish to leave.
-    win.0.update(|s, _| {
-        s.stir(300., 300.);
-        s.stir(303., 302.)
-    });
-    assert!(win.0.state.hushed());
-    win.0.update(|s, _| s.stir(330., 300.));
-    assert!(!win.0.state.hushed());
-    // Going somewhere ends it too.
-    win.0.frame(5.);
-    write_for(&mut win, 3.5);
-    assert!(win.0.state.hushed());
-    win.0.update(|s, _| s.act("all"));
-    win.step();
-    win.step();
-    assert_eq!(win.0.state.model.page, "all");
-    assert!(!win.0.state.hushed());
+    write_for(&mut win, 30.);
+    assert!(!win.0.state.hushed(), "only ⌘. puts them away");
+    assert!(win.0.find("status").is_some());
+    assert!(win.0.find("toolbar").is_some());
 }
 #[test]
 fn the_page_stands_alone_until_asked_not_to() {
     let mut win = dusk();
-    win.0.update(|s, _| s.settings.hush = false);
     win.type_keys("i");
-    write_for(&mut win, 5.);
-    assert!(!win.0.state.hushed(), "it never comes by itself when off");
     assert!(win.0.find("status").is_some());
     win.send(Key::Command('.'));
     assert!(win.0.state.hushed());
     assert!(win.0.find("status").is_none(), "no footer at all");
     // Moving the pointer, a dialog or the finder doesn't end it. Asking again does.
-    win.0.update(|s, _| {
-        s.stir(300., 300.);
-        s.stir(500., 500.)
-    });
+    win.0.pointer_move(300., 300.);
+    win.0.pointer_move(500., 500.);
+    win.step();
     win.act("keys");
     win.send(Key::Escape);
     win.send(Key::Command('k'));
@@ -2689,4 +2664,400 @@ fn resting_gives_back_pictures_of_notes_that_are_not_open() {
     win.0.update(move |s: &mut State, _| s.open(first));
     developed(&mut win, "moon.jpg");
     assert!(win.0.find("picture-3").is_some());
+}
+
+impl Window {
+    /// Drag from one place to another in a few steps, and let go unless told to hold on.
+    fn drag(&mut self, from: (f32, f32), to: (f32, f32), drop: bool) {
+        self.0.pointer_down(from.0, from.1);
+        self.step();
+        for i in 1..=6 {
+            let k = i as f32 / 6.;
+            self.0
+                .pointer_move(from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k);
+            self.step()
+        }
+        if drop {
+            self.0.pointer_up(to.0, to.1);
+            self.step();
+            self.step()
+        }
+    }
+    /// Each column's notes, from the left.
+    fn layout(&self) -> Vec<Vec<String>> {
+        let cols = &self.state().panes.cols;
+        cols.iter()
+            .map(|c| {
+                c.iter()
+                    .map(|p| p.note.trim_end_matches(".md").to_owned())
+                    .collect()
+            })
+            .collect()
+    }
+}
+#[test]
+fn a_tab_dropped_on_the_page_splits_it_in_halves_then_quarters() {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("d.md"), "# D").unwrap();
+    for zoom in [1., 1.2] {
+        let mut win = three(d.path());
+        win.0.update(move |s, _| s.settings.zoom = zoom);
+        for id in ["b", "c", "d", "a"] {
+            win.act(&format!("open:{id}.md"))
+        }
+        let (w, h) = win.state().size.get();
+        let tab = |win: &Window, id: &str| {
+            let i = (0..4)
+                .find(|i| win.state().tab_note(*i).id == format!("{id}.md"))
+                .unwrap();
+            win.0.find(&format!("tab-{i}")).unwrap()
+        };
+        // A press is still a press, and a wobble too.
+        let (x, y) = tab(&win, "b");
+        win.drag((x, y), (x + 2., y + 1.), true);
+        assert!(!win.state().panes.split());
+        assert_eq!(win.state().current.as_ref().unwrap().id, "b.md");
+        win.act("open:a.md");
+        // Held over the right half it shows where it would go. Back on the bar, nothing happens.
+        let at = tab(&win, "b");
+        win.drag(at, (w * 0.8, h * 0.5), false);
+        assert!(win.state().carried.is_some());
+        assert!(win.0.find("aim-1-0-2-1").is_some());
+        win.0.pointer_move(w * 0.8, 10.);
+        win.step();
+        assert!(win.0.find("aim-1-0-2-1").is_none());
+        win.0.pointer_up(w * 0.8, 10.);
+        win.step();
+        assert!(!win.state().panes.split());
+        assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
+        // The right half, then its lower quarter, then the upper one on the left.
+        let at = tab(&win, "b");
+        win.drag(at, (w * 0.8, h * 0.5), true);
+        assert!(win.state().carried.is_none());
+        assert_eq!(win.layout(), [["a"], ["b"]]);
+        assert_eq!(win.state().current.as_ref().unwrap().id, "b.md");
+        let at = tab(&win, "c");
+        win.drag(at, (w * 0.75, h * 0.85), true);
+        assert_eq!(win.layout(), [vec!["a"], vec!["b", "c"]]);
+        let at = tab(&win, "d");
+        win.drag(at, (w * 0.25, h * 0.2), true);
+        assert_eq!(win.layout(), [["d", "a"], ["b", "c"]]);
+        assert_eq!(win.focused().as_deref(), Some("editor"));
+        // One already on the page moves, and on another's middle they change places.
+        let at = tab(&win, "c");
+        win.drag(at, (w * 0.25, h * 0.27), true);
+        assert_eq!(win.layout(), [["c", "a"], ["b", "d"]]);
+        win.type_keys("ix\x1b");
+        assert!(win.state().edit.text.contains('x'));
+        assert_eq!(win.state().current.as_ref().unwrap().id, "c.md");
+        // Escape puts it back.
+        let at = tab(&win, "a");
+        win.drag(at, (w * 0.75, h * 0.2), false);
+        win.send(Key::Escape);
+        win.0.pointer_up(w * 0.75, h * 0.2);
+        win.step();
+        assert_eq!(win.layout(), [["c", "a"], ["b", "d"]]);
+        assert!(win.state().carried.is_none());
+    }
+}
+#[test]
+fn the_open_tab_leaves_the_page_to_its_neighbour() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.act("open:b.md");
+    let (w, h) = win.state().size.get();
+    let at = win.0.find("tab-1").unwrap();
+    win.drag(at, (w * 0.8, h * 0.5), true);
+    assert_eq!(win.layout(), [["a"], ["b"]]);
+    // With only one note there is nothing else to show, so it is on both sides.
+    let mut win = three(d.path());
+    let at = win.0.find("tab-0").unwrap();
+    win.drag(at, (w * 0.5, h * 0.95), true);
+    assert_eq!(win.layout(), [["a", "a"]]);
+}
+#[test]
+fn a_full_page_takes_no_more_panes() {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("d.md"), "# D").unwrap();
+    let mut win = three(d.path());
+    for _ in 0..2 {
+        win.split(false)
+    }
+    win.act("tab:0");
+    let before = win.layout();
+    win.0.update(|s, _| {
+        let n = s.library.notes.iter().find(|n| n.id == "d.md").unwrap();
+        let tab = Tab::new(n.clone());
+        s.tabs.push(tab)
+    });
+    win.step();
+    let (w, h) = win.state().size.get();
+    let at = win.0.find("tab-1").unwrap();
+    // Three across is the most, so an outer side gives half of that pane instead.
+    win.drag(at, (w * 0.99, h * 0.3), true);
+    assert_eq!(win.state().panes.cols.len(), 3);
+    assert_ne!(win.layout(), before);
+    assert_eq!(win.layout()[2], ["d", "a"]);
+}
+#[test]
+fn visual_mode_on_home_picks_notes_for_the_trash() {
+    let mut win = Window::new();
+    let id = |win: &Window, i: usize| win.state().model.notes[i].id.clone();
+    let picked = |win: &Window| win.state().marked.as_ref().map(|m| m.len());
+    win.type_keys("v");
+    assert_eq!(picked(&win), Some(0));
+    assert!(win.0.find("mode").is_some());
+    win.type_keys("d");
+    assert!(win.state().panel.is_empty(), "nothing is picked yet");
+    // Space picks one and goes on to the next.
+    win.type_keys("  j ");
+    let all = [id(&win, 0), id(&win, 1), id(&win, 3)];
+    assert!(
+        all.iter()
+            .all(|i| win.state().marked.as_ref().unwrap().contains(i))
+    );
+    assert_eq!(picked(&win), Some(3));
+    win.type_keys("kkk ");
+    assert_eq!(picked(&win), Some(2), "and again lets it go");
+    // A click picks as well, and doesn't open.
+    win.click("row-2");
+    assert_eq!(picked(&win), Some(3));
+    assert_eq!(win.state().model.page, "all");
+    // Keys with other work on home wait.
+    win.type_keys("nrpt");
+    assert_eq!(win.state().model.page, "all");
+    assert!(win.state().panel.is_empty());
+    win.type_keys("d");
+    assert_eq!(win.state().panel, "delete");
+    assert_eq!(win.state().doomed().len(), 3);
+    win.send(Key::Escape);
+    assert_eq!(
+        picked(&win),
+        Some(3),
+        "changing your mind keeps them picked"
+    );
+    win.type_keys("a");
+    assert_eq!(picked(&win), Some(win.state().model.notes.len()));
+    win.type_keys("a");
+    assert_eq!(picked(&win), Some(0));
+    win.type_keys(" ");
+    // Only what is in sight stays picked.
+    win.act("filter:Work");
+    assert!(win.state().marked.is_none());
+    win.type_keys("v");
+    win.send(Key::Escape);
+    assert!(win.state().marked.is_none());
+    assert_eq!(
+        win.state().model.folder,
+        "Work",
+        "escape only leaves the mode"
+    );
+}
+#[test]
+fn nothing_goes_when_one_of_the_picked_notes_changed() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.act("all");
+    win.type_keys("va");
+    fs::write(d.path().join("c.md"), "written elsewhere").unwrap();
+    win.type_keys("d");
+    win.send(Key::Enter);
+    assert!(
+        win.state().error.contains("changed on disk"),
+        "{}",
+        win.state().error
+    );
+    for f in ["a.md", "b.md", "c.md"] {
+        assert!(d.path().join(f).exists())
+    }
+    win.send(Key::Escape);
+    assert_eq!(win.state().marked.as_ref().unwrap().len(), 3);
+}
+#[test]
+fn the_compact_list_is_a_key_away() {
+    let mut win = Window::new();
+    let tall = |win: &Window| win.0.find("row-1").unwrap().1 - win.0.find("row-0").unwrap().1;
+    let roomy = tall(&win);
+    win.type_keys("c");
+    assert!(win.state().settings.compact);
+    for _ in 0..60 {
+        win.step()
+    }
+    assert!(tall(&win) < roomy - 5., "{} from {roomy}", tall(&win));
+    win.type_keys("j");
+    assert_eq!(win.state().selected, Some(1));
+    win.click("compact");
+    assert!(!win.state().settings.compact);
+}
+#[test]
+fn small_dialogs_are_as_tall_as_what_is_in_them() {
+    let mut win = Window::new();
+    win.type_keys("r");
+    let mid = |win: &Window, key: &str| win.0.find(key).unwrap_or_else(|| panic!("no {key}")).1;
+    // The words are in the middle of the field, and the button is right under it.
+    let gap = mid(&win, "confirm") - mid(&win, "prompt");
+    assert!((36. ..48.).contains(&gap), "{gap}");
+    win.send(Key::Escape);
+    win.type_keys("d");
+    assert!(win.0.find("dialog-delete").is_some());
+    assert_eq!(win.state().doomed().len(), 1);
+}
+#[test]
+fn a_crop_is_written_the_way_the_web_does() {
+    use crate::pictures::{embeds, trim, with_crop, with_width};
+    let share = [0.1, 0.2, 0.5, 0.605];
+    let part = Some(share);
+    for (md, out) in [
+        ("![A](a.png)", "![A](a.png#xywh=percent:10,20,50,60.5)"),
+        (
+            "![A|320](a.png)",
+            "![A|320](a.png#xywh=percent:10,20,50,60.5)",
+        ),
+        (
+            "![A](a.png \"By (me)\")",
+            "![A](a.png#xywh=percent:10,20,50,60.5 \"By (me)\")",
+        ),
+        (
+            "![A](<my a.png>)",
+            "![A](<my a.png#xywh=percent:10,20,50,60.5>)",
+        ),
+        (
+            "![[a.png|320]]",
+            "![[a.png#xywh=percent:10,20,50,60.5|320]]",
+        ),
+        ("![[a.png]]", "![[a.png#xywh=percent:10,20,50,60.5]]"),
+    ] {
+        assert_eq!(with_crop(md, part), out);
+        assert_eq!(with_crop(out, part), out, "written once");
+        assert_eq!(with_crop(out, None), md, "and taken out whole");
+        let e = embeds(out).next().unwrap();
+        assert!(e.file.ends_with("a.png"), "{}", e.file);
+        let crop = e.crop.unwrap();
+        assert!(crop.iter().zip(share).all(|(a, b)| (a - b).abs() < 1e-4));
+        let sized = with_width(out, Some(90));
+        let e = embeds(&sized).next().unwrap();
+        assert_eq!((e.wide, e.crop.is_some()), (Some(90.), true), "{sized}");
+    }
+    // Nonsense shows the whole picture.
+    for bad in [
+        "1,2,3",
+        "0,0,0,0",
+        "50,0,80,100",
+        "a,b,c,d",
+        "-5,0,50,50",
+        "NaN,0,1,1",
+    ] {
+        let md = format!("![](a.png#xywh=percent:{bad})");
+        let e = embeds(&md).next().unwrap();
+        assert_eq!((e.file.as_str(), e.crop), ("a.png", None), "{bad}");
+    }
+    assert_eq!(
+        trim([0., 0., 1., 1.], (1, 1), (-0.5, -0.25)),
+        [0., 0., 0.5, 0.75]
+    );
+    assert_eq!(
+        trim([0.5, 0.5, 0.5, 0.5], (0, 0), (9., -9.)),
+        [0.5, 0., 0.5, 0.5]
+    );
+    assert_eq!(
+        trim([0., 0., 1., 1.], (-1, 0), (9., 9.))[2],
+        0.05_f32.max(1. - 0.95)
+    );
+}
+#[test]
+fn a_picture_is_cropped_by_its_handles_and_by_keys() {
+    for (reading, zoom) in [(false, 1.), (true, 1.), (false, 1.25)] {
+        let mut win = Window::new();
+        win.0.update(move |s, tx| {
+            s.demo_picture("![Moon|400](moon.jpg)");
+            s.settings.zoom = zoom;
+            s.reading = reading;
+            tx.focus("editor", false)
+        });
+        win.step();
+        win.step();
+        let text = |win: &Window| win.0.state.edit.text.clone();
+        let at = text(&win).find("![").unwrap();
+        // The button in its corner is the way in.
+        win.click(&format!("crop-{at}"));
+        let c = win.state().cropping.unwrap();
+        assert_eq!((c.now, c.size.0), ([0., 0., 1., 1.], 400.));
+        let (x, y) = win.0.find("crop-at-1-1").unwrap();
+        win.drag((x, y), (x - 200., y - c.size.1 * 0.5), true);
+        let c = win.state().cropping.unwrap();
+        assert!(
+            (c.now[2] - 0.5).abs() < 0.01 && (c.now[3] - 0.5).abs() < 0.01,
+            "{:?}",
+            c.now
+        );
+        assert!(!text(&win).contains("xywh"), "written when it is done");
+        // Its middle moves the frame.
+        let (x, y) = win.0.find("crop-frame").unwrap();
+        win.drag((x, y), (x + 40., y), true);
+        win.click("crop-done");
+        assert!(win.state().cropping.is_none());
+        assert!(
+            text(&win).contains("![Moon|200](moon.jpg#xywh=percent:10,0,50,50)"),
+            "{}",
+            text(&win)
+        );
+        assert!(win.0.find(&format!("picture-{at}")).is_some());
+    }
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo_picture("![[moon.jpg]]");
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    let was = win.state().edit.text.clone();
+    win.type_keys("c");
+    assert!(win.state().cropping.is_some());
+    // Letters shape the frame and never reach the note.
+    win.type_keys("HHHHHLLxyz");
+    assert_eq!(win.state().edit.text, was);
+    win.send(Key::Escape);
+    assert!(win.state().cropping.is_none());
+    assert_eq!(win.state().edit.text, was);
+    win.type_keys("c");
+    for _ in 0..10 {
+        win.press(Key::Left, "shift")
+    }
+    win.send(Key::Enter);
+    assert!(
+        win.state().edit.text.contains("#xywh=percent:0,0,80,100|"),
+        "{}",
+        win.state().edit.text
+    );
+    // Back to the whole picture, and undo.
+    win.type_keys("c0");
+    win.send(Key::Enter);
+    assert!(!win.state().edit.text.contains("xywh"));
+    win.type_keys("u");
+    assert!(win.state().edit.text.contains("xywh"));
+}
+#[test]
+fn the_sign_before_a_note_says_what_it_holds() {
+    for (text, kind) in [
+        ("Words", Kind::Page),
+        ("- [ ] a\n- [ ] b", Kind::Tasks(0)),
+        ("- [x] a\n* [ ] b\n- [ ] c\n- [ ] d", Kind::Tasks(1)),
+        ("- [x] a\n- [ ] b", Kind::Tasks(2)),
+        ("- [x] a\n- [x] b", Kind::Tasks(4)),
+        ("- not a box\n![Moon](a.png)", Kind::Photo),
+        ("```rust\nfn a() {}\n```", Kind::Code),
+        ("- [link](x)", Kind::Page),
+    ] {
+        assert_eq!(Kind::of(text), kind, "{text}")
+    }
+}
+#[test]
+fn the_paragraph_being_written_keeps_its_ink() {
+    let t = "One\ntwo\n\nThree\n\n\nFour";
+    let at = |i| crate::editor::paragraph(t, i);
+    assert_eq!(&t[at(5)], "One\ntwo");
+    assert_eq!(&t[at(10)], "Three");
+    assert_eq!(&t[at(t.len())], "Four");
+    assert_eq!(&t[at(8)], "One\ntwo\n");
+    assert_eq!(crate::editor::paragraph("", 0), 0..0);
 }

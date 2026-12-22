@@ -1,4 +1,4 @@
-use super::Note;
+use super::{Kind, Note};
 use chrono::{DateTime, Local};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -28,8 +28,10 @@ pub struct Settings {
     pub glass: bool,
     /// Springs, fades and glides.
     pub motion: bool,
-    /// Let everything but the note fade while typing.
-    pub hush: bool,
+    /// Home's notes as a tight list of names.
+    pub compact: bool,
+    /// While only the page is on show, the paragraphs you aren't in step back.
+    pub soften: bool,
     /// Size of the whole interface.
     pub zoom: f32,
     /// Let the finder look inside notes as well as at their names.
@@ -80,7 +82,8 @@ impl Default for Settings {
             nvim: home().join(".config/nvim"),
             glass: false,
             motion: true,
-            hush: true,
+            compact: false,
+            soften: true,
             zoom: 1.,
             inside: false,
             sidebar: false,
@@ -498,6 +501,7 @@ impl Note {
             first = plain(lines.next().unwrap_or(""))
         }
         self.excerpt = first.chars().take(180).collect();
+        self.kind = Kind::of(&content);
         self.content = content;
         self.date_made();
     }

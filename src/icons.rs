@@ -19,11 +19,6 @@ pub static THEME: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 3v18A9 9 0 0 0 12 3" fill="currentColor"/></g>"#,
 };
-pub static MORE: Icon = Icon {
-    name: "hush-more",
-    view: 24.,
-    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M5 12h.1m7 0h.1m7 0h.1" stroke-width="3.5"/></g>"#,
-};
 pub static CHECK: Icon = Icon {
     name: "hush-check",
     view: 24.,
@@ -66,3 +61,104 @@ pub static BACK: Icon = Icon {
     view: 24.,
     body: r##"<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"/>"##,
 };
+/// A note.
+pub static PAGE: Icon = Icon {
+    name: "hush-page",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M7 3.5h7l5 5V18a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18V5.5a2 2 0 0 1 2-2Z"/><path d="M14 3.5V9h5"/></g>"##,
+};
+/// Every note.
+pub static NOTES: Icon = Icon {
+    name: "hush-notes",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M8 3.5h9A2.5 2.5 0 0 1 19.5 6v10"/><rect x="4.5" y="7" width="11.5" height="13.5" rx="2.5"/><path d="M8 12h4.5M8 15.5h3"/></g>"##,
+};
+pub static PIN: Icon = Icon {
+    name: "hush-pin",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M9 3.5h6l-.8 6.2 3.3 3.8h-11l3.3-3.8ZM12 13.5v7"/></g>"##,
+};
+pub static PHOTO: Icon = Icon {
+    name: "hush-photo",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="m4 17 5-4 3.5 2.8L16 12l4.5 4"/></g>"##,
+};
+/// Code.
+pub static SOURCE: Icon = Icon {
+    name: "hush-source",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5"/></g>"##,
+};
+pub static TRASH: Icon = Icon {
+    name: "hush-trash",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 6.5h16M9 6.5V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v1.5M6 6.5l.9 11.6a2.5 2.5 0 0 0 2.5 2.4h5.2a2.5 2.5 0 0 0 2.5-2.4L18 6.5M10 11v5M14 11v5"/></g>"##,
+};
+/// Settings, as sliders.
+pub static GEAR: Icon = Icon {
+    name: "hush-gear",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 7.5h7M17 7.5h3M4 16.5h3M13 16.5h7"/><circle cx="14" cy="7.5" r="2.7"/><circle cx="10" cy="16.5" r="2.7"/></g>"##,
+};
+/// The keyboard.
+pub static BOARD: Icon = Icon {
+    name: "hush-board",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12.5" rx="2.8"/><path d="M6.5 10h.1M10.2 10h.1M13.8 10h.1M17.5 10h.1M8.5 14.5h7"/></g>"##,
+};
+/// Where quick thoughts land.
+pub static TRAY: Icon = Icon {
+    name: "hush-tray",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 13.5 6.4 6a2 2 0 0 1 1.9-1.5h7.4A2 2 0 0 1 17.6 6L20 13.5v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2ZM4 13.5h4.5l1.2 2.5h4.6l1.2-2.5H20"/></g>"##,
+};
+/// A tight list.
+pub static ROWS: Icon = Icon {
+    name: "hush-rows",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></g>"##,
+};
+/// A roomy list.
+pub static CARDS: Icon = Icon {
+    name: "hush-cards",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="4.5" width="16" height="6" rx="2"/><rect x="4" y="13.5" width="16" height="6" rx="2"/></g>"##,
+};
+pub static CROP: Icon = Icon {
+    name: "hush-crop",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M7 2.5V15a2 2 0 0 0 2 2h12.5M2.5 7H15a2 2 0 0 1 2 2v12.5"/></g>"##,
+};
+pub static WARN: Icon = Icon {
+    name: "hush-warn",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V13M12 16.4h.1"/></g>"##,
+};
+/// How much of a list is ticked, in quarters: an open ring, slices of a pie, and a tick.
+pub static RINGS: [Icon; 5] = [
+    Icon {
+        name: "hush-ring-0",
+        view: 24.,
+        body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/></g>"##,
+    },
+    Icon {
+        name: "hush-ring-1",
+        view: 24.,
+        body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 12V7.4A4.6 4.6 0 0 1 16.60 12.00Z" fill="currentColor" stroke="none"/></g>"##,
+    },
+    Icon {
+        name: "hush-ring-2",
+        view: 24.,
+        body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 12V7.4A4.6 4.6 0 0 1 12.00 16.60Z" fill="currentColor" stroke="none"/></g>"##,
+    },
+    Icon {
+        name: "hush-ring-3",
+        view: 24.,
+        body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 12V7.4A4.6 4.6 0 1 1 7.40 12.00Z" fill="currentColor" stroke="none"/></g>"##,
+    },
+    Icon {
+        name: "hush-ring-4",
+        view: 24.,
+        body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="m8.3 12.3 2.6 2.5 4.8-5.3"/></g>"##,
+    },
+];
