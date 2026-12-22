@@ -15,6 +15,10 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.settings = Settings::load();
     s.settings.size = s.settings.size.clamp(11., 28.);
     s.settings.width = s.settings.width.clamp(540., 940.);
+    // Two that used to come with the app. Code keeps a face of its own.
+    if ["Geist Mono", "Paper Mono"].contains(&s.settings.font.as_str()) {
+        s.settings.font = "Geist".into()
+    }
     s.settings.zoom = s.settings.zoom.clamp(0.7, 1.8);
     s.apply_theme();
     s.vim = vim::Vim::load(&s.settings);

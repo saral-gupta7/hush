@@ -6,6 +6,9 @@ use tempfile::tempdir;
 struct Window(Runtime<State>, f64);
 impl Window {
     fn new() -> Self {
+        Self::sized(800., 560.)
+    }
+    fn sized(w: f32, h: f32) -> Self {
         let mut rt = App::new(AppSpec {
             init: || {
                 let mut s = State::demo();
@@ -15,7 +18,7 @@ impl Window {
             },
             ..spec()
         })
-        .headless_runtime((800., 560.), Env::new(true, 1.));
+        .headless_runtime((w, h), Env::new(true, 1.));
         rt.frame(0.);
         Self(rt, 0.)
     }
@@ -765,7 +768,9 @@ fn headless_settings_scroll_follows_the_keyboard() {
 
 /// An editor on `text`, Normal mode, cursor at `at`.
 fn editing(text: &str, at: usize) -> Window {
-    let mut win = Window::new();
+    editing_in(Window::new(), text, at)
+}
+fn editing_in(mut win: Window, text: &str, at: usize) -> Window {
     win.0.update(|s, tx| {
         s.demo_editor();
         s.edit = TextEdit::new(text);
@@ -2631,7 +2636,17 @@ fn bundled_fonts_are_known_without_listing_every_font() {
     for f in finder::FONTS.iter().filter(|f| f.bundled) {
         let (sans, mono) = finder::families(&f.name);
         assert!(sans.contains(&f.name));
-        assert_eq!(mono == sans, f.mono, "{}", f.name);
+        assert_eq!(mono, "Geist Mono");
+    }
+    // Each is really in the app: its file carries its name.
+    for name in finder::BUNDLED {
+        let wide: Vec<u8> = name.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert!(
+            FACES
+                .iter()
+                .any(|f| f.windows(wide.len()).any(|w| w == wide)),
+            "{name}"
+        );
     }
 }
 #[test]
@@ -3808,4 +3823,43 @@ fn tidy_holds_on_real_notes() {
     // Counts only: what the notes say is nobody else's business.
     eprintln!("{all} notes, {changed} changed, {unsettled} unsettled, {refused} refused");
     assert_eq!((unsettled, refused), (0, 0))
+}
+
+#[test]
+fn the_heading_waits_in_the_bar_while_reading() {
+    let long = "# On the river\n\n".to_owned() + &"A line about the water.\n\n".repeat(80);
+    // A narrow window keeps its bar for the tabs.
+    let mut narrow = editing(&long, 0);
+    narrow.act("reading");
+    narrow.step();
+    assert!(narrow.0.find("pinned").is_none());
+    let mut win = editing_in(Window::sized(1100., 700.), &long, 0);
+    let down = |win: &mut Window, y: f32| {
+        win.0
+            .update(move |_, tx| tx.scroll_to_instant("page", 0., y));
+        win.step();
+        win.step();
+    };
+    // Not while writing.
+    down(&mut win, 600.);
+    assert!(win.0.find("pinned").is_none());
+    down(&mut win, 0.);
+    win.act("reading");
+    win.step();
+    assert!(win.0.find("pinned").is_some() && !win.state().passed);
+    down(&mut win, 600.);
+    assert!(win.state().passed);
+    // It stands in the middle.
+    let (w, _) = win.state().size.get();
+    let (x, _) = win.0.find("pinned").unwrap();
+    assert!((x - w / 2.).abs() < 1., "{x}");
+    // A press goes back up.
+    win.click("pinned");
+    for i in 1..60 {
+        win.0.frame(i as f64 * 0.05);
+    }
+    assert!(!win.state().passed);
+    win.act("reading");
+    win.step();
+    assert!(win.0.find("pinned").is_none());
 }

@@ -151,6 +151,10 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **The hush.** ⌘. leaves only the page, until you press it again. Nothing hides by itself. The paragraphs you aren’t in are dimmed meanwhile; *Soft paragraphs* in Settings → Writing turns that off.
 
+**Reading.** ⇧⌘R sets the note for reading, with nothing to edit by mistake. Scroll past its heading and it stays in the middle of the bar; click it to go back to the top.
+
+**Fonts.** ⇧⌘F lists nine sans-serif faces that come with Hush, then the ones on your Mac. Moving through the list tries each one on. Code always keeps a fixed-width face, so its columns line up.
+
 **The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
 
 **Searching.** ⌘0 opens a small list over whatever you are in, with notes and commands together. Return opens, and ⌘Return opens in this tab. ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, typing `jk` quickly in a search goes to Normal mode: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
@@ -258,6 +262,6 @@ Issues and pull requests are welcome. For anything larger than a fix, open an is
 
 [MIT](LICENSE) © 2026 [Saral Gupta](https://x.com/srlgpt_a). It covers the code, paintings and emblems.
 
-Built on [Rune](https://github.com/anomalyco/rune), also MIT. Paper Mono, Geist, Geist Mono, Host Grotesk and Inter are bundled under the SIL Open Font License; see `assets/fonts/`.
+Built on [Rune](https://github.com/anomalyco/rune), also MIT. Geist, Geist Mono, Inter, Host Grotesk, Instrument Sans, Figtree, Hanken Grotesk, Onest, Manrope and DM Sans are bundled under the SIL Open Font License; see `assets/fonts/`.
 
 The story themes are fan tributes. They are not connected to or endorsed by the owners of those stories, whose names and marks remain their own.

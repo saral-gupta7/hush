@@ -2,6 +2,7 @@
 const VIEWS = {
   home: ["Home", "Hush at home: a painting, a search field, folders and a list of notes."],
   page: ["Only the page", "A note with everything gone but the words."],
+  hush: ["Only the page", "The bars go and only the note is left. The paragraph the cursor is in stays bright, and the others are dim."],
   write: ["Markdown, as it is typed", "A heading, a bold word and a list of tasks are typed, and the last task is ticked."],
   table: ["Tables", "The cursor leaves a table written in Markdown, and it is set in columns."],
   tidy: ["Putting a note in order", "A key is pressed. Lists, numbers, spacing and a table are put in order."],
@@ -29,7 +30,7 @@ const frame = $(".window");
 const said = $("#said");
 const steps = [...document.querySelectorAll(".tour [data-view]")];
 // A new version is a new address, so an old copy isn’t shown.
-const V = "?v=261";
+const V = "?v=270";
 const shot = (t, v) => `app/${t.id}-${v}.webp${V}`;
 const load = (src) => Object.assign(new Image(), { src }).decode().catch(() => {});
 let theme = THEMES[0];
@@ -60,7 +61,7 @@ async function draw() {
   const name = hushed ? "page" : view;
   // Home is filmed in the first theme. The others have a picture of it.
   const clip = CLIPS[name] && (name !== "home" || theme === THEMES[0]);
-  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1530, 1020), { src: shot(theme, name), alt: VIEWS[name][1] }));
+  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1800, 1125), { src: shot(theme, name), alt: VIEWS[name][1] }));
   await (clip ? load(next.poster) : next.decode().catch(() => {}));
   if (wanted !== next) return;
   say(said, VIEWS[name][0]);
@@ -199,7 +200,7 @@ for (const a of document.querySelectorAll("[download]")) {
 
 $("#copy").onclick = (e) => {
   const b = e.currentTarget;
-  const done = (words) => (say(b, words), setTimeout(() => say(b, "Copy"), 1800));
+  const done = (words) => (say(b, words), setTimeout(() => say(b, "Copy both"), 1800));
   navigator.clipboard.writeText($("pre code").textContent).then(() => done("Copied"), () => done("Couldn’t copy"));
 };
 

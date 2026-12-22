@@ -6,7 +6,7 @@ fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Pa
     let spans = at
         .iter()
         .filter(|[a, b]| text.get(*a..*b).is_some())
-        .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(700.))
+        .map(|[a, b]| Span::new(*a, *b).color(p.match_color).weight(540.))
         .collect();
     rich(text.to_owned(), spans)
         .font(font(size, weight))
@@ -164,7 +164,7 @@ pub fn inside(s: &State, p: Palette) -> El {
 /// What stands before the query: a prompt, or the name of the mode when it isn't for typing.
 pub fn sigil(s: &State, p: Palette) -> El {
     if !s.easy {
-        return text("❯").font(mono(14., 700.)).color(p.accent);
+        return text("❯").font(mono(14., 500.)).color(p.accent);
     }
     row()
         .key("search-mode")

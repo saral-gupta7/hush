@@ -23,11 +23,11 @@
     <meta name="twitter:image:alt" content="Hush. A quiet place to write. A painted black hole over a dark sea." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://hush.srlgpta.xyz/" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.6.0", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.7.0", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="styles.css?v=261" />
+    <link rel="stylesheet" href="styles.css?v=270" />
     <meta name="color-scheme" content="dark" />
     <script defer src="/_vercel/insights/script.js"></script>
   </head>
@@ -52,7 +52,7 @@
         </header>
 
         <figure>
-          <div class="window"><img src="clips/home.webp?v=261" width="1530" height="1020" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
+          <div class="window"><img src="clips/home.webp?v=270" width="1800" height="1125" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
           <figcaption><span id="said" aria-live="polite">Home</span><span id="typed" aria-hidden="true"></span><button type="button" id="next" aria-label="Try another theme"><span>Vague</span><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3"/></svg></button></figcaption>
         </figure>
 
@@ -94,9 +94,9 @@
             <h2>Keep</h2>
             <p>Your folders are the folders on your disk, and an Obsidian vault opens as it is. Notes save by themselves. If a file changes elsewhere while you write, your words are kept.</p>
           </section>
-          <section data-view="page">
+          <section data-view="hush">
             <h2>Hush</h2>
-            <p>One key, and everything but the page goes. Press it again and it all comes back. It works here too.</p>
+            <p>One key, and everything but the page goes. The paragraph you’re in stays bright and the others step back. Press it again and it all returns. It works here too.</p>
             <button type="button" id="hush" aria-pressed="false"><kbd>⌘</kbd><kbd>.</kbd><span>Hush this page</span></button>
           </section>
         </div>
@@ -110,15 +110,20 @@
             <li>Open it once. macOS will say it can’t check the app, because Hush isn’t notarized by Apple yet. Close that message.</li>
             <li>In System Settings, under Privacy &amp; Security, choose Open Anyway.</li>
           </ol>
-          <p>Or with Homebrew:</p>
-          <pre><code><span>brew tap <i>saral-gupta7/hush</i> <i>https://github.com/saral-gupta7/hush</i></span>
-<span>brew install --cask <i>saral-gupta7/hush/hush</i></span></code><button type="button" class="link" id="copy">Copy</button></pre>
           <p>You allow it only the first time. Hush tells you once when there is a new version, and puts it in place if you say so.</p>
-          <small>Version 2.6.0, 64 MB, Apple silicon and Intel.</small>
+          <small>Version 2.7.0, 66 MB, Apple silicon and Intel.</small>
         </section>
 
+        <section id="brew">
+          <h2>With Homebrew</h2>
+          <p>Two commands do the same. You still allow it once in System Settings.</p>
+          <pre><code><span>brew tap saral-gupta7/hush <i>https://github.com/saral-gupta7/hush</i></span>
+<span>brew install --cask <i>saral-gupta7/hush/hush</i></span></code></pre>
+          <button type="button" class="link" id="copy">Copy both</button>
+        </section>
+
+        <h2>Questions</h2>
         <section id="faq">
-          <h2>Questions</h2>
           <details name="faq"><summary>Can I open my Obsidian vault?</summary><p>Yes. Choose the folder and your notes open as they are, wiki links and tags included. Obsidian’s plugins don’t run in Hush.</p></details>
           <details name="faq"><summary>Will it use my Neovim setup?</summary><p>In part. Hush looks in your Neovim config for the <code>jk</code>, <code>cw</code> and <code>cp</code> mappings and uses the ones it finds. Plugins and Lua don’t run.</p></details>
           <details name="faq"><summary>Does it sync?</summary><p>Not by itself. Your notes are ordinary files, so you can keep them in a folder another service already syncs.</p></details>
@@ -138,8 +143,8 @@
       <video width="1600" height="900" preload="none" playsinline controls poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
       <form method="dialog"><button class="link">Close</button></form>
     </dialog>
-    <script src="themes.js?v=261"></script>
-    <script src="clips.js?v=261"></script>
-    <script src="app.js?v=261"></script>
+    <script src="themes.js?v=270"></script>
+    <script src="clips.js?v=270"></script>
+    <script src="app.js?v=270"></script>
   </body>
 </html>
