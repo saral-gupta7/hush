@@ -12,9 +12,10 @@ Hush keeps every note as a plain Markdown file in this folder. Change anything h
 ## Good to know
 
 - Return adds the next bullet, Tab nests it
+- ⌘D splits the page, ⌃H and ⌃L move between the halves
 - ⇧⌘T changes the theme and its painting
 - ⌘= and ⌘− zoom the app
 - ⌘/ lists every shortcut
 
 > [!tip] From anywhere
-> ⇧⌘Space jots a thought into Inbox.md while Hush is running.
+> Your quick capture keys jot a thought down while Hush is running. They are ⇧⌘Space unless you changed them.

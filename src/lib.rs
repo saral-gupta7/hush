@@ -3,13 +3,18 @@
 mod day;
 mod editor;
 mod finder;
+mod jot;
 mod library;
+mod lists;
 mod panels;
+mod panes;
+mod pictures;
 mod sidebar;
 mod vault;
 mod vim;
 mod welcome;
 mod workspace;
+pub use jot::{Jot, window as jot_window};
 use rune::{Key, KeyEvent, TextEdit, Tx, text_input};
 use std::{
     sync::{Arc, LazyLock},
@@ -173,7 +178,23 @@ pub struct State {
     demo: bool,
     loading: bool,
     last_write: Option<std::time::Instant>,
-    images: Vec<(String, Pixels)>,
+    /// Decoded pictures, where each one a note names was found, and the one shown as text.
+    pics: pictures::Shelf,
+    found: std::collections::HashMap<(String, String), std::path::PathBuf>,
+    raw: Option<usize>,
+    /// The banner being moved.
+    framing: Option<pictures::Framing>,
+    panes: panes::Grid,
+    /// The list on show: headings, or notes that link here.
+    lines: Vec<lists::Item>,
+    /// What an empty folder says.
+    quip: (String, String),
+    /// Quick capture's window, what it was last told, and the shortcut it holds.
+    jotter: Option<rune::AppHandle<Jot>>,
+    look: Option<jot::Look>,
+    bound: (String, Option<rune::ShortcutId>),
+    /// The next key pressed becomes that shortcut.
+    recording: bool,
     handle: Option<rune::AppHandle<State>>,
     /// Recently decoded banners.
     art: std::cell::RefCell<Vec<(&'static str, Pixels)>>,
@@ -249,6 +270,7 @@ impl State {
     fn banner(&self, id: &str) -> Option<Pixels> {
         let id = match id {
             "none" => return None,
+            id if id.starts_with("file:") => return self.own_banner(&id[5..]),
             day::OWN => {
                 return self.painting(self.current.as_ref().map_or(self.hour(), |n| n.hour));
             }
@@ -275,16 +297,7 @@ impl State {
     fn note_banner(&self) -> &str {
         self.current
             .as_ref()
-            .and_then(|n| {
-                self.settings.banners.get(
-                    &self
-                        .settings
-                        .root
-                        .join(&n.id)
-                        .to_string_lossy()
-                        .into_owned(),
-                )
-            })
+            .and_then(|n| self.settings.banners.get(&self.note_key(&n.id)))
             .map_or(self.plain_banner(), String::as_str)
     }
     /// What a note has above it when nothing was chosen.
@@ -294,9 +307,25 @@ impl State {
     /// Whether the page on screen begins with a picture.
     fn banner_shown(&self) -> bool {
         match self.base() {
-            "editor" => self.note_banner() != "none",
+            "editor" => !self.panes.split() && self.note_banner() != "none",
+            _ if self.settings.home == "scroll" => false,
             _ => self.settings.banner != "none",
         }
+    }
+    /// Whether the top of the window lies over a sky that is dark by itself.
+    fn dark_sky(&self) -> bool {
+        if !self.living() || !self.banner_shown() || self.playing() || self.framing.is_some() {
+            return false;
+        }
+        let home = self.base() != "editor";
+        let id = if home {
+            self.settings.banner.as_str()
+        } else {
+            self.note_banner()
+        };
+        let own = id.starts_with("file:") || ART.iter().any(|a| a.0 == id);
+        // The whole day begins and ends at midnight.
+        !own && (home || !(6.0..18.).contains(&self.light()))
     }
     fn palette(&self) -> Palette {
         if self.living() {
@@ -382,11 +411,43 @@ impl State {
         if let Ok(font) = std::env::var("HUSH_SCENE_FONT") {
             s.settings.font = font;
         }
+        if let Ok(home) = std::env::var("HUSH_SCENE_HOME") {
+            s.settings.home = home;
+        }
         if let Ok(page) = std::env::var("HUSH_SCENE_PAGE") {
             s.settings.page = page;
         }
         s.apply_theme();
         s
+    }
+}
+impl State {
+    /// Sample notes side by side, by their place in the list.
+    fn demo_splits(&mut self, cols: &[&[usize]]) {
+        self.demo_editor();
+        let mut uid = 0;
+        for i in cols.iter().flat_map(|c| c.iter()).filter(|i| **i > 0) {
+            let n = self.library.notes[*i].clone();
+            self.open(n)
+        }
+        let n = self.tabs[0].note.clone();
+        self.panes.cols = cols
+            .iter()
+            .map(|c| {
+                c.iter()
+                    .map(|i| {
+                        uid += 1;
+                        panes::Pane {
+                            uid,
+                            note: self.library.notes[*i].id.clone(),
+                            caret: 0,
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        self.open(n);
+        self.model.page = "editor".into()
     }
 }
 fn font(size: f32, weight: f32) -> tok::TextStyle {
@@ -475,9 +536,6 @@ fn scrim(p: Palette, close: &'static str) -> El {
 }
 /// The window background: theme colour over the desktop blur, or solid with glass off.
 fn backdrop(e: El, p: Palette) -> El {
-    if p.framed {
-        return e.fill(p.bg.alpha(if p.glass { 0.94 } else { 1. }));
-    }
     // Headless renders have no desktop behind them, only the material's flat fallback.
     if p.glass && !rune::is_headless() {
         // The native view replaces its own element's fill, so the tint is a layer above it.
@@ -576,222 +634,184 @@ fn hint(keys: &[&str], what: &str, p: Palette) -> El {
 fn tool(sym: &'static Icon, id: &'static str, title: &'static str, p: Palette) -> El {
     button(icon(sym, 16.).color(p.soft), id, title, p)
 }
-/// One open note on the strip: the light it was written in and its name. The open one is a raised card;
-/// the others show their close button under the pointer.
+/// One open note, by name. A dot follows it while it holds changes that aren't saved yet, and the
+/// close button takes the dot's place under the pointer.
 fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
     let name = s.tab_note(i).title.clone();
-    let dirty = on && s.dirty.is_some();
+    let dirty = s.dirty.is_some() && s.current.is_some() && i == s.tab;
     let (show, close) = (format!("tab:{i}"), format!("close-tab:{i}"));
     let gone = close.clone();
-    let mark = if dirty {
-        el().size(6., 6.).radius(3.).fill(p.match_color)
-    } else {
-        icon(&CLOSE, 9.5).color(if on { p.soft } else { p.ink })
-    };
-    let mut shut = row()
-        .key(format!("shut-{i}"))
-        .role("button")
-        .label(format!("Close {name}"))
-        .help(airy("Close tab  ⌘W"))
-        .size(18., 18.)
-        .radius(5.)
-        .center()
-        .on_press(move |s: &mut State| s.act(&close))
-        .child(mark);
-    let mut pic = row()
-        .size(8., 14.)
-        .center()
-        .child(day::mark(s.tab_note(i), p));
-    if !on {
-        // It lies over the end of the name, so the name keeps the whole tab.
-        shut = shut.fill(p.bg.mix(p.pop, 0.8)).group_opacity(0., 1.);
-        pic = pic.group_opacity(0.55, 1.)
+    let mut slot = row().size(18., 18.).center();
+    if dirty {
+        slot = slot.child(
+            el().key("unsaved")
+                .size(6., 6.)
+                .radius(3.)
+                .fill(p.match_color)
+                .label("Not saved yet")
+                .group_opacity(1., 0.),
+        )
     }
-    let t = row()
+    slot = slot.child(
+        row()
+            .key(format!("shut-{i}"))
+            .role("button")
+            .label(format!("Close {name}"))
+            .help(airy("Close tab  ⌘W"))
+            .absolute(0., 0.)
+            .size(18., 18.)
+            .radius(4.)
+            .center()
+            .hover_fill(p.ink.alpha(0.1))
+            .on_press(move |s: &mut State| s.act(&close))
+            .group_opacity(0., 1.)
+            .child(icon(&CLOSE, 9.).color(p.body)),
+    );
+    row()
         .key(format!("tab-{i}"))
         .role("tab")
         .label(name.clone())
-        .help(name.clone())
-        .h(28.)
-        .max_w(if on { most + 36. } else { most })
+        .h_full()
+        .max_w(most)
         .shrink()
         .min_w(0.)
         .pl(9.)
-        .pr(if on { 5. } else { 11. })
-        .gap(8.)
-        .radius(8.)
+        .gap(3.)
         .items_center()
         .hover_group()
-        .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&show))
         .on_middle_press(move |s: &mut State| s.act(&gone))
-        .child(pic)
         .child(
             label(
                 &name,
-                12.5,
-                if on { 540. } else { 440. },
+                13.,
+                if on { 520. } else { 440. },
                 if on { p.ink } else { p.soft },
             )
             .shrink()
             .min_w(0.),
-        );
-    if on {
-        t.child(shut.hover_fill(p.ink.alpha(0.1)))
-            .fill(if p.light { p.pop } else { p.ink.alpha(0.09) })
-            .border(1., p.ink.alpha(if p.light { 0.1 } else { 0.05 }))
-    } else {
-        t.hover_fill(p.hover).child(
-            row()
-                .absolute(0., 0.)
-                .w_full()
-                .h_full()
-                .pr(5.)
-                .items_center()
-                .justify_end()
-                .child(shut),
         )
-    }
+        .child(slot)
 }
-/// The bar along the top: open notes as tabs, then tools.
+/// The line along the top: the sidebar's switch and the open notes. Everything else has a key.
 fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let editor = s.base() == "editor";
-    let slim = w < if p.framed { 480. } else { 680. };
-    // The traffic lights keep their size when the app zooms.
-    let lights = if p.framed { 10. } else { 84. / s.settings.zoom };
-    let mut bar = row()
-        .key("toolbar")
-        .absolute(0., 0.)
-        .h(h)
-        .w_full()
-        .items_center()
-        .pl(lights)
-        .pr(12.)
-        .gap(2.);
-    // Over a sky the buttons sit on small panes, so they read in any light.
-    let sky = s.banner_shown();
-    let pane = |e: El| {
-        let e = e.h(34.).items_center().gap(2.);
-        if !sky {
-            return e;
-        }
-        let e = e.px(3.).radius(9.);
-        if p.glass {
-            e.backdrop_blur(BackdropBlur::new(18.).saturate(1.4))
-                .fill(p.bg.alpha(if p.light { 0.8 } else { 0.6 }))
-        } else {
-            e.fill(p.bg.alpha(0.86))
-        }
+    // Room for the traffic lights, which keep their size when the app zooms.
+    let lights = if p.framed { 14. } else { 98. / s.settings.zoom };
+    let mut bar = el().key("toolbar").absolute(0., 0.).h(h).w_full();
+    // Over a sky a little shade keeps the names readable in any light.
+    let paper = p;
+    let night = p.light && s.dark_sky();
+    let p = match night {
+        true => night_ink(p),
+        // Quiet names need a little more strength over a picture.
+        _ if s.banner_shown() => Palette {
+            soft: p.ink.alpha(0.76),
+            ..p
+        },
+        _ => p,
     };
-    let mut left = row().key("bar-left").shrink().min_w(0.);
-    let mut right = row().key("bar-right");
-    let mut any = false;
-    if !p.framed && w >= 820. {
-        any = true;
-        left = left.child(tool(&SIDE, "sidebar", "Show sidebar  ⌘\\", p))
+    if s.banner_shown() && !night {
+        bar = bar.child(
+            el().absolute(0., 0.)
+                .w_full()
+                .h(h * 1.7)
+                .inert()
+                .linear_gradient(
+                    std::f32::consts::PI,
+                    [
+                        (0., p.bg.alpha(if p.light { 0.75 } else { 0.62 })),
+                        (0.5, p.bg.alpha(if p.light { 0.4 } else { 0.3 })),
+                        (1., p.bg.alpha(0.)),
+                    ],
+                ),
+        )
     }
-    // Home never scrolls under the bar, so only the editor frosts it.
-    if editor {
-        // Clear over the note's sky, frosted once text scrolls beneath it.
-        let frost = el()
+    bar = bar.child(strip(s, p, w, lights));
+    // Home never scrolls under the bar, so only a note covers it.
+    if editor && !s.panes.split() {
+        let mut frost = el()
             .key("frost")
             .absolute(0., 0.)
             .w_full()
             .h_full()
-            .live_opacity(&s.veil.0);
-        bar = bar.child(if p.glass {
-            frost
-                .backdrop_blur(BackdropBlur::new(22.).saturate(1.6))
-                .fill(p.bg.alpha(0.62))
+            .inert()
+            .live_opacity(&s.veil.0)
+            .fill(paper.bg)
+            .child(
+                el().pin(Some(0.), None, Some(0.), Some(0.))
+                    .h(1.)
+                    .fill(paper.line),
+            );
+        // Light words over a night sky turn dark again on the pale paper.
+        frost = frost.child(strip(s, paper, w, lights).a11y_hidden());
+        bar = bar.child(frost)
+    }
+    bar
+}
+/// The palette for words that lie on a dark sky while the page itself is pale.
+fn night_ink(p: Palette) -> Palette {
+    let white = hex("#ffffff").unwrap();
+    Palette {
+        ink: white,
+        body: white.alpha(0.9),
+        soft: white.alpha(0.74),
+        hover: white.alpha(0.12),
+        ..p
+    }
+}
+/// The sidebar's switch and the tabs, in a row.
+fn strip(s: &State, p: Palette, w: f32, lights: f32) -> El {
+    let editor = s.base() == "editor";
+    let mut line = row()
+        .key("bar")
+        .absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .pl(lights)
+        .pr(16.)
+        .items_center();
+    if w >= 820. || p.framed {
+        let title = if p.framed {
+            "Hide sidebar  ⌘\\"
         } else {
-            frost.fill(p.bg)
-        });
-        any = true;
-        left = left.child(button(
-            icon(&BACK, 17.).color(p.body),
+            "Show sidebar  ⌘\\"
+        };
+        line = line.child(tool(&SIDE, "sidebar", title, p))
+    } else if editor {
+        line = line.child(button(
+            icon(&BACK, 16.).color(p.body),
             "all",
             "Home  ⇧⌘H",
             p,
         ))
     }
-    if !s.tabs.is_empty() {
-        let count = s.tabs.len();
-        let tools = match (editor, slim) {
-            (true, _) if p.framed => 130.,
-            (true, true) => 150.,
-            (true, false) => 280.,
-            _ => 90.,
-        };
+    let count = s.tabs.len();
+    if count > 0 {
         // As many as stay readable, keeping the open one in view.
-        let space = w - lights - tools;
-        let mut fit = ((space / 118.) as usize).max(1);
-        // Room for the count of the tabs that don't fit.
-        let space = if count > fit { space - 32. } else { space };
-        fit = fit.min(((space / 100.) as usize).max(1));
-        let most = (space / count.min(fit) as f32 - 4.).clamp(90., 210.);
-        let from = (s.tab + 1)
-            .saturating_sub(fit)
-            .min(count.saturating_sub(fit));
+        let room = w - lights - 80.;
+        let fit = ((room / 116.) as usize).clamp(1, count);
+        let room = if count > fit { room - 34. } else { room };
+        let most = (room / fit as f32 - 6.).clamp(90., 230.);
+        let from = (s.tab + 1).saturating_sub(fit).min(count - fit);
         let mut strip = row()
             .key("tabs")
             .role("tablist")
+            .h_full()
             .items_center()
-            .gap(4.)
-            .ml(if editor { 4. } else { 0. })
+            .gap(6.)
+            .ml(8.)
             .min_w(0.)
             .shrink();
-        for i in (from..count).take(fit) {
+        for i in from..from + fit {
             strip = strip.child(tab(s, i, editor && i == s.tab, most, p))
         }
-        let rest = count - count.min(fit);
-        if rest > 0 {
-            strip = strip.child(code(format!("+{rest}"), 11., p.soft).w(28.).px(5.))
+        if count > fit {
+            strip = strip.child(code(format!("+{}", count - fit), 12., p.soft).w(28.).px(4.))
         }
-        any = true;
-        left = left.child(strip);
-        if editor {
-            left = left.child(tool(&PLUS, "new", "New note  ⌘N", p))
-        }
+        line = line.child(strip)
     }
-    if any {
-        bar = bar.child(pane(left))
-    }
-    bar = bar.child(space().h_full().window_drag());
-    if editor {
-        let mut find = row()
-            .gap(7.)
-            .items_center()
-            .child(icon(&SEARCH, 15.).color(p.body));
-        if !slim {
-            find = find.child(keycap("⌘K", p))
-        }
-        // The sidebar has its own.
-        if !p.framed {
-            right = right.child(button(find, "find", "Find a note  ⌘K", p))
-        }
-        if !slim {
-            right = right
-                .child(button(
-                    icon(&PIN, 16.).color(if s.model.pinned { p.accent } else { p.soft }),
-                    "pin",
-                    "Pin note  ⌘P",
-                    p,
-                ))
-                .child(tool(&IMAGE, "note-banner", "Note banner  ⇧⌘B", p))
-        }
-    }
-    if p.framed {
-        // Home's own tools are in the sidebar.
-        return if editor && !slim {
-            bar.child(pane(right))
-        } else {
-            bar
-        };
-    }
-    if !(editor && slim) {
-        right = right.child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
-    }
-    bar.child(pane(right.child(tool(&MORE, "more", "Settings  ⌘,", p))))
+    line.child(space().h_full().window_drag())
 }
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
@@ -825,22 +845,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (w, h) = cx.window_size();
     let bar = (50. / zoom).max(36.);
-    let framed = s.framed(w);
     let hushed = s.hushed();
-    let on = Palette { framed, ..p };
-    let (pw, ph) = if framed {
-        (w - sidebar::WIDE - 8., h - 16.)
+    let mut root = if s.setting_up() {
+        welcome::view(s, p, w, h, bar)
     } else {
-        (w, h)
+        sidebar::frame(s, p, (w, h), bar)
     };
-    let mut root = match s.base() {
-        "editor" => editor::view(s, cx, on, pw, ph, bar),
-        "welcome" | "missing" => welcome::view(s, p, w, h, bar),
-        _ => library::view(s, on, pw, ph, bar),
-    };
-    if framed {
-        root = sidebar::frame(s, root, p, (w, h), bar)
-    }
     if s.model.page == "finder" {
         root = finder::notes(s, root, p, w, h)
     }
@@ -849,8 +859,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.on_pointer_move(|s: &mut State, at| s.stir(at.x, at.y))
     }
     let root = panels::overlay(s, root, p, w, h);
-    let lift = if s.base() == "editor" { 30. } else { 24. };
-    match toast(s, p, w, h, lift) {
+    match toast(s, p, w, h, editor::LOW - 26.) {
         Some(t) => root.child(t),
         None => root,
     }
@@ -981,15 +990,120 @@ pub fn spec() -> AppSpec<State> {
                 s.known = vec!["/Users/you/Documents/Obsidian Vault".into()];
                 s.welcome()
             }),
+            ("welcome-folder", |s| {
+                *s = State::demo();
+                s.known = vec!["/Users/you/Documents/Obsidian Vault".into()];
+                s.welcome();
+                s.step = 1
+            }),
             ("welcome-theme", |s| {
                 *s = State::demo();
                 s.welcome();
-                s.step = 1
+                s.step = 2
+            }),
+            ("welcome-capture", |s| {
+                *s = State::demo();
+                s.welcome();
+                s.step = 3
             }),
             ("welcome-keys", |s| {
                 *s = State::demo();
                 s.welcome();
-                s.step = 2
+                s.step = 4;
+                s.cursor = 1
+            }),
+            // The other home: a hanging scroll and large titles.
+            ("scroll", |s| {
+                *s = State::demo();
+                s.settings.home = "scroll".into();
+                s.model.page = "all".into();
+                s.refresh()
+            }),
+            ("sidebar", |s| {
+                *s = State::demo();
+                s.settings.sidebar = true;
+                s.demo_editor()
+            }),
+            ("library-sidebar", |s| {
+                *s = State::demo();
+                s.settings.sidebar = true;
+                s.model.page = "all".into();
+                s.refresh()
+            }),
+            // One note beside two others.
+            ("splits", |s| {
+                *s = State::demo();
+                s.demo_splits(&[&[0], &[2, 3]])
+            }),
+            ("six", |s| {
+                *s = State::demo();
+                s.demo_splits(&[&[0, 1], &[2, 3], &[4, 5]])
+            }),
+            ("capture", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.capture = TextEdit::new("Ask Mei about the ferry times");
+                s.capture.set_caret(29);
+                s.panel = "capture".into()
+            }),
+            ("outline", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.lines = [
+                    ("Kyoto after dark", 0),
+                    ("Plan", 1),
+                    ("Where to eat", 1),
+                    ("Nishiki", 2),
+                ]
+                .map(|(t, depth)| lists::Item {
+                    title: t.into(),
+                    detail: String::new(),
+                    depth,
+                    act: "goto:0".into(),
+                })
+                .into();
+                s.cursor = 1;
+                s.panel = "outline".into()
+            }),
+            ("photos", |s| {
+                *s = State::demo();
+                s.library.notes.clear();
+                s.model.page = "all".into();
+                s.refresh();
+                s.quip = lists::quip(&lists::Contents {
+                    photos: 212,
+                    ..Default::default()
+                })
+            }),
+            ("framing", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                let key = s.note_key(&s.current.as_ref().unwrap().id);
+                s.settings.banners.insert(key.clone(), "yozakura".into());
+                s.settings.frames.insert(
+                    key,
+                    pictures::Frame {
+                        x: 0.7,
+                        y: 0.4,
+                        zoom: 1.4,
+                        height: 240.,
+                    },
+                );
+                s.begin_framing()
+            }),
+            ("pictures", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                let (w, h, data) =
+                    rune::raster_rgba_contain(ART[2].1, 1200, 600, ImageLimits::new()).unwrap();
+                let file = std::path::PathBuf::from("/sample/moon.jpg");
+                s.pics.put(&file, Pixels::from_rgba(w, h, data));
+                s.found.insert(("Travel".into(), "moon.jpg".into()), file);
+                s.edit = TextEdit::new(
+                    "# The river at night\n\nThe lanterns came on one by one.\n\n![Moon over the river|460](moon.jpg)\n\nWe stayed until the last boat.\n\n![[moon.jpg]]\n\nA missing one stays as text: ![Gone](gone.png)\n",
+                );
+                s.edit.set_caret(s.edit.text.find("![Moon").unwrap());
             }),
             ("missing", |s| {
                 *s = State::demo();

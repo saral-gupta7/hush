@@ -7,11 +7,14 @@
 
 - **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
 - **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
-- **A living sky.** Fuji follows your clock from dawn to starlight, and every note opens in the light it was written in.
+- **A living sky.** Home shows the whole day in one picture, with a light for each note at the hour you wrote it. Every note opens in the light it was written in.
 - **The hush.** Keep typing and everything but your words fades. Move the pointer and it comes back.
 - **Sixteen more themes,** each with its own painting.
 - **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
-- **Tabs, a sidebar, pinned notes** and a quick capture shortcut that works from any app.
+- **Splits.** ⌘D and ⇧⌘D open up to six panes, and ⌃H J K L moves between them.
+- **Quick capture.** A small sheet over any app, on a shortcut you choose, saving to a folder you choose.
+- **Pictures, not their paths.** An image in a note shows as the image alone. Your own photo can be a banner, too.
+- **Tabs, a sidebar and pinned notes,** out of the way until you want them.
 - **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
 
 ## Install
@@ -28,7 +31,7 @@ xattr -dr com.apple.quarantine /Applications/Hush.app
 
 ![Choosing a theme during setup](docs/welcome.webp)
 
-On a new Mac, Hush asks three things: where your notes live, which theme you like, and whether you want Vim keys. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A brand new folder gets one `Welcome.md`; a folder you already have is left as it is.
+On a new Mac, Hush asks where your notes live, which theme you like, which keys open quick capture and where it saves, and whether you want Vim keys. Every step can be skipped. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A brand new folder gets one `Welcome.md`; a folder you already have is left as it is.
 
 If your notes folder later goes missing, for example because a drive isn't connected, Hush says so and lets you look again, choose another folder, or start a new one.
 
@@ -36,21 +39,31 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 ![A note open in the editor](docs/editor.webp)
 
-**Home** shows the day, a search line, your pinned notes and everything else on one line each. The strokes beside the date count the notes last edited on each of the past 30 days.
+**Home** shows the day from midnight to midnight, with a line at the present hour and a light for every note at the hour it was written. Under it are a search line, your pinned notes and everything else, on one line each. Settings → Appearance → Home swaps it for **Scroll**: a tall picture beside large titles, in the light of the note you are on.
+
+**Splits.** ⌘D divides the page side by side and ⇧⌘D one above the other: up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
+
+**Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
+
+**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Backspace or `x` removes it whole, and Return in Normal mode shows its text. They are read in the background, so a long note opens at once.
+
+**Your own banner.** Settings → Your own picture puts a photo on home or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height. Hush keeps its own copy, away from your notes.
 
 **The living sky.** With the Fuji theme, the home page shows the sky at this hour, and its colours follow. Run **Watch a day pass** from ⇧⌘P to see all of it in sixteen seconds. The hours of sunrise and sunset are fixed; Hush doesn't ask where you are. **Page** in Settings makes the page under the sky dark, light, or light by day and dark by night.
 
-**A note's light.** Under Fuji, each note opens under the sky of the hour it was written. In any theme, a dot of that light's colour sits beside it in lists and tabs. The hour comes from `created:` or `date:` in the front matter when it includes a time, such as `created: 2026-03-09 05:45`, and otherwise from the file's creation date. ⇧⌘B gives a note a different banner.
+**A note's light.** Under Fuji, each note opens under the sky of the hour it was written. The hour comes from `created:` or `date:` in the front matter when it includes a time, such as `created: 2026-03-09 05:45`, and otherwise from the file's creation date. ⇧⌘B gives a note a different banner.
 
 **The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. ⌘. starts or ends it at any time, and Settings → Writing turns the automatic part off.
 
-**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. ⌘\ hides it, and it steps aside by itself in a narrow window.
+**The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ slides it in and out.
 
-**Files.** Hush reads `.md` and `.markdown` files, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
+**When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
+
+**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
 
 **Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
 
-**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Folder, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
 
 ### Shortcuts
 
@@ -63,7 +76,7 @@ Press ⌘/ in the app for the full list.
 | ⌘N | New note |
 | ⌘P | Pin or unpin |
 | ⇧⌘H | Home |
-| ⇧⌘Space | Capture a thought from any app; ⌘Return adds it to `Inbox.md` |
+| ⇧⌘Space | Capture a thought from any app; ⌘Return saves it |
 
 | Writing | |
 | --- | --- |
@@ -72,11 +85,14 @@ Press ⌘/ in the app for the full list.
 | Tab / ⇧Tab | Nest a list item in or out |
 | ⇧⌘R | Reading mode |
 | ⇧⌘B | Change this note's banner |
+| ⇧⌘L | Headings in this note |
 
 | Window | |
 | --- | --- |
 | ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
-| ⌘W | Close the tab |
+| ⌘D / ⇧⌘D | Split to the right / below |
+| ⌃H ⌃J ⌃K ⌃L, or ⌥⌘ and an arrow | Move between panes |
+| ⌘W | Close the pane, or the tab |
 | ⌘. | Hush: fade everything but the note |
 | ⌘\ | Show or hide the sidebar (in the finder, its preview) |
 | ⌘= / ⌘− / ⌘0 | Zoom the whole app |
@@ -89,13 +105,13 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 ### Markdown
 
-Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are drawn as you type. An opening `# Title` is centred at the top of the page. Marks come back when the cursor touches them. Return continues a list, and Return on an empty item ends it. Tables stay as text.
+Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are drawn as you type. An opening `# Title` is set large at the top of the page. Marks come back when the cursor touches them. Return continues a list, and Return on an empty item ends it. Tables stay as text.
 
 ### Vim
 
 Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured word at the foot of the page show the mode.
 
-Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds, splits and Vimscript are not included.
+Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds and Vimscript are not included.
 
 Hush can also pick up a few simple mappings from your Neovim config: `jk` for Escape, `cw` to yank the inner word, and `cp` to replace the text inside double quotes. It never runs your Lua or loads plugins.
 
@@ -134,7 +150,7 @@ A development build can also draw any screen to a file without opening a window:
 cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-keys`, `missing` and `error`. `HUSH_SCENE_THEME`, `HUSH_SCENE_FONT`, `HUSH_SCENE_PAGE` and `HUSH_SCENE_HOUR` (such as `6.5`) change how they look.
+Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `scroll`, `splits`, `six`, `capture`, `outline`, `pictures`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME`, `HUSH_SCENE_FONT`, `HUSH_SCENE_PAGE` and `HUSH_SCENE_HOUR` (such as `6.5`) change how they look.
 
 ### Where things are
 
@@ -145,6 +161,10 @@ Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, 
 | `sky/` | Paints the sky and its colours for any hour |
 | `src/day.rs` | The living theme, a note's light and the hush |
 | `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
+| `src/panes.rs` | Splits |
+| `src/pictures.rs` | Pictures in notes, and your own banners |
+| `src/jot.rs` | Quick capture and its window |
+| `src/lists.rs` | Headings, links, today's note and empty folders |
 | `src/editor.rs`, `src/vim.rs` | Markdown drawing and Vim |
 | `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |
 | `src/welcome.rs` | First run and the missing-folder page |

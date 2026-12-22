@@ -74,7 +74,15 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Appearance",
             vec![
-                "theme", "themes", "font", "banner", "glass", "motion", "zoom",
+                "theme",
+                "themes",
+                "font",
+                "home-style",
+                "banner",
+                "own-banner",
+                "glass",
+                "motion",
+                "zoom",
             ],
         ),
         (
@@ -82,7 +90,8 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
             vec!["size", "auto-hush", "vim", "sync", "counts"],
         ),
         ("Finding", vec!["inside", "split", "sidebar"]),
-        ("Folder", vec!["vault", "mkdir", "capture", "keys"]),
+        ("Capture", vec!["capture", "jot-to", "record"]),
+        ("Folder", vec!["vault", "mkdir", "keys"]),
     ];
     if s.living() {
         out[0].1.insert(2, "page")
@@ -90,7 +99,14 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
     if s.model.page == "editor" {
         out.push((
             "This note",
-            vec!["note-banner", "reading", "rename", "delete"],
+            vec![
+                "note-banner",
+                "own-note-banner",
+                "frame",
+                "reading",
+                "rename",
+                "delete",
+            ],
         ))
     }
     out
@@ -169,6 +185,9 @@ fn setting(s: &State, id: &'static str, title: &str, detail: &str, right: El, p:
 pub fn banner_name(id: &str) -> &'static str {
     if id == day::OWN {
         return "Its own light";
+    }
+    if id.starts_with("file:") {
+        return "Your picture";
     }
     crate::BANNERS
         .iter()
@@ -293,6 +312,8 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         Ok(inside) => format!("~/{}", inside.display()),
         _ => set.root.display().to_string(),
     };
+    let shortcut = crate::jot::glyphs(&set.shortcut);
+    let place = s.jot_place();
     let mut c = col().w_full().gap(2.);
     for id in sections(s).swap_remove(section_at(s)).1 {
         if id == "themes" {
@@ -361,7 +382,33 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             "sidebar" => ("Sidebar", "in wider windows", switch(set.sidebar, p)),
             "vault" => ("Notes folder", root.as_str(), key("⇧⌘O")),
             "mkdir" => ("New folder", "", el()),
-            "capture" => ("Quick capture", "from any app to Inbox.md", key("⇧⌘Space")),
+            "capture" => ("Quick capture", "try it now", key(&shortcut)),
+            "jot-to" => ("Saves to", "↵ for any folder", stepper(&place, "jot-to", p)),
+            "record" => (
+                "Shortcut",
+                "works in every app",
+                if s.recording {
+                    label("Press new keys", 12.5, 500., p.accent)
+                } else {
+                    chord(&shortcut, 12., p.ink)
+                },
+            ),
+            "home-style" => (
+                "Home",
+                "",
+                stepper(
+                    if set.home == "scroll" {
+                        "Scroll"
+                    } else {
+                        "Whole day"
+                    },
+                    "home-style",
+                    p,
+                ),
+            ),
+            "own-banner" => ("Your own picture", "for home, choose and place it", el()),
+            "own-note-banner" => ("Your own picture", "for this note", el()),
+            "frame" => ("Move the banner", "drag, zoom or make it shorter", el()),
             "keys" => ("Keyboard shortcuts", "", key("⌘/")),
             "note-banner" => (
                 "Banner",
@@ -464,7 +511,8 @@ fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     root.child(scrim(p, "close"))
         .child(float(glass(frame, p, 0.88), p))
 }
-fn keymap(p: Palette) -> El {
+fn keymap(s: &State, p: Palette) -> El {
+    let capture = crate::jot::glyphs(&s.settings.shortcut);
     let group = |title: &str, items: &[(&[&str], &str)]| {
         let mut c = col().w_full().gap(2.).child(section(title, p));
         for (keys, what) in items {
@@ -504,7 +552,17 @@ fn keymap(p: Palette) -> El {
                 (&["⌘\\"], "Sidebar"),
                 (&["⌘,"], "Settings"),
                 (&["⌘/"], "This sheet"),
-                (&["⇧⌘Space"], "Quick capture"),
+                (&[&capture], "Quick capture"),
+            ],
+        ))
+        .child(group(
+            "Panes",
+            &[
+                (&["⌘D"], "Split to the right"),
+                (&["⇧⌘D"], "Split below"),
+                (&["⌃H", "⌃J", "⌃K", "⌃L"], "Move between"),
+                (&["⌥⌘←", "⌥⌘→"], "While typing"),
+                (&["⌘W"], "Close"),
             ],
         ))
         .child(group(
@@ -559,6 +617,7 @@ fn keymap(p: Palette) -> El {
                 (&["gd"], "Open link"),
                 (&["⌘B", "⌘I"], "Bold, italic"),
                 (&["⌘↵"], "Toggle task"),
+                (&["⇧⌘L"], "Headings"),
                 (&["tab", "⇧tab"], "Nest list item"),
             ],
         ));
@@ -598,6 +657,12 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     if kind == "more" {
         return sheet(s, root, p, w, h);
     }
+    if kind == "outline" || kind == "links" {
+        return crate::lists::panel(s, root, p, w, h);
+    }
+    if kind == "capture" {
+        return crate::jot::panel(s, root, p, w, h);
+    }
     if kind == "folder" {
         return folders(s, root, p, w, h);
     }
@@ -608,7 +673,6 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         "rename" => ("Rename file", 460., 178.),
         "mkdir" => ("New folder", 460., 178.),
         "delete" => ("Move to Trash?", 440., 158.),
-        "capture" => ("Quick capture", 520., 290.),
         _ => {
             // As tall as the message needs.
             let lines = (s.error.chars().count() as f32 / 48.).ceil().max(1.);
@@ -627,7 +691,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let height = natural.min(h - 48.);
     let mut content = col().w_full().gap(6.);
     match kind {
-        "keys" => content = keymap(p),
+        "keys" => content = keymap(s, p),
         "gone" => {
             content = content
                 .gap(14.)
@@ -655,27 +719,6 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                         })
                         .child(space())
                         .child(solid("OK", "close", "↵", p)),
-                )
-        }
-        "capture" => {
-            content = content
-                .gap(12.)
-                .child(
-                    field(&s.capture, "capture", p)
-                        .h(150.)
-                        .py(10.)
-                        .placeholder("A thought, a link, a todo…", p.soft)
-                        .return_inserts_newline(true)
-                        .on_edit(|s: &mut State| &mut s.capture)
-                        .on_input_key(workspace::keys),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .items_center()
-                        .child(code("→ Inbox.md", 12., p.soft))
-                        .child(space())
-                        .child(solid("Save", "capture-save", "⌘↵", p)),
                 )
         }
         "rename" | "mkdir" => {

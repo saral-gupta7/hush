@@ -31,6 +31,8 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = s.pass(now, tx);
+    changed |= s.pics.collect();
+    s.sync_jot();
     if s.scheme != Some(s.model.light) {
         s.scheme = Some(s.model.light);
         tx.set_color_scheme(if s.model.light {
@@ -87,6 +89,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 let id = s.chosen().map(|n| n.id.clone());
                 s.library = lib;
                 s.check_tabs();
+                s.load_images();
                 s.refresh();
                 if let Some(id) = id
                     && let Some(i) = s.model.notes.iter().position(|n| n.id == id)
@@ -135,6 +138,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     | "reset-size"
                     | "banner"
                     | "note-banner"
+                    | "home-style"
             )
         {
             tx.instant();
@@ -160,8 +164,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 to -= g.len()
             }
         }
+        to = s.off_picture(to);
         if to != i {
             s.edit.set_caret(to);
+            changed = true
+        }
+    }
+    // A picture shown as text goes back to being a picture once the cursor leaves it.
+    if let Some(from) = s.raw {
+        let (a, b) = crate::editor::line_at(&s.edit.text, s.edit.focus);
+        if s.model.page != "editor" || !(a..=b).contains(&from) {
+            s.raw = None;
             changed = true
         }
     }
@@ -169,10 +182,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.reset_title()
     }
     // Buttons and empty margins take the keyboard when clicked. Hand it back to the page.
-    match s.wants_focus() {
+    match s.wants_focus().filter(|_| s.framing.is_none()) {
         Some("editor") if tx.focused() == Some("title") && s.named_by_file() => {}
         Some(key) if tx.focused() != Some(key) => tx.focus_when_shown(key, false),
-        None if s.panel.is_empty() && s.error.is_empty() && tx.focused().is_some() => tx.blur(),
+        None if (s.panel.is_empty() || s.recording)
+            && s.error.is_empty()
+            && tx.focused().is_some() =>
+        {
+            tx.blur()
+        }
         _ => {}
     }
     changed
@@ -292,11 +310,21 @@ fn inside(content: &str, re: &regex::Regex) -> Option<(String, Vec<[usize; 2]>)>
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
+    ("today", "Today’s note"),
+    ("outline", "Headings in this note"),
+    ("links", "Notes that link here"),
+    ("pane-right", "Split to the right"),
+    ("pane-down", "Split below"),
+    ("pane-close", "Close pane"),
     ("theme", "Change theme"),
     ("font", "Change font"),
     ("folder", "Folders"),
+    ("home-style", "Change home layout"),
     ("banner", "Home banner"),
     ("note-banner", "Note banner"),
+    ("own-banner", "Use your own picture on home"),
+    ("own-note-banner", "Use your own picture on this note"),
+    ("frame", "Move or resize the banner"),
     ("zoom-in", "Zoom in"),
     ("zoom-out", "Zoom out"),
     ("zoom-reset", "Actual size"),
@@ -345,12 +373,20 @@ impl State {
     pub fn connect(&mut self, h: rune::AppHandle<State>) {
         self.handle = Some(h)
     }
+    /// Quick capture's own window, once there is one.
+    pub fn connect_jot(&mut self, h: rune::AppHandle<Jot>) {
+        self.jotter = Some(h)
+    }
     pub fn quick_capture(&mut self, tx: &mut Tx) {
-        if let Some(h) = &self.handle {
-            h.open()
-        }
         if self.setting_up() {
             return;
+        }
+        if let Some(jot) = &self.jotter {
+            jot.update(|j, tx| j.show(tx));
+            return;
+        }
+        if let Some(h) = &self.handle {
+            h.open()
         }
         self.panel = "capture".into();
         tx.focus("capture", false)
@@ -369,6 +405,8 @@ impl State {
         self.current = None;
         self.tabs.clear();
         self.tab = 0;
+        self.panes = Default::default();
+        self.found.clear();
         self.finding = false;
         self.model.folder.clear();
         self.library = Library::default();
@@ -384,6 +422,7 @@ impl State {
     }
     pub fn refresh(&mut self) {
         self.index();
+        self.load_banners();
         let m = &mut self.model;
         m.preview = self.settings.preview;
         let pins = self.settings.pins.get(&self.settings.root);
@@ -473,6 +512,14 @@ impl State {
                 })
                 .collect()
         }
+        if m.notes.is_empty() && !finder && !self.finding && !self.loading {
+            self.quip = crate::lists::quip(&if self.demo {
+                Default::default()
+            } else {
+                crate::lists::look_inside(&self.settings.root.join(&self.model.folder))
+            })
+        }
+        let m = &mut self.model;
         if (finder || self.finding) && !m.notes.is_empty() {
             self.selected = Some(0)
         } else if !m.notes.is_empty() {
@@ -529,6 +576,7 @@ impl State {
         }
         self.dirty = None;
         self.error.clear();
+        self.load_images();
         // Once the title line is done, a new note takes its name from it.
         let at = self.edit.focus.min(self.edit.text.len());
         if self.edit.text[..self.edit.text.floor_char_boundary(at)].contains('\n') {
@@ -567,17 +615,7 @@ impl State {
         match vault::retitle(&self.settings.root, &n.id, &name) {
             Ok(renamed) => {
                 let old = n.id.clone();
-                let root = self.settings.root.clone();
-                if let Some(pins) = self.settings.pins.get_mut(&root)
-                    && pins.remove(&old)
-                {
-                    pins.insert(renamed.id.clone());
-                }
-                let key = |id: &str| root.join(id).to_string_lossy().into_owned();
-                if let Some(b) = self.settings.banners.remove(&key(&old)) {
-                    self.settings.banners.insert(key(&renamed.id), b);
-                }
-                self.persist();
+                self.moved(&old, &renamed.id);
                 self.library.notes.retain(|x| x.id != old);
                 self.library.notes.push(renamed.clone());
                 self.auto = Some(renamed.id.clone());
@@ -586,6 +624,28 @@ impl State {
             }
             Err(e) => self.error = format!("Rename failed. {e}"),
         }
+    }
+    /// Carry everything kept under a note's old name over to its new one.
+    fn moved(&mut self, old: &str, new: &str) {
+        let root = self.settings.root.clone();
+        if let Some(pins) = self.settings.pins.get_mut(&root)
+            && pins.remove(old)
+        {
+            pins.insert(new.to_owned());
+        }
+        let (from, to) = (self.note_key(old), self.note_key(new));
+        if let Some(b) = self.settings.banners.remove(&from) {
+            self.settings.banners.insert(to.clone(), b);
+        }
+        if let Some(f) = self.settings.frames.remove(&from) {
+            self.settings.frames.insert(to, f);
+        }
+        for pane in self.panes.cols.iter_mut().flatten() {
+            if pane.note == old {
+                pane.note = new.to_owned()
+            }
+        }
+        self.persist()
     }
     /// Show a note in its own tab, going back to that tab when it is already open.
     pub(crate) fn open(&mut self, n: Note) {
@@ -637,9 +697,12 @@ impl State {
         self.vim.reset(self.settings.vim);
         self.vim.leave_note();
         self.reset_title();
-        self.load_images()
+        self.raw = None;
+        self.check_panes();
+        self.load_images();
+        self.load_banners()
     }
-    fn show_tab(&mut self, i: usize, tx: &mut Tx) {
+    pub(crate) fn show_tab(&mut self, i: usize, tx: &mut Tx) {
         if i >= self.tabs.len() || !self.flush() {
             return;
         }
@@ -674,6 +737,7 @@ impl State {
             }
         } else {
             self.tab = self.tab.min(self.tabs.len().saturating_sub(1));
+            self.check_panes();
             self.refresh()
         }
     }
@@ -687,7 +751,7 @@ impl State {
         self.dirty = None
     }
     /// After a scan: drop tabs whose files are gone and refresh ones edited elsewhere.
-    fn check_tabs(&mut self) {
+    pub(crate) fn check_tabs(&mut self) {
         let live = self.current.is_some().then_some(self.tab);
         for i in (0..self.tabs.len()).rev() {
             if live == Some(i) {
@@ -711,7 +775,8 @@ impl State {
                 }
             }
         }
-        self.tab = self.tab.min(self.tabs.len().saturating_sub(1))
+        self.tab = self.tab.min(self.tabs.len().saturating_sub(1));
+        self.check_panes()
     }
     /// The note in a tab.
     pub(crate) fn tab_note(&self, i: usize) -> &Note {
@@ -765,16 +830,7 @@ impl State {
                 e
             }
         })?;
-        if let Some(pins) = self.settings.pins.get_mut(&root)
-            && pins.remove(&n.id)
-        {
-            pins.insert(renamed.id.clone());
-        }
-        let key = |id: &str| root.join(id).to_string_lossy().into_owned();
-        if let Some(b) = self.settings.banners.remove(&key(&n.id)) {
-            self.settings.banners.insert(key(&renamed.id), b);
-        }
-        self.persist();
+        self.moved(&n.id, &renamed.id);
         self.auto = None;
         self.library.notes.retain(|x| x.id != n.id);
         self.library.notes.push(renamed.clone());
@@ -789,6 +845,7 @@ impl State {
             return None;
         }
         match self.panel.as_str() {
+            _ if self.recording => None,
             "" => match self.model.page.as_str() {
                 "editor" if !self.reading => Some("editor"),
                 "finder" => Some("query"),
@@ -848,7 +905,7 @@ impl State {
         self.model.page = "editor".into();
         self.refresh()
     }
-    fn goto(&mut self, page: &str, tx: &mut Tx) {
+    pub(crate) fn goto(&mut self, page: &str, tx: &mut Tx) {
         if let Err(e) = self.commit_title() {
             self.error = e.to_string()
         }
@@ -857,6 +914,8 @@ impl State {
             self.auto = None;
         }
         self.panel.clear();
+        self.recording = false;
+        self.end_framing(true);
         self.finding = false;
         if page != "finder" {
             self.model.query.clear()
@@ -869,7 +928,7 @@ impl State {
             _ => {}
         }
     }
-    fn new_note(&mut self, name: &str, body: &str, tx: &mut Tx) -> std::io::Result<()> {
+    pub(crate) fn new_note(&mut self, name: &str, body: &str, tx: &mut Tx) -> std::io::Result<()> {
         let n = if self.demo {
             Note {
                 id: "example".into(),
@@ -930,6 +989,61 @@ impl State {
                 self.settings.sidebar = !self.settings.sidebar;
                 self.persist()
             }
+            "pane-right" | "pane-down" => self.split_pane(cmd == "pane-down", tx),
+            "pane-close" => self.close_pane(tx),
+            "pane-go" => self.pane_go(id, tx),
+            "pane-to" => {
+                if let Ok(uid) = id.parse() {
+                    self.pane_to(uid, tx)
+                }
+            }
+            "today" => self.today(tx)?,
+            "outline" | "links" => self.open_list(cmd, tx),
+            "goto" => {
+                self.panel.clear();
+                let at = id.parse::<usize>().unwrap_or(0).min(self.edit.text.len());
+                let at = self.edit.text.floor_char_boundary(at);
+                self.edit
+                    .set_caret(crate::editor::lead(&self.edit.text, at).max(at));
+                tx.focus("editor", false);
+                tx.scroll_key_to("cursor", 110.)
+            }
+            "home-style" => {
+                let day = self.settings.home != "scroll";
+                self.settings.home = if day { "scroll" } else { "day" }.into();
+                self.persist()
+            }
+            "own-banner" | "own-note-banner" => self.pick_banner(cmd == "own-banner", tx),
+            "frame" => {
+                let fixed = self.base() == "all"
+                    && self.living()
+                    && !self.settings.banner.starts_with("file:")
+                    && !crate::ART.iter().any(|a| a.0 == self.settings.banner);
+                if fixed || !self.banner_shown() {
+                    self.panel.clear();
+                    let why = if fixed {
+                        "The whole day always fits. Pick another picture to move it."
+                    } else {
+                        "There is no banner here to move"
+                    };
+                    self.notify(why, tx)
+                } else {
+                    self.begin_framing()
+                }
+            }
+            "frame-done" => self.end_framing(true),
+            "record" => self.recording = !self.recording,
+            "jot-pick" => self.pick_jot(tx),
+            "jot-to" => {
+                let all = self.jot_places();
+                let i = all
+                    .iter()
+                    .position(|p| *p == self.settings.jot)
+                    .unwrap_or(0) as isize;
+                let step = if id == "-1" { -1 } else { 1 };
+                let next = all[(i + step).rem_euclid(all.len() as isize) as usize].clone();
+                self.set_jot(&next)
+            }
             "all" => self.goto("all", tx),
             "home" => {
                 self.model.folder.clear();
@@ -943,6 +1057,11 @@ impl State {
                 self.search.set_caret(1);
                 self.model.query = ">".into();
                 self.goto("finder", tx)
+            }
+            "close-tab" | "quit"
+                if id.is_empty() && self.panes.split() && self.model.page == "editor" =>
+            {
+                self.close_pane(tx)
             }
             "close-tab" | "quit" => {
                 if self.model.page == "editor" || !id.is_empty() {
@@ -961,7 +1080,8 @@ impl State {
                     self.retitle();
                     let keep = self.tabs.swap_remove(self.tab);
                     self.tabs = vec![keep];
-                    self.tab = 0
+                    self.tab = 0;
+                    self.check_panes()
                 }
             }
             "tab" => {
@@ -1048,28 +1168,25 @@ impl State {
                 self.refresh()
             }
             "banner" | "note-banner" => {
+                let now = if cmd == "banner" {
+                    self.settings.banner.clone()
+                } else if self.current.is_some() {
+                    self.note_banner().to_owned()
+                } else {
+                    return Ok(());
+                };
                 let mut ids: Vec<&str> = crate::BANNERS
                     .iter()
                     .map(|b| b.0)
                     .filter(|b| cmd == "banner" || *b != "auto")
                     .collect();
+                if now.starts_with("file:") {
+                    ids.push(&now)
+                }
                 if cmd == "note-banner" && self.living() {
                     ids.insert(0, crate::day::OWN)
                 }
-                let key = self.current.as_ref().map(|n| {
-                    self.settings
-                        .root
-                        .join(&n.id)
-                        .to_string_lossy()
-                        .into_owned()
-                });
-                let now = if cmd == "banner" {
-                    self.settings.banner.clone()
-                } else if key.is_some() {
-                    self.note_banner().to_owned()
-                } else {
-                    return Ok(());
-                };
+                let key = self.current.as_ref().map(|n| self.note_key(&n.id));
                 let step = if id == "-1" { -1 } else { 1 };
                 let i = ids.iter().position(|b| *b == now).unwrap_or(0) as isize;
                 let next = ids[(i + step).rem_euclid(ids.len() as isize) as usize].to_owned();
@@ -1129,6 +1246,7 @@ impl State {
                 self.goto("finder", tx)
             }
             "find" | "close" => {
+                self.recording = false;
                 if self.panel == "theme" {
                     self.apply_theme()
                 }
@@ -1244,28 +1362,11 @@ impl State {
             }
             "capture" => self.quick_capture(tx),
             "capture-save" => {
-                let body = self.capture.text.trim().to_owned();
-                if body.is_empty() {
+                let body = self.capture.text.clone();
+                if body.trim().is_empty() {
                     return Ok(());
                 }
-                if !self.demo {
-                    let root = &self.settings.root;
-                    let inbox = if root.join("Inbox.md").exists() {
-                        let old = vault::read(root, &root.join("Inbox.md"))?;
-                        let after = format!("{}\n\n{}\n", old.content.trim_end(), body);
-                        vault::write(root, "Inbox.md", &old.content, &after)?;
-                        vault::read(root, &root.join("Inbox.md"))?
-                    } else {
-                        vault::create(root, "", "Inbox", &format!("# Inbox\n\n{body}\n"))?
-                    };
-                    self.last_write = Some(std::time::Instant::now());
-                    if self.current.as_ref().is_some_and(|n| n.id == inbox.id) {
-                        self.open(inbox.clone())
-                    }
-                    self.library.notes.retain(|x| x.id != inbox.id);
-                    self.library.notes.push(inbox);
-                    self.refresh();
-                }
+                self.jot(&body)?;
                 self.capture = TextEdit::default();
                 self.dispatch("close", tx)?
             }
@@ -1410,6 +1511,7 @@ impl State {
                         if let Some(pins) = self.settings.pins.get_mut(&root) {
                             pins.retain(|p| !gone(p));
                         }
+
                         self.library.notes.retain(|x| !gone(&x.id));
                         if folder {
                             self.library
@@ -1514,7 +1616,7 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if keys(s, e, tx) {
+    if pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
         return true;
     }
     // Up from the very start of the text goes to the header.
@@ -1536,6 +1638,51 @@ pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     false
+}
+/// Moving between panes: ⌃ with h, j, k or l as in Vim, when they aren't busy typing, and ⌥⌘ with
+/// the arrows at any time.
+fn pane_key(s: &mut State, e: &KeyEvent) -> bool {
+    if !s.panes.split() || s.model.page != "editor" || !s.panel.is_empty() {
+        return false;
+    }
+    let typing = s.settings.vim && s.vim.mode().typing() && !s.reading;
+    let side = match &e.key {
+        Key::Left if e.mods.cmd && e.mods.alt => "left",
+        Key::Right if e.mods.cmd && e.mods.alt => "right",
+        Key::Up if e.mods.cmd && e.mods.alt => "up",
+        Key::Down if e.mods.cmd && e.mods.alt => "down",
+        Key::Text(t) if e.mods.ctrl && !e.mods.cmd && !typing => match t.as_str() {
+            "h" | "\u{8}" => "left",
+            "j" | "\n" => "down",
+            "k" | "\u{b}" => "up",
+            "l" | "\u{c}" => "right",
+            _ => return false,
+        },
+        Key::Backspace if e.mods.ctrl && !typing => "left",
+        _ => return false,
+    };
+    s.act(&format!("pane-go:{side}"));
+    true
+}
+/// The lists of headings and links.
+fn list_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(d) = vertical(e, true) {
+        let n = s.lines.len().max(1) as isize;
+        s.cursor = (s.cursor as isize + d).rem_euclid(n) as usize;
+        tx.instant();
+        tx.scroll_into_view(format!("line-{}", s.cursor));
+        return true;
+    }
+    match (&e.key, text_key(e)) {
+        (Key::Enter, _) | (_, Some("l" | "o")) => {
+            if let Some(line) = s.lines.get(s.cursor) {
+                s.action = line.act.clone()
+            }
+        }
+        _ if e.key == Key::Escape || text_key(e) == Some("q") => s.act("close"),
+        _ => return false,
+    }
+    true
 }
 fn text_key(e: &KeyEvent) -> Option<&str> {
     match &e.key {
@@ -1642,7 +1789,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "banner" | "note-banner" | "page" => {
+            "banner" | "note-banner" | "page" | "home-style" | "jot-to" => {
                 s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 }))
             }
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
@@ -1652,8 +1799,11 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if e.key == Key::Enter || text_key(e) == Some(" ") {
-        if !matches!(row, "themes" | "size" | "zoom") {
-            s.act(row)
+        match row {
+            "themes" | "size" | "zoom" => {}
+            // Return opens the folder dialog; the arrows go through the vault's own folders.
+            "jot-to" => s.act("jot-pick"),
+            _ => s.act(row),
         }
         return true;
     }
@@ -1661,6 +1811,9 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
+    if s.record(e, tx) || s.error.is_empty() && (s.framing_key(e) || pane_key(s, e)) {
+        return true;
+    }
     // Any key ends a played day. Escape does nothing more.
     if s.stop() && *key == Key::Escape {
         return true;
@@ -1700,6 +1853,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "theme" | "font" => return picker_keys(s, e, tx),
         "more" => return settings_keys(s, e, tx),
         "folder" => return folder_keys(s, e, tx),
+        "outline" | "links" => return list_keys(s, e, tx),
         "delete" | "gone" if *key == Key::Enter || text_key(e) == Some("y") => {
             s.act(if s.panel == "delete" {
                 "confirm"
@@ -1758,7 +1912,11 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         s.act(&format!("tab:{}", if n == 9 { 98 } else { n - 1 }));
         return true;
     }
-    let cmd = if e.is_command('k') && shift {
+    let cmd = if editor && e.is_command('d') {
+        if shift { "pane-down" } else { "pane-right" }
+    } else if editor && e.is_command('l') && shift {
+        "outline"
+    } else if e.is_command('k') && shift {
         "inside"
     } else if e.is_command('k') || e.is_command('t') && !shift {
         "find"

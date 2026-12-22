@@ -18,8 +18,14 @@ const PLAY: f64 = 16.;
 /// How far the pointer moves before everything comes back.
 const NUDGE: f32 = 6.;
 
-/// The step of the day, whether the page is pale, and whether it is a rough picture.
-type Moment = (i32, bool, bool);
+/// Which picture, the step of the day, whether the page is pale, and the shape of it.
+type Moment = (Kind, i32, bool, i32);
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Strip,
+    WholeDay,
+    Sheet,
+}
 
 /// What the living theme remembers between frames.
 #[derive(Default)]
@@ -87,14 +93,6 @@ pub fn theme() -> finder::Theme {
         light: false,
         colors: sky::tone(18., false).map(hex).to_vec(),
     }
-}
-/// A small mark in the colour of the light a note was written in.
-pub fn mark(n: &Note, p: Palette) -> El {
-    el().size(6., 6.)
-        .radius(3.)
-        .fill(color(sky::tone(n.hour, p.light)[5]))
-        .label(n.written.clone())
-        .help(n.written.clone())
 }
 impl Note {
     /// Work out the light the note was written in, from its front matter or else from `born`.
@@ -178,29 +176,74 @@ impl State {
             })
             .as_ref()
     }
-    /// The painting for an hour.
-    pub fn painting(&self, hour: f32) -> Option<Pixels> {
-        // While a day plays, half the detail keeps every frame quick.
-        let rough = self.day.play.is_some();
-        let step = (hour * PER_HOUR).round() as i32;
-        let hour = if rough { hour } else { step as f32 / PER_HOUR };
-        let key = (step, self.model.light, rough);
+    /// A picture from the last few, or a new one.
+    fn painted(
+        &self,
+        key: Moment,
+        paint: impl FnOnce(&sky::Scene) -> (usize, usize, Vec<u8>),
+    ) -> Option<Pixels> {
+        // While a day plays every frame has a picture of its own, not worth keeping.
+        let keep = self.day.play.is_none();
         let mut kept = self.day.skies.borrow_mut();
-        if !rough && let Some((_, px)) = kept.iter().find(|k| k.0 == key) {
+        if keep && let Some((_, px)) = kept.iter().find(|k| k.0 == key) {
             return Some(px.clone());
         }
-        let (w, h, data) =
-            self.scene_of_fuji()?
-                .paint(hour, self.model.light, if rough { 2 } else { 1 });
+        let (w, h, data) = paint(self.scene_of_fuji()?);
         let px = Pixels::from_rgba(w as u32, h as u32, data);
-        if !rough {
+        if keep {
             // Home's sky and the last few notes'.
-            if kept.len() >= 4 {
+            if kept.len() >= 5 {
                 kept.remove(0);
             }
             kept.push((key, px.clone()));
         }
         Some(px)
+    }
+    /// The hour a picture is painted for, and its step.
+    fn moment(&self, hour: f32) -> (f32, i32) {
+        let step = (hour * PER_HOUR).round() as i32;
+        if self.day.play.is_some() {
+            (hour, step)
+        } else {
+            (step as f32 / PER_HOUR, step)
+        }
+    }
+    /// The painting for an hour.
+    pub fn painting(&self, hour: f32) -> Option<Pixels> {
+        let (hour, step) = self.moment(hour);
+        let pale = self.model.light;
+        // While a day plays, half the detail keeps every frame quick.
+        let rough = if self.day.play.is_some() { 2 } else { 1 };
+        self.painted((Kind::Strip, step, pale, rough), |s| {
+            s.paint(hour, pale, rough as usize)
+        })
+    }
+    /// The whole day as one strip, with this share of the land in view.
+    pub fn whole_day(&self, span: f32) -> Option<Pixels> {
+        let (hour, step) = self.moment(self.hour());
+        let pale = self.model.light;
+        // Twentieths are close enough: a resize doesn't paint a picture for every point.
+        let part = (span.clamp(0.2, 1.) * 20.).ceil() as i32;
+        self.painted((Kind::WholeDay, step, pale, part), |s| {
+            s.whole_day(pale, sky::tone(hour, pale)[0], part as f32 / 20.)
+        })
+    }
+    /// The painting as a tall sheet, this much wider than high, with the land over its lower part.
+    pub fn sheet(&self, hour: f32, ratio: f32, land: f32) -> Option<Pixels> {
+        let (hour, step) = self.moment(hour);
+        let pale = self.model.light;
+        let shape = (ratio * 40.).round().max(4.);
+        let key = (
+            Kind::Sheet,
+            step,
+            pale,
+            shape as i32 * 100 + (land * 100.) as i32,
+        );
+        self.painted(key, |s| s.hang(hour, pale, shape / 40., land))
+    }
+    /// Whether a day is being played.
+    pub fn playing(&self) -> bool {
+        self.day.play.is_some()
     }
     /// Move the sky on. Returns whether the window needs drawing again.
     pub fn pass(&mut self, now: f64, tx: &mut Tx) -> bool {

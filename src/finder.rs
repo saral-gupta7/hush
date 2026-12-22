@@ -192,7 +192,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     } else {
         "note name…"
     };
-    let field = crate::library::query(s, "query", placeholder, p);
+    let field = crate::library::query(s, "query", placeholder, 13., p);
     let prompt = row()
         .h(42.)
         .w_full()

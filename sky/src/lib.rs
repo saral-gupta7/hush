@@ -81,15 +81,22 @@ const DAY: &[(f32, Light)] = &[
 ];
 fn light_at(hour: f32) -> Light {
     let (a, b, t) = around(DAY, hour);
-    let n = |a: f32, b: f32| a + (b - a) * t;
-    Light {
-        sky: [0, 1, 2].map(|i| mix(a.sky[i], b.sky[i], t)),
-        far: mix(a.far, b.far, t),
-        near: mix(a.near, b.near, t),
-        snow: mix(a.snow, b.snow, t),
-        glow: mix(a.glow, b.glow, t),
-        strength: n(a.strength, b.strength),
-        stars: n(a.stars, b.stars),
+    a.toward(b, t)
+}
+impl Light {
+    /// Part of the way to another light.
+    fn toward(&self, b: &Self, t: f32) -> Self {
+        let a = self;
+        let n = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            sky: [0, 1, 2].map(|i| mix(a.sky[i], b.sky[i], t)),
+            far: mix(a.far, b.far, t),
+            near: mix(a.near, b.near, t),
+            snow: mix(a.snow, b.snow, t),
+            glow: mix(a.glow, b.glow, t),
+            strength: n(a.strength, b.strength),
+            stars: n(a.stars, b.stars),
+        }
     }
 }
 
@@ -277,24 +284,173 @@ impl Scene {
     pub fn paint(&self, hour: f32, pale: bool, step: usize) -> (usize, usize, Vec<u8>) {
         let step = step.max(1);
         let (w, h) = (self.w / step, self.h / step);
-        let mut out = vec![0; w * h * 4];
         let view = View::new(self, hour, pale);
-        let threads = std::thread::available_parallelism()
-            .map_or(4, |n| n.get())
-            .min(8);
-        let rows = h.div_ceil(threads);
-        std::thread::scope(|s| {
-            for (i, band) in out.chunks_mut(rows * w * 4).enumerate() {
-                let view = &view;
-                s.spawn(move || {
-                    for (j, line) in band.chunks_mut(w * 4).enumerate() {
-                        view.row((i * rows + j) * step, step, line)
-                    }
-                });
+        let out = bands(w, h, |y, line| view.row(y * step, step, line));
+        (w, h, out)
+    }
+    /// A whole day in one picture: midnight at both sides, noon in the middle. `span` is the share of
+    /// the land that is in view, and `paper` the page it fades into.
+    pub fn whole_day(&self, pale: bool, paper: Rgb, span: f32) -> (usize, usize, Vec<u8>) {
+        let w = ((self.w as f32 * span) as usize).clamp(1, self.w);
+        let left = ((self.w - w) as f32 * PEAK) as usize;
+        let views: Vec<View> = (0..w)
+            .map(|x| {
+                let mut view = View::new(self, 12., pale);
+                // The light of an hour and a half either side, so no hour has an edge.
+                let at = (x as f32 + 0.5) / w as f32 * 24.;
+                view.l = blend((-6..=6).map(|i| {
+                    let off = i as f32 / 4.;
+                    (light_at(at + off), 1.6 - off.abs())
+                }));
+                (view.sun, view.moon, view.low, view.birds) = (None, None, 0., 0.);
+                view.paper = paper;
+                view
+            })
+            .collect();
+        let ratio = self.w as f32 / self.h as f32;
+        let out = bands(w, self.h, |y, line| {
+            let v = y as f32 / self.h as f32;
+            for (x, out) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let view = &views[x];
+                let px = view.pixel(view.base(v), left + x, y, v, ratio);
+                view.print(px, x, y, v, out)
             }
+            let stars = self
+                .stars
+                .iter()
+                .map(|&(u, v, r, a)| (u * self.w as f32 - left as f32, v * self.h as f32, r, a));
+            self.star_row(line, y, 1, stars, |x| {
+                let covered = self.land[y * self.w + left + x][0] > 40;
+                if covered { 0. } else { views[x].l.stars }
+            })
+        });
+        (w, self.h, out)
+    }
+    /// The scene as a tall sheet: `ratio` wide to high, with the land over the lowest `land` of it and
+    /// open sky above. The sun and moon keep to the part in view.
+    pub fn hang(&self, hour: f32, pale: bool, ratio: f32, land: f32) -> (usize, usize, Vec<u8>) {
+        let land = land.clamp(0.2, 1.);
+        let h = (self.h as f32 / land) as usize;
+        let w = ((h as f32 * ratio) as usize).clamp(1, self.w);
+        let top = h - self.h;
+        let left = ((self.w as f32 * PEAK - w as f32 * 0.5).max(0.) as usize).min(self.w - w);
+        let mut view = View::new(self, hour, pale);
+        // The skyline, and how much taller the sky above it is than in the drawing.
+        let line_y = top as f32 + 0.42 * self.h as f32;
+        let taller = line_y / (0.42 * self.h as f32);
+        let (u0, span) = (left as f32 / self.w as f32, w as f32 / self.w as f32);
+        let place = |(x, y): (f32, f32)| {
+            (
+                u0 + span * (0.16 + 0.68 * (x - 0.17) / 0.58),
+                0.42 - (0.42 - y) * (1. + (taller - 1.) * 0.7),
+            )
+        };
+        view.sun = view.sun.map(place);
+        view.moon = view.moon.map(place);
+        view.birds = 0.;
+        let wide = self.w as f32 / self.h as f32;
+        let out = bands(w, h, |y, line| {
+            let v = (y as f32 - top as f32) / self.h as f32;
+            let base = view.base(if v < 0.42 {
+                0.42 * y as f32 / line_y
+            } else {
+                v
+            });
+            for (x, out) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let px = if y < top {
+                    let u = (left + x) as f32 / self.w as f32;
+                    view.sky(base, 0., u, v, wide)
+                } else {
+                    view.pixel(base, left + x, y - top, v, wide)
+                };
+                view.print(px, x, y, v.max(0.), out)
+            }
+            let (sw, sh) = (self.w as f32, self.h as f32);
+            let stars = self.stars.iter().flat_map(|&(u, v, r, a)| {
+                let x = u * sw - left as f32;
+                let over = (sw - u * sw) - left as f32;
+                [
+                    (x, top as f32 + v * sh, r, a),
+                    (over, top as f32 * (1. - v / 0.42), r, a),
+                ]
+            });
+            self.star_row(line, y, 1, stars, |x| {
+                if y >= top && self.land[(y - top) * self.w + left + x][0] > 40 {
+                    0.
+                } else {
+                    view.l.stars
+                }
+            })
         });
         (w, h, out)
     }
+    /// Draw the stars that touch one row. `lit` says how clear the sky is at each pixel.
+    fn star_row(
+        &self,
+        line: &mut [u8],
+        y: usize,
+        step: usize,
+        stars: impl Iterator<Item = (f32, f32, f32, f32)>,
+        lit: impl Fn(usize) -> f32,
+    ) {
+        let px = line.as_chunks_mut::<4>().0;
+        for (cx, cy, r, a) in stars {
+            let dy = y as f32 - cy;
+            if dy.abs() > r + 1. || cx + r + 1. < 0. {
+                continue;
+            }
+            let first = ((cx - r - 1.).max(0.) as usize).div_ceil(step) * step;
+            for x in (first..=(cx + r + 1.) as usize).step_by(step) {
+                let Some(px) = px.get_mut(x / step) else {
+                    break;
+                };
+                let d = (x as f32 - cx).hypot(dy);
+                let a = (r + 0.5 - d).clamp(0., 1.) * a * lit(x);
+                over(px, a, [0.93, 0.94, 1.])
+            }
+        }
+    }
+}
+/// Lay a colour over a finished pixel.
+fn over(px: &mut [u8; 4], a: f32, col: Rgb) {
+    if a > 0. {
+        for (o, c) in px.iter_mut().zip(col) {
+            *o = (*o as f32 + (c * 255. - *o as f32) * a.min(1.)) as u8
+        }
+    }
+}
+/// Fill a picture row by row, sharing the rows between threads.
+fn bands(w: usize, h: usize, row: impl Fn(usize, &mut [u8]) + Sync) -> Vec<u8> {
+    let mut out = vec![0; w * h * 4];
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(8);
+    let rows = h.div_ceil(threads);
+    std::thread::scope(|s| {
+        for (i, band) in out.chunks_mut(rows * w * 4).enumerate() {
+            let row = &row;
+            s.spawn(move || {
+                for (j, line) in band.chunks_mut(w * 4).enumerate() {
+                    row(i * rows + j, line)
+                }
+            });
+        }
+    });
+    out
+}
+/// The weighted middle of several lights.
+fn blend(all: impl Iterator<Item = (Light, f32)>) -> Light {
+    let mut sum = 0.;
+    let mut out: Option<Light> = None;
+    for (l, w) in all {
+        sum += w;
+        let t = w / sum;
+        out = Some(match out {
+            None => l,
+            Some(o) => o.toward(&l, t),
+        })
+    }
+    out.expect("at least one light")
 }
 
 /// Everything one picture needs, worked out before its first pixel.
@@ -340,40 +496,52 @@ impl<'a> View<'a> {
                 .max(smooth(15.8, 16.8, hour) * (1. - smooth(18.4, 19., hour))),
         }
     }
+    /// The sky's own colour, which only changes with height.
+    fn base(&self, v: f32) -> Rgb {
+        let l = &self.l;
+        if v < 0.21 {
+            mix(l.sky[0], l.sky[1], smooth(-0.02, 0.21, v))
+        } else {
+            mix(l.sky[1], l.sky[2], smooth(0.21, 0.42, v))
+        }
+    }
+    /// The colour at a pixel of the drawing, over the sky's `base`.
+    fn pixel(&self, base: Rgb, x: usize, y: usize, v: f32, ratio: f32) -> Rgb {
+        let s = self.scene;
+        let u = x as f32 / s.w as f32;
+        let [land, near, snow] = s.land[y * s.w + x].map(|b| b as f32 / 255.);
+        let mut px = base;
+        if land < 0.999 && v < SKY && (y + 1) * s.w <= s.clouds.len() {
+            let cloud = s.clouds[y * s.w + (x + self.drift) % s.w] as f32 / 255.;
+            px = self.sky(px, cloud, u, v, ratio)
+        }
+        if land > 0.001 {
+            px = mix(px, self.ground(u, v, near, snow, ratio), land)
+        }
+        px
+    }
+    /// Put a colour down with the grain of the print.
+    fn print(&self, px: Rgb, x: usize, y: usize, v: f32, out: &mut [u8; 4]) {
+        let g = self.scene.grain[(y % GRAIN) * GRAIN + x % GRAIN] as f32 / 255.;
+        // Grain fades with the picture, so the page under it stays clean.
+        let g = g * (1. - smooth(0.6, 0.85, v)) * if self.pale { 0.8 } else { 1. };
+        for (o, c) in out.iter_mut().zip(px) {
+            *o = ((c + g).clamp(0., 1.) * 255. + 0.5) as u8
+        }
+        out[3] = 255
+    }
     fn row(&self, y: usize, step: usize, line: &mut [u8]) {
         let s = self.scene;
         let v = y as f32 / s.h as f32;
         let ratio = s.w as f32 / s.h as f32;
-        let l = &self.l;
-        // The sky's own colour only changes from row to row.
-        let base = if v < 0.21 {
-            mix(l.sky[0], l.sky[1], smooth(-0.02, 0.21, v))
-        } else {
-            mix(l.sky[1], l.sky[2], smooth(0.21, 0.42, v))
-        };
-        let sky_row = v < SKY && (y + 1) * s.w <= s.clouds.len();
+        let base = self.base(v);
         for (i, out) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = i * step;
-            let u = x as f32 / s.w as f32;
-            let [land, near, snow] = s.land[y * s.w + x].map(|b| b as f32 / 255.);
-            let mut px = base;
-            if land < 0.999 && sky_row {
-                px = self.sky(px, x, y, u, v, ratio)
-            }
-            if land > 0.001 {
-                px = mix(px, self.ground(u, v, near, snow, ratio), land)
-            }
-            let g = s.grain[(y % GRAIN) * GRAIN + x % GRAIN] as f32 / 255.;
-            // Grain fades with the picture, so the page under it stays clean.
-            let g = g * (1. - smooth(0.6, 0.85, v)) * if self.pale { 0.8 } else { 1. };
-            for (o, c) in out.iter_mut().zip(px) {
-                *o = ((c + g).clamp(0., 1.) * 255. + 0.5) as u8
-            }
-            out[3] = 255
+            self.print(self.pixel(base, x, y, v, ratio), x, y, v, out)
         }
         self.stamps(y, step, line)
     }
-    fn sky(&self, mut px: Rgb, x: usize, y: usize, u: f32, v: f32, ratio: f32) -> Rgb {
+    fn sky(&self, mut px: Rgb, cloud: f32, u: f32, v: f32, ratio: f32) -> Rgb {
         let l = &self.l;
         if let Some((sx, sy)) = self.sun {
             let d2 = (u - sx).powi(2) * 0.62 + ((v - sy) / ratio).powi(2) * 1.6;
@@ -387,10 +555,9 @@ impl<'a> View<'a> {
                 (smooth(0.35, 0.75, (u - sx).abs())) * 0.55 * self.low,
             );
         }
-        let cloud = self.scene.clouds[y * self.scene.w + (x + self.drift) % self.scene.w];
-        if cloud > 0 {
+        if cloud > 0. {
             let lit = mix(l.sky[2], [1.; 3], 0.35 * (1. - l.stars));
-            px = mix(px, lit, cloud as f32 / 255. * (0.5 - 0.36 * l.stars))
+            px = mix(px, lit, cloud * (0.5 - 0.36 * l.stars))
         }
         if let Some((sx, sy)) = self.sun {
             let d = ((u - sx) * ratio).hypot(v - sy);
@@ -466,38 +633,21 @@ impl<'a> View<'a> {
     /// Stars and birds: small marks drawn only where they are.
     fn stamps(&self, y: usize, step: usize, line: &mut [u8]) {
         let s = self.scene;
-        let mut dot = |x: usize, a: f32, col: Rgb| {
-            // Marks sit behind the land.
-            if a <= 0. || x >= s.w || s.land[y * s.w + x][0] > 40 {
-                return;
-            }
-            if let Some(px) = line.as_chunks_mut::<4>().0.get_mut(x / step) {
-                for (o, c) in px.iter_mut().zip(col) {
-                    *o = (*o as f32 + (c * 255. - *o as f32) * a.min(1.)) as u8
-                }
-            }
-        };
+        // Marks sit behind the land.
+        let open = |x: usize| x < s.w && s.land[y * s.w + x][0] <= 40;
         if self.l.stars > 0.02 {
-            for &(u, v, r, a) in &s.stars {
-                let (cx, cy) = (u * s.w as f32, v * s.h as f32);
-                let dy = y as f32 - cy;
-                if dy.abs() > r + 1. {
-                    continue;
-                }
+            let stars = s
+                .stars
+                .iter()
+                .map(|&(u, v, r, a)| (u * s.w as f32, v * s.h as f32, r, a));
+            s.star_row(line, y, step, stars, |x| {
                 // Sunlight still in the sky hides the stars near it.
+                let u = x as f32 / s.w as f32;
                 let near = self
                     .sun
                     .map_or(1., |(sx, _)| smooth(0.15, 0.6, (u - sx).abs()));
-                let first = ((cx - r - 1.).max(0.) as usize).div_ceil(step) * step;
-                for x in (first..=(cx + r + 1.) as usize).step_by(step) {
-                    let d = (x as f32 - cx).hypot(dy);
-                    dot(
-                        x,
-                        (r + 0.5 - d).clamp(0., 1.) * a * self.l.stars * near,
-                        [0.93, 0.94, 1.],
-                    )
-                }
-            }
+                if open(x) { self.l.stars * near } else { 0. }
+            })
         }
         if self.birds > 0.02 {
             let k = s.w as f32 / 1800.;
@@ -512,11 +662,15 @@ impl<'a> View<'a> {
                     // Two wings, each a shallow arc rising from the body.
                     let wing = cy - (t.abs() * 2.5).sin() * r * 0.4;
                     let d = (y as f32 - wing).abs();
-                    dot(
-                        x,
-                        (1.7 - d).clamp(0., 1.) * self.birds * (1.1 - t.abs() * 0.5),
-                        mix(self.l.near, self.l.far, 0.15),
-                    )
+                    if let Some(px) = line.as_chunks_mut::<4>().0.get_mut(x / step)
+                        && open(x)
+                    {
+                        over(
+                            px,
+                            (1.7 - d).clamp(0., 1.) * self.birds * (1.1 - t.abs() * 0.5),
+                            mix(self.l.near, self.l.far, 0.15),
+                        )
+                    }
                 }
             }
         }
@@ -627,6 +781,35 @@ mod tests {
             "hours wrap"
         );
         assert!(Scene::new(10, 10, &[0; 12]).is_none());
+    }
+    #[test]
+    fn a_whole_day_runs_from_midnight_to_midnight() {
+        let s = hill();
+        let page = tone(18., false)[0];
+        for span in [1., 0.5, 0.01] {
+            let (w, h, px) = s.whole_day(false, page, span);
+            assert_eq!(px.len(), w * h * 4);
+            assert!((w as f32 - 360. * span).abs() <= 1.);
+            let bright = |x: usize| (0..30).map(|y| px[(y * w + x) * 4 + 2] as u32).sum::<u32>();
+            if w > 20 {
+                assert!(bright(w / 2) > bright(2) * 2, "noon is in the middle");
+                assert!(bright(w / 2) > bright(w - 3) * 2);
+            }
+            let last = &px[(h - 1) * w * 4..][..3];
+            let want = page.map(|v| (v * 255. + 0.5) as u8);
+            assert!(last.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1));
+        }
+    }
+    #[test]
+    fn a_tall_sheet_keeps_the_sun_in_view() {
+        let s = hill();
+        for (ratio, land) in [(0.52, 0.72), (1.6, 0.7), (9., 1.)] {
+            let (w, h, px) = s.hang(12., false, ratio, land);
+            assert_eq!(px.len(), w * h * 4);
+            assert!(w <= 360);
+            let white = |p: &&[u8; 4]| p[0] > 245 && p[1] > 240;
+            assert!(px.as_chunks::<4>().0.iter().filter(white).count() > 20)
+        }
     }
     #[test]
     fn the_foot_of_the_picture_is_the_page() {

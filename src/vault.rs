@@ -46,6 +46,16 @@ pub struct Settings {
     pub banner: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
+    /// How banners that were moved sit in their strip, by note path or `home`.
+    pub frames: HashMap<String, crate::pictures::Frame>,
+    /// Home's layout: `day`, or `scroll` for the hanging scroll.
+    pub home: String,
+    /// The folder quick captures go to. Empty means the end of Inbox.md.
+    pub jot: PathBuf,
+    /// The keys that bring up quick capture from any app.
+    pub shortcut: String,
+    /// How often splitting has explained itself.
+    pub hints: u8,
 }
 fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
@@ -69,11 +79,16 @@ impl Default for Settings {
             page: "dark".into(),
             zoom: 1.,
             inside: false,
-            sidebar: true,
+            sidebar: false,
             welcomed: false,
             font: "Paper Mono".into(),
             banner: "auto".into(),
             banners: HashMap::new(),
+            frames: HashMap::new(),
+            home: "day".into(),
+            jot: PathBuf::new(),
+            shortcut: "cmd+shift+space".into(),
+            hints: 0,
         }
     }
 }
@@ -87,6 +102,28 @@ fn support(app: &str) -> PathBuf {
 }
 fn prefs() -> PathBuf {
     support(if PREVIEW { "Hush Preview" } else { "Hush" })
+}
+/// Where the user's own banners are kept, away from their notes.
+pub fn banners() -> PathBuf {
+    if cfg!(test) || std::env::var_os("HUSH_VAULT").is_some() {
+        return std::env::temp_dir().join("hush-trial-banners");
+    }
+    prefs().with_file_name("banners")
+}
+/// Copy a picture in to be used as a banner. Returns its name there.
+pub fn keep_banner(file: &Path) -> io::Result<String> {
+    let ext = file
+        .extension()
+        .map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+    if !crate::pictures::is_picture(&format!("x.{ext}")) {
+        return Err(io::Error::other("Choose a PNG, JPEG, WebP or GIF picture"));
+    }
+    let data = crate::editor::image_data(file)?;
+    let dir = banners();
+    fs::create_dir_all(&dir)?;
+    let name = format!("{}.{ext}", Local::now().format("%Y%m%d-%H%M%S-%f"));
+    atomic(&dir.join(&name), &data)?;
+    Ok(name)
 }
 impl Settings {
     pub fn load() -> Self {
@@ -447,6 +484,8 @@ pub struct Library {
     pub notes: Vec<Note>,
     pub folders: Vec<String>,
     pub skipped: usize,
+    /// Every picture in the vault by its file name, for links that give only that.
+    pub pictures: HashMap<String, PathBuf>,
 }
 impl Library {
     #[cfg(test)]
@@ -478,9 +517,6 @@ impl Library {
                 continue;
             }
             if ft.is_dir() {
-                if ent.file_name() == "attachments" {
-                    continue;
-                }
                 // Only folders that hold Markdown somewhere inside are listed.
                 let notes = self.notes.len();
                 let at = self.folders.len();
@@ -492,7 +528,14 @@ impl Library {
                 if self.notes.len() == notes {
                     self.folders.truncate(at)
                 }
-            } else if ft.is_file() && is_note(&path) {
+            } else if ft.is_file()
+                && crate::pictures::is_picture(&ent.file_name().to_string_lossy())
+            {
+                if let Ok(rel) = path.strip_prefix(root) {
+                    self.pictures
+                        .insert(ent.file_name().to_string_lossy().to_lowercase(), rel.into());
+                }
+            } else if ft.is_file() && is_note(&path) && !within_attachments(root, &path) {
                 if let Ok(rel) = path.strip_prefix(root)
                     && let Some(old) = rel.to_str().and_then(|id| cache.remove(id))
                     && let Ok(meta) = ent.metadata()
@@ -511,6 +554,11 @@ impl Library {
         Ok(())
     }
 }
+/// Hush keeps pasted pictures in folders of this name. Nothing in them is a note.
+fn within_attachments(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root)
+        .is_ok_and(|p| p.components().any(|c| c.as_os_str() == "attachments"))
+}
 pub fn is_note(path: &Path) -> bool {
     path.extension()
         .and_then(|s| s.to_str())
@@ -527,7 +575,12 @@ impl Monitor {
         let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
             if let Ok(ev) = ev
                 && !ev.kind.is_access()
-                && (ev.kind.is_remove() || ev.paths.iter().any(|p| is_note(p) || p.is_dir()))
+                && (ev.kind.is_remove()
+                    || ev.paths.iter().any(|p| {
+                        is_note(p)
+                            || p.is_dir()
+                            || crate::pictures::is_picture(&p.to_string_lossy())
+                    }))
             {
                 let _ = changes.try_send(());
             }

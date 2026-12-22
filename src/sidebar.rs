@@ -9,7 +9,7 @@ const PINNED: usize = 12;
 impl State {
     /// Whether the sidebar is on screen in a window this wide.
     pub fn framed(&self, w: f32) -> bool {
-        self.settings.sidebar && w >= 820. && matches!(self.base(), "all" | "editor")
+        self.settings.sidebar && w >= 820.
     }
     /// Collect what the sidebar lists. Runs with every refresh, not every frame.
     pub fn index(&mut self) {
@@ -54,8 +54,8 @@ fn heading(name: &str, p: Palette) -> El {
     row()
         .w_full()
         .h(28.)
-        .px(10.)
-        .mt(18.)
+        .px(12.)
+        .mt(20.)
         .items_center()
         .child(eyebrow(name, p))
 }
@@ -68,8 +68,8 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
         .role("button")
         .label(format!("Show {shown}"))
         .w_full()
-        .h(28.)
-        .px(10.)
+        .h(30.)
+        .px(12.)
         .gap(10.)
         .radius(6.)
         .items_center()
@@ -77,17 +77,17 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
         .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&act))
         .child(
-            label(shown, 12.5, 460., if on { p.ink } else { p.body })
+            label(shown, 13., 460., if on { p.ink } else { p.body })
                 .grow(1.)
                 .min_w(0.),
         )
-        .child(code(count.to_string(), 10.5, p.soft.alpha(0.8)));
+        .child(code(count.to_string(), 12., p.soft.alpha(0.8)));
     if on {
-        r = r.fill(p.ink.alpha(0.09))
+        r = r.fill(p.ink.alpha(0.07))
     }
     r
 }
-/// A note by name, with the light it was written in.
+/// A note by name.
 fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
     let on = s.model.page == "editor" && s.current.as_ref().is_some_and(|c| c.id == n.id);
     let act = format!("open:{}", n.id);
@@ -96,8 +96,8 @@ fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
         .role("button")
         .label(n.title.clone())
         .w_full()
-        .h(28.)
-        .px(10.)
+        .h(30.)
+        .px(12.)
         .gap(10.)
         .radius(6.)
         .items_center()
@@ -105,34 +105,25 @@ fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
         .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&act))
         .child(
-            label(&n.title, 12.5, 460., if on { p.ink } else { p.body })
+            label(&n.title, 13., 460., if on { p.ink } else { p.body })
                 .grow(1.)
                 .min_w(0.),
-        )
-        .child(day::mark(n, p));
+        );
     if on {
-        r = r.fill(p.ink.alpha(0.09))
+        r = r.fill(p.ink.alpha(0.07))
     }
     r
 }
 pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
-    let head = row()
-        .h(bar + 6.)
-        .w_full()
-        .pr(8.)
-        .items_center()
-        .child(space().h_full().window_drag())
-        .child(tool(&SEARCH, "find", "Find a note  ⌘K", p))
-        .child(tool(&PEN, "new", "New note  ⌘N", p))
-        .child(tool(&SIDE, "sidebar", "Hide sidebar  ⌘\\", p));
-    // Home already lists every note, so the sidebar only narrows it down.
+    // Home already lists every note, so there the sidebar only narrows it down.
     let open = s.base() == "editor";
-    let mut list = col()
-        .w_full()
-        .px(8.)
-        .pb(16.)
-        .child(heading("Folders", p).mt(0.))
-        .child(folder(s, "", s.library.notes.len(), p));
+    let mut list =
+        col()
+            .w_full()
+            .px(8.)
+            .pt(10.)
+            .pb(16.)
+            .child(folder(s, "", s.library.notes.len(), p));
     for (name, count) in &s.counts {
         list = list.child(folder(s, name, *count, p))
     }
@@ -147,16 +138,10 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
             }
         }
     }
-    let vault = s
-        .settings
-        .root
-        .file_name()
-        .map_or("Vault".into(), |x| x.to_string_lossy().into_owned());
     let foot = row()
         .w_full()
-        .h(44.)
-        .pl(8.)
-        .pr(8.)
+        .h(editor::LOW)
+        .px(8.)
         .items_center()
         .child(
             row()
@@ -166,23 +151,25 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
                 .help(airy("Open another folder  ⇧⌘O"))
                 .h(30.)
                 .px(10.)
-                .gap(8.)
                 .grow(1.)
                 .min_w(0.)
                 .radius(5.)
                 .items_center()
                 .hover_fill(p.hover)
                 .on_press(|s: &mut State| s.act("vault"))
-                .child(icon(&OPEN, 14.).color(p.soft))
-                .child(label(vault, 12.5, 480., p.body).min_w(0.)),
+                .child(label(s.vault_name(), 12.5, 440., p.soft).min_w(0.)),
         )
-        .child(tool(&THEME, "theme", "Themes  ⇧⌘T", p))
-        .child(tool(&MORE, "more", "Settings  ⌘,", p));
+        .child(tool(&PEN, "side-new", "New note  ⌘N", p).on_press(|s: &mut State| s.act("new")))
+        .child(tool(&MORE, "side-more", "Settings  ⌘,", p).on_press(|s: &mut State| s.act("more")));
     col()
-        .key("sidebar")
-        .w(WIDE)
-        .h(h)
-        .child(head)
+        .key("side-panel")
+        .size(WIDE, h)
+        .fill(if p.light {
+            p.ink.alpha(0.035)
+        } else {
+            p.shade().alpha(0.34)
+        })
+        .child(row().h(bar).w_full().window_drag())
         .child(
             col()
                 .key("side-list")
@@ -195,44 +182,36 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
         )
         .child(foot)
 }
-/// Sidebar and page, side by side. The page is a card raised off the sidebar's ground.
-pub fn frame(s: &State, page: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El {
-    let ground = Palette {
-        bg: if p.light {
-            p.bg.mix(p.ink, 0.055)
-        } else {
-            p.bg.mix(p.shade(), 0.5)
-        },
-        framed: false,
-        ..p
+/// Quick in the middle, soft at both ends. Nothing fades: the page is pushed aside and pulled back.
+fn slide() -> rune::Curve {
+    rune::Curve::tween(0.22, rune::Easing::cubic(0.45, 0., 0.15, 1.))
+}
+/// The page, and the sidebar just outside the window until it is asked for.
+pub fn frame(s: &State, p: Palette, (w, h): (f32, f32), bar: f32) -> El {
+    let open = s.framed(w);
+    let on = Palette { framed: open, ..p };
+    let left = if open { WIDE } else { 0. };
+    let page = match s.base() {
+        "editor" => editor::view(s, on, w - left, h, bar),
+        _ => library::view(s, on, w - left, h, bar),
     };
-    backdrop(row().w_full().h_full(), ground)
-        // In the hush the whole window becomes the page.
-        .child(day::loud(
-            el().key("still").absolute(0., 0.).size(w, h).fill(p.bg),
-            s,
-        ))
-        .child(day::quiet(view(s, p, h, bar), s))
+    let mut side = el()
+        .key("side")
+        .absolute(0., 0.)
+        .size(WIDE, h)
+        .offset(if open { 0. } else { -WIDE }, 0.)
+        .offset_motion(slide());
+    if !open {
+        side = side.inert().a11y_hidden()
+    }
+    backdrop(el().w_full().h_full(), p)
+        .child(side.child(day::quiet(view(s, p, h, bar), s)))
         .child(
-            el().w(w - WIDE - 8.)
-                .h(h - 16.)
-                .mt(8.)
-                .child(day::quiet(
-                    el().key("edge")
-                        .absolute(0., 0.)
-                        .w_full()
-                        .h_full()
-                        .radius(8.)
-                        .shadow(1., 3., p.shade().alpha(if p.light { 0.08 } else { 0.4 }))
-                        .border(1., p.ink.alpha(if p.light { 0.12 } else { 0.1 })),
-                    s,
-                ))
-                .child(
-                    el().key("card")
-                        .w_full()
-                        .h_full()
-                        .clip_rounded(7.)
-                        .child(page),
-                ),
+            el().key("card")
+                .absolute(left, 0.)
+                .size(w - left, h)
+                .frame_motion(slide())
+                .hold_landing_width()
+                .child(page),
         )
 }

@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 NAME="Hush"
 ID="xyz.srlgpta.hush"
-VERSION="1.7.0"
+VERSION="2.0.0"
 # A preview installs beside the released app, with its own name and preferences.
 if [[ "${1:-}" == "--preview" ]]; then
   NAME="Hush Preview"
@@ -66,7 +66,7 @@ cat > "$CONTENTS/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>8</string>
+    <string>9</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key>

@@ -6,12 +6,12 @@ use rune::{
 };
 fn main() {
     // Transparent so glass can show the desktop through the window. Solid themes fill it.
-    let app = App::new(spec())
+    let mut app = App::new(spec())
         .transparent(true)
         .titlebar(Titlebar::new(44.))
         .chrome(rune::Chrome {
             full_size_content: true,
-            traffic_lights: Some((19., 21.)),
+            traffic_lights: Some((20., 19.)),
             drag_regions: true,
         })
         // Replaces the standard Close item: a tab closes first, then the window.
@@ -44,13 +44,16 @@ fn main() {
     }
     let handle = app.handle();
     let main = handle.clone();
-    let app = app
-        .keep_running()
-        .on_ready(move |_| {
-            let h = main.clone();
-            main.update(move |s, _| s.connect(h))
+    // Quick capture floats over any app in a window of its own. The state gives it its shortcut.
+    let jot = hush::jot_window(&mut app);
+    let app = app.keep_running().on_ready(move |_| {
+        let h = main.clone();
+        let jot = jot.clone();
+        main.update(move |s, _| {
+            s.connect(h);
+            s.connect_jot(jot)
         })
-        .global_shortcut("cmd+shift+space", |s: &mut State, tx| s.quick_capture(tx));
+    });
     let mut pixels = vec![0u8; 36 * 36 * 4];
     for (i, half) in [5, 11, 16, 11, 5].into_iter().enumerate() {
         for y in 18 - half..18 + half {
@@ -78,7 +81,6 @@ fn main() {
         TrayEvent::Menu(id) if id == "quit" => handle.request_quit(),
         TrayEvent::Menu(id) if id == "open" => handle.open(),
         TrayEvent::Menu(_) | TrayEvent::Activate { .. } => {
-            handle.open();
             handle.update(|s, tx| s.quick_capture(tx))
         }
         _ => {}
