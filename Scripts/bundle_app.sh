@@ -40,6 +40,7 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 install -m 755 "$BIN_PATH" "$MACOS_DIR/Hush"
 cp Scripts/Hush.icns "$RESOURCES_DIR/Hush.icns"
+cp LICENSE "$RESOURCES_DIR/LICENSE.txt"
 cp Scripts/Rune-LICENSE.txt "$RESOURCES_DIR/Rune-LICENSE.txt"
 
 cat > "$CONTENTS/Info.plist" << EOF
