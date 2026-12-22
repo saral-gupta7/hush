@@ -5,7 +5,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-home.webp" />
-  <img src="web/app/gargantua-home.webp" alt="The Hush home page: a painted sky, a search field, folders and a list of notes" />
+  <img src="web/app/wisteria-home.webp" alt="The Hush home page: a painted sky, a search field, folders and a list of notes" />
 </picture>
 
 Your notes stay as plain files in a folder you choose. There is no account, and everything works offline. The only thing Hush asks the internet for is whether there is a newer version, and you can turn that off.
