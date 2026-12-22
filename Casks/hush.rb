@@ -2,8 +2,7 @@ cask "hush" do
   version "2.6.0"
   sha256 "e5565504650542a3a8bb5dd76a439fee1eff74af67b4c264f679c15a94b9bb7d"
 
-  url "https://github.com/saral-gupta7/hush/releases/download/v#{version}/Hush.dmg",
-      verified: "github.com/saral-gupta7/hush/"
+  url "https://github.com/saral-gupta7/hush/releases/download/v#{version}/Hush.dmg"
   name "Hush"
   desc "Keyboard-first Markdown notebook with Vim built in"
   homepage "https://hush.srlgpta.xyz/"
