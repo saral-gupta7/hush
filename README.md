@@ -15,7 +15,7 @@ Your notes stay as plain files in a folder you choose. There is no account, and 
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
 - **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six.
 - **Capture.** A small sheet over any app takes a thought and puts it away.
-- **Vim, if you want it.** Counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
+- **Vim, built in.** Counts, macros, text objects and the Mac clipboard, plus your `jk`, `cw` and `cp` mappings from Neovim. Or turn it off and just type.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-note.webp" />

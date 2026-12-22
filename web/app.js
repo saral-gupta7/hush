@@ -132,3 +132,111 @@ addEventListener("keydown", (e) => {
     toggle();
   }
 });
+
+new IntersectionObserver(([e]) => document.body.classList.toggle("away", !e.isIntersecting)).observe(document.querySelector(".hero h1"));
+
+const film = document.querySelector("video");
+const roll = () => {
+  film.parentElement.classList.add("playing");
+  film.controls = true;
+  film.play().catch(() => {});
+};
+document.getElementById("play").onclick = () => (roll(), film.focus());
+document.getElementById("watch").onclick = roll;
+film.onended = () => {
+  film.controls = false;
+  film.parentElement.classList.remove("playing");
+  film.load();
+};
+
+// A list, and the file it is.
+const tasks = document.getElementById("tasks");
+const write = () => {
+  tasks.lastElementChild.textContent = [...tasks.querySelectorAll("label")].map((l) => `- [${l.firstElementChild.checked ? "x" : " "}] ${l.textContent.trim()}`).join("\n");
+};
+tasks.onchange = write;
+write();
+
+// A picture, pulled by its corner from the middle, so it grows twice as fast as the hand moves.
+const pic = document.querySelector(".pic");
+const grip = pic.querySelector("button");
+let wide = 260;
+const size = (w) => {
+  wide = Math.round(Math.min(400, Math.max(140, w)));
+  pic.style.width = `${wide}px`;
+  grip.setAttribute("aria-valuenow", wide);
+  pic.nextElementSibling.textContent = `![Evening|${wide}](evening.png)`;
+};
+grip.onpointerdown = (e) => {
+  const from = { x: e.clientX, w: pic.offsetWidth };
+  grip.setPointerCapture(e.pointerId);
+  grip.onpointermove = (m) => size(Math.min(from.w + (m.clientX - from.x) * 2, pic.parentElement.clientWidth - 48));
+};
+grip.onpointerup = grip.onpointercancel = () => (grip.onpointermove = null);
+grip.onkeydown = (e) => {
+  const by = { ArrowRight: 20, ArrowUp: 20, ArrowLeft: -20, ArrowDown: -20 }[e.key];
+  if (by) e.preventDefault(), size(wide + by);
+};
+size(wide);
+
+// Quick capture.
+const jot = document.querySelector("#jot form");
+const thought = jot.querySelector("textarea");
+const said = jot.querySelector("output");
+let back;
+jot.onsubmit = (e) => {
+  e.preventDefault();
+  if (!thought.value.trim()) return thought.focus();
+  thought.value = "";
+  said.innerHTML = "Saved to <b>Inbox</b>";
+  clearTimeout(back);
+  back = setTimeout(() => (said.innerHTML = "Saves to <b>Inbox</b>"), 2200);
+};
+thought.onkeydown = (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.preventDefault(), jot.requestSubmit();
+};
+
+// A little of Normal mode.
+const line = document.querySelector(".line");
+const keys = document.querySelector(".keys");
+let text = "We crossed the river just as the lanterns came on.";
+let at = 11;
+const undo = [];
+const starts = () => [...text.matchAll(/\w+|[^\w\s]+/g)].map((m) => m.index);
+const cut = (a, b) => (undo.push([text, at]), (text = text.slice(0, a) + text.slice(b)));
+const NORMAL = {
+  h: () => at--,
+  l: () => at++,
+  w: () => (at = starts().find((i) => i > at) ?? text.length - 1),
+  b: () => (at = starts().findLast((i) => i < at) ?? 0),
+  0: () => (at = 0),
+  $: () => (at = text.length - 1),
+  x: () => text && cut(at, at + 1),
+  D: () => text && cut(at, text.length),
+  u: () => undo.length && ([text, at] = undo.pop()),
+};
+const set = () => {
+  at = Math.max(0, Math.min(at, text.length - 1));
+  const mark = Object.assign(document.createElement("i"), { textContent: text[at] ?? "\u00a0" });
+  line.replaceChildren(text.slice(0, at), mark, text.slice(at + 1));
+};
+const press = (k) => {
+  NORMAL[k]();
+  set();
+  const b = keys.querySelector(`[data-key="${CSS.escape(k)}"]`);
+  b?.classList.add("down");
+  setTimeout(() => b?.classList.remove("down"), 110);
+};
+for (const [k, does] of [["b", "Back a word"], ["w", "On a word"], ["x", "Cut a letter"], ["u", "Undo"]]) {
+  const b = Object.assign(document.createElement("button"), { type: "button", textContent: k, title: does });
+  b.dataset.key = k;
+  b.setAttribute("aria-label", `${k}: ${does}`);
+  b.onclick = () => press(k);
+  keys.append(b);
+}
+line.onkeydown = (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !Object.hasOwn(NORMAL, e.key)) return;
+  e.preventDefault();
+  press(e.key);
+};
+set();
