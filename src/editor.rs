@@ -1171,8 +1171,9 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
     let mut column = col().w(width).pt(top).pb(h * 0.4);
     if !own || reading {
         let big = size * TITLE;
-        // A title in the text has the text's own spacing, so it sits at the same height either way.
-        let (high, under) = if own { (1.6, 0.) } else { (1.3, size * 0.9) };
+        // Every title has the same line height, so those of neighbouring panes sit level.
+        let high = 1.6;
+        let under = if own { 0. } else { size * 0.65 };
         let face = font(big, 640.).lh(big * high);
         let head = if reading {
             let name = if own {
@@ -1206,7 +1207,7 @@ fn leaf(s: &State, p: Palette, at: Leaf, bar: f32) -> El {
                         s.error = e.to_string()
                     }
                 })
-                .h(big * 1.3)
+                .h(big * high)
         };
         column = column.child(head.color(p.ink).w_full().mb(under))
     }

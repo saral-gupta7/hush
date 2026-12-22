@@ -859,7 +859,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.on_pointer_move(|s: &mut State, at| s.stir(at.x, at.y))
     }
     let root = panels::overlay(s, root, p, w, h);
-    match toast(s, p, w, h, editor::LOW - 26.) {
+    match toast(s, p, w, h, editor::LOW + 8.) {
         Some(t) => root.child(t),
         None => root,
     }
