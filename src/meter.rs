@@ -59,7 +59,8 @@ impl Note {
             .and_then(|t| t.split_once("\n---"))
             .and_then(|(head, _)| STAMP.captures(head))
             .and_then(|m| m[1].parse().ok())
-            .or_else(|| self.born.map(day_of))
+            .or_else(|| self.born.map(day_of));
+        self.hour_made()
     }
 }
 impl State {
@@ -104,7 +105,7 @@ impl State {
     /// What the meter says: the day under the pointer, the day on show, or today.
     fn reading_of_days(&self) -> String {
         let Some(day) = self.at_day.or(self.only) else {
-            return lists::tally(self.days.get(&today()).copied().unwrap_or(0) as usize);
+            return self.tally();
         };
         let year = if day.year() == today().year() {
             ""

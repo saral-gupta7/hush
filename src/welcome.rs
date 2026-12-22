@@ -68,12 +68,32 @@ const VIEW: usize = 2;
 const CAPTURE: usize = 3;
 const TYPING: usize = 4;
 const STEPS: usize = 5;
+/// The themes offered at the start: a few of each kind. The picker has the rest.
+fn offered() -> Vec<&'static finder::Theme> {
+    [
+        "hush-dark",
+        "hush-light",
+        "tokyo-night",
+        "rose-pine",
+        "spider",
+        "nevermore",
+        "knight",
+        "grand",
+        "hunter",
+        "wisteria",
+        "railway",
+        "winter",
+    ]
+    .iter()
+    .filter_map(|id| THEMES.iter().find(|t| t.id == *id))
+    .collect()
+}
 fn count(s: &State) -> usize {
     match s.step {
         _ if s.model.page == "missing" => places(s).len(),
         HELLO => 1,
         FOLDER_STEP => places(s).len(),
-        VIEW => THEMES.len(),
+        VIEW => offered().len(),
         CAPTURE => jots(s).len(),
         _ => 2,
     }
@@ -118,7 +138,7 @@ impl State {
     fn go_step(&mut self, step: usize) {
         self.step = step;
         self.cursor = match step {
-            VIEW => THEMES
+            VIEW => offered()
                 .iter()
                 .position(|t| t.id == self.settings.theme)
                 .unwrap_or(0),
@@ -180,7 +200,7 @@ impl State {
         }
         match self.step {
             VIEW => {
-                self.settings.theme = THEMES[self.cursor.min(THEMES.len() - 1)].id.clone();
+                self.settings.theme = offered()[self.cursor.min(offered().len() - 1)].id.clone();
                 self.apply_theme()
             }
             CAPTURE => {
@@ -356,12 +376,12 @@ fn swatches(s: &State, p: Palette, room: f32) -> El {
     let gap = 8.;
     let wide = ((room - gap * 3.) / 4.).floor();
     let mut grid = col().gap(gap);
-    for (r, chunk) in THEMES.chunks(4).enumerate() {
+    for (r, chunk) in offered().chunks(4).enumerate() {
         let mut line = row().gap(gap);
         for (c, t) in chunk.iter().enumerate() {
             let i = r * 4 + c;
             line = line.child(
-                swatch(t, s.cursor == i, (wide, 64.), p)
+                swatch(t, s.cursor == i, (wide, 74.), p)
                     .key(format!("theme-{i}"))
                     .on_press(move |s: &mut State| s.act(&format!("setup-row:{i}"))),
             )
@@ -435,7 +455,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             ),
             VIEW => (
                 "Choose a theme",
-                "Move through them to see each one. ⇧⌘T changes it later.".into(),
+                "Move through them to see each one. ⇧⌘T has many more.".into(),
             ),
             CAPTURE => (
                 "Catch a thought anywhere",

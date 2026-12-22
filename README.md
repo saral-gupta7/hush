@@ -3,19 +3,21 @@
 <p align="center">A quiet, keyboard-first Markdown notebook for Mac.<br />Your notes stay as plain files in your own folder.</p>
 <p align="center"><a href="https://hush.srlgpta.xyz/Hush.dmg"><b>Download for Mac</b></a> · <a href="https://hush.srlgpta.xyz">Website</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#build-from-source">Build</a></p>
 
-![The Hush home page: a meter of days over a list of notes](docs/home.webp)
+![The Hush home page: a painted sky over a list of notes](docs/home.webp)
 
 - **Find by name.** ⌘K, a few letters, Return. If nothing matches, Return creates the note.
 - **Markdown without the marks.** Dashes turn into bullets and brackets into checkboxes as you type. The file stays plain Markdown.
-- **The meter.** Home draws your days as a waveform: a bar for each day you wrote, a dot for each you didn’t. Click one, or press ← →, to see that day’s notes.
+- **The day, overhead.** Home opens under a slim painted sky. Each note you touched today is a light at its hour, and a line marks now.
 - **The hush.** Keep typing and everything but your words fades. Move the pointer and it comes back.
-- **Eight themes.** Hush’s own light and dark, plus Tokyo Night, Vague, Rosé Pine and Gruvbox.
+- **Twenty-nine themes.** Eight classics, and twenty-one drawn from stories: a web over the city, a straw-hat sea, a thirteenth moon. Each has its own painting, weather, emblem and words.
 - **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
-- **Splits.** ⌘D and ⇧⌘D open up to six panes, and ⌃H J K L moves between them.
+- **Splits.** ⌘D and ⇧⌘D ask which note to open beside this one, up to six panes, and ⌃H J K L moves between them.
 - **Quick capture.** A small sheet over any app, on a shortcut you choose, saving to a folder you choose.
 - **Pictures, not their paths.** An image in a note shows as the image alone. Your own photo can be a banner, if you want one.
 - **Tabs, a sidebar and pinned notes,** out of the way until you want them.
 - **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
+
+![Four of the story themes on home](docs/themes.webp)
 
 ## Install
 
@@ -39,15 +41,19 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 ![A note open in the editor](docs/editor.webp)
 
-**Home** lists your notes under a meter of days. Rest on a bar to read its date and count; click it, or press ← and →, to see only that day’s notes. Escape brings the rest back. The tabs under the search field are your folders.
+**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
 
-**Splits.** ⌘D divides the page side by side and ⇧⌘D one above the other: up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
+**Themes.** ⇧⌘T opens them, and moving through the list tries each one on. The story themes can be found by the show as well as by name. Every painting and emblem is original work made for Hush by the scripts in `Scripts/art`; the themes are fan tributes, not connected to or endorsed by the owners of those stories.
+
+**Art, and less of it.** A trace of the painting sits behind the top of a note, with the theme’s emblem in the corner. *Picture on home*, *Art behind notes*, *Weather* and *Blinking cursor* each have a switch in Settings.
+
+**Splits.** ⌘D opens the finder and puts the note you pick on the right; ⇧⌘D puts it below. Escape leaves the page as it was. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
 
 **Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
 
 **Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Backspace or `x` removes it whole, and Return in Normal mode shows its text. They are read in the background, so a long note opens at once.
 
-**Your own banner.** Pages are plain until you want a picture. Settings → Appearance → Banner puts a photo on home or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
+**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
 
 **The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. ⌘. starts or ends it at any time, and Settings → Writing turns the automatic part off.
 
@@ -77,7 +83,8 @@ Press ⌘/ in the app for the full list.
 | Writing | |
 | --- | --- |
 | ⌘B / ⌘I | Bold / italic |
-| ⌘Return | Add or tick a checkbox |
+| ⌘L | Turn the line, or every selected line, into a checkbox |
+| ⌘Return | Tick or untick it |
 | Tab / ⇧Tab | Nest a list item in or out |
 | ⇧⌘R | Reading mode |
 | ⇧⌘B | Picture over this note |
@@ -86,7 +93,7 @@ Press ⌘/ in the app for the full list.
 | Window | |
 | --- | --- |
 | ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
-| ⌘D / ⇧⌘D | Split to the right / below |
+| ⌘D / ⇧⌘D | Open a note to the right / below |
 | ⌃H ⌃J ⌃K ⌃L, or ⌥⌘ and an arrow | Move between panes |
 | ⌘W | Close the pane, or the tab |
 | ⌘. | Hush: fade everything but the note |
@@ -107,7 +114,7 @@ Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front mat
 
 Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured word at the foot of the page show the mode.
 
-Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds and Vimscript are not included.
+Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `space t` makes a checkbox and `space x` ticks it. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds and Vimscript are not included.
 
 Hush can also pick up a few simple mappings from your Neovim config: `jk` for Escape, `cw` to yank the inner word, and `cp` to replace the text inside double quotes. It never runs your Lua or loads plugins.
 
@@ -155,6 +162,7 @@ Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, 
 | `src/lib.rs` | App state, palette and shared controls |
 | `src/workspace.rs` | Keys, actions, tabs and saving |
 | `src/meter.rs` | The mark, the meter of days and the position track |
+| `src/worlds.rs`, `src/weather.wgsl` | Theme paintings, emblems and weather |
 | `src/quiet.rs` | The hush |
 | `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
 | `src/panes.rs` | Splits |
@@ -165,7 +173,7 @@ Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, 
 | `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |
 | `src/welcome.rs` | First run and the missing-folder page |
 | `src/vault.rs` | Files and preferences |
-| `assets/`, `Scripts/` | Themes, fonts, icon and bundling |
+| `assets/`, `Scripts/` | Themes, paintings, fonts, icon and bundling |
 | `web/` | The website |
 
 ## Credits

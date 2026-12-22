@@ -14,6 +14,7 @@ pub struct Look {
     light: bool,
     place: String,
     font: String,
+    blink: bool,
 }
 /// The sheet's own window. It keeps what was typed until it is saved.
 pub struct Jot {
@@ -92,7 +93,7 @@ fn sheet(field: El, place: &str, save: El, p: Palette) -> El {
                 .child(save),
         )
 }
-fn field(edit: &TextEdit, p: Palette) -> El {
+fn field(edit: &TextEdit, blink: bool, p: Palette) -> El {
     text_input(edit, font(18., 420.).lh(27.))
         .key("capture")
         .label("Quick capture")
@@ -103,7 +104,7 @@ fn field(edit: &TextEdit, p: Palette) -> El {
         .placeholder("Write it down", p.soft.alpha(0.75))
         .caret(p.accent, p.accent.alpha(0.28))
         .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-        .caret_blink(false)
+        .caret_blink(blink)
         .return_inserts_newline(true)
 }
 fn save(p: Palette) -> El {
@@ -135,7 +136,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
         glass: true,
         framed: false,
     };
-    let field = field(&j.text, p)
+    let field = field(&j.text, look.blink, p)
         .on_edit(|j: &mut Jot| &mut j.text)
         .on_input_key(|j: &mut Jot, e: &KeyEvent, tx: &mut Tx| {
             let held = e.mods.cmd || matches!(e.key, Key::Command(_));
@@ -374,6 +375,7 @@ impl State {
             light: p.light,
             place: self.jot_place(),
             font: self.settings.font.clone(),
+            blink: self.settings.blink,
         };
         if self.look.as_ref() != Some(&look) {
             self.look = Some(look.clone());
@@ -412,7 +414,7 @@ impl State {
 /// The same sheet inside the main window, for when there is no window of its own.
 pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let width = SIZE.0.min(w - 32.);
-    let field = field(&s.capture, p)
+    let field = field(&s.capture, s.settings.blink, p)
         .on_edit(|s: &mut State| &mut s.capture)
         .on_input_key(workspace::keys);
     let save = save(p).on_press(|s: &mut State| s.act("capture-save"));

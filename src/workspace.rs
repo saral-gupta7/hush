@@ -31,6 +31,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = s.pics.collect();
+    changed |= s.pass(now, tx) | s.blink(now, tx);
     s.sync_jot();
     if s.scheme != Some(s.model.light) {
         s.scheme = Some(s.model.light);
@@ -113,31 +114,41 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let action = std::mem::take(&mut s.action);
         let cmd = action.split(':').next().unwrap_or("");
         // Going anywhere ends the hush. Working on the note doesn't.
-        if !matches!(cmd, "hush" | "save" | "task" | "larger" | "smaller" | "say")
-            && !cmd.starts_with("view-")
+        if !matches!(
+            cmd,
+            "hush" | "save" | "task" | "checkbox" | "larger" | "smaller" | "say"
+        ) && !cmd.starts_with("view-")
         {
             s.hush(false)
         }
-        // Pointer toggles get their short spring. Navigation lands at once.
+        // Pointer toggles get their short spring, and panes glide. Navigation lands at once.
+        let panes = match cmd {
+            "open" | "new" | "create" => s.splitting.is_some(),
+            "pane-close" | "close-tab" | "quit" => s.panes.split(),
+            _ => false,
+        };
         if !s.settings.motion
-            || !matches!(
-                cmd,
-                "glass"
-                    | "motion"
-                    | "inside"
-                    | "vim"
-                    | "sync"
-                    | "counts"
-                    | "split"
-                    | "sidebar"
-                    | "pick"
-                    | "filter"
-                    | "larger"
-                    | "smaller"
-                    | "reset-size"
-            )
+            || !panes
+                && !matches!(
+                    cmd,
+                    "glass"
+                        | "motion"
+                        | "inside"
+                        | "vim"
+                        | "sync"
+                        | "counts"
+                        | "split"
+                        | "sidebar"
+                        | "pick"
+                        | "filter"
+                        | "larger"
+                        | "smaller"
+                        | "reset-size"
+                )
         {
             tx.instant();
+        } else if panes {
+            tx.animated()
         }
         if let Err(e) = s.dispatch(&action, tx) {
             s.error = e.to_string()
@@ -330,7 +341,12 @@ const COMMANDS: &[(&str, &str)] = &[
     ("only-tab", "Close other tabs"),
     ("next-tab", "Next tab"),
     ("prev-tab", "Previous tab"),
-    ("task", "Toggle task"),
+    ("checkbox", "Turn line into a checkbox"),
+    ("task", "Tick the checkbox"),
+    ("art", "Toggle art behind notes"),
+    ("home-art", "Toggle the picture on home"),
+    ("weather", "Toggle weather on home"),
+    ("blink", "Toggle the blinking cursor"),
     ("motion", "Toggle animations"),
     ("hush", "Hush"),
     ("sidebar", "Toggle sidebar"),
@@ -518,7 +534,13 @@ impl State {
                 Default::default()
             } else {
                 crate::lists::look_inside(&self.settings.root.join(&self.model.folder))
-            })
+            });
+            // An empty folder is where a theme gets to say something.
+            if let [title, line] = &self.theme().quip[..]
+                && self.quip.0 == "No notes here."
+            {
+                self.quip = (title.clone(), line.clone())
+            }
         }
         let m = &mut self.model;
         if (finder || self.finding) && !m.notes.is_empty() {
@@ -538,6 +560,34 @@ impl State {
         let due = tx.clock() + 2.2;
         self.toast = Some((msg.into(), due));
         tx.wake_at(due)
+    }
+    /// Normal mode's block is drawn by the page and not by the system, so it blinks here: solid while
+    /// it moves, then in step with the other carets, and at rest after a minute. Returns whether the
+    /// window needs drawing again.
+    fn blink(&mut self, now: f64, tx: &mut Tx) -> bool {
+        const HALF: f64 = 0.53;
+        let seen = (self.edit.focus, self.edit.text.len());
+        if (self.stirred.1, self.stirred.2) != seen {
+            self.stirred = (now, seen.0, seen.1)
+        }
+        let block =
+            self.settings.vim && matches!(self.vim.mode(), vim::Mode::Normal | vim::Mode::Command);
+        let since = now - self.stirred.0;
+        let on = self.settings.blink
+            && self.settings.motion
+            && !self.demo
+            && block
+            && self.model.page == "editor"
+            && self.panel.is_empty()
+            && !self.reading
+            && self.easel.front.get()
+            && since < 60.;
+        let half = (since / HALF) as u64;
+        if on {
+            tx.wake_at(self.stirred.0 + (half + 1) as f64 * HALF + 0.001)
+        }
+        let dark = on && half % 2 == 1;
+        std::mem::replace(&mut self.dark, dark) != dark
     }
     pub fn persist(&mut self) {
         if !self.demo
@@ -919,6 +969,7 @@ impl State {
         self.end_framing(true);
         self.finding = false;
         if page != "finder" {
+            self.splitting = None;
             self.model.query.clear()
         }
         self.model.page = page.into();
@@ -990,7 +1041,7 @@ impl State {
                 self.settings.sidebar = !self.settings.sidebar;
                 self.persist()
             }
-            "pane-right" | "pane-down" => self.split_pane(cmd == "pane-down", tx),
+            "pane-right" | "pane-down" => self.choose_split(cmd == "pane-down", tx)?,
             "pane-close" => self.close_pane(tx),
             "pane-go" => self.pane_go(id, tx),
             "pane-to" => {
@@ -1017,7 +1068,7 @@ impl State {
             "note-banner" => self.pick_banner(false, tx),
             "no-banner" | "no-note-banner" => {
                 let key = if cmd == "no-banner" {
-                    self.settings.banner = "none".into();
+                    self.settings.banner = worlds::ART.into();
                     pictures::HOME.to_owned()
                 } else {
                     let Some(n) = &self.current else {
@@ -1116,10 +1167,36 @@ impl State {
             }
             "say" => self.notify(id, tx),
             "follow" => self.follow(tx),
-            "task" => {
-                if self.model.page == "editor" {
-                    crate::editor::task(self, tx)
+            "task" | "checkbox" => {
+                if self.model.page == "editor" && !self.reading {
+                    if cmd == "task" {
+                        crate::editor::task(self, tx)
+                    } else {
+                        crate::editor::checkbox(self, tx)
+                    }
+                    if matches!(self.vim.mode(), vim::Mode::Visual | vim::Mode::VisualLine) {
+                        self.vim.reset(self.settings.vim)
+                    }
                 }
+            }
+            "art" | "weather" | "blink" => {
+                let set = &mut self.settings;
+                let on = match cmd {
+                    "art" => &mut set.art,
+                    "weather" => &mut set.weather,
+                    _ => &mut set.blink,
+                };
+                *on = !*on;
+                self.persist()
+            }
+            "home-art" => {
+                self.settings.banner = if self.settings.banner == worlds::NONE {
+                    worlds::ART
+                } else {
+                    worlds::NONE
+                }
+                .into();
+                self.persist()
             }
             "view-center" => tx.scroll_center("cursor"),
             "view-top" => tx.scroll_key_to("cursor", 110.),
@@ -1229,7 +1306,11 @@ impl State {
                     self.dispatch(if self.finding { "unfind" } else { "close" }, tx)?;
                     return self.dispatch(command, tx);
                 }
+                let split = self.splitting.take();
                 if let Some(n) = self.library.notes.iter().find(|n| n.id == id).cloned() {
+                    if let Some(below) = split {
+                        self.split_pane(below, tx)
+                    }
                     if self
                         .current
                         .as_ref()
@@ -1253,6 +1334,9 @@ impl State {
                 } else {
                     String::new()
                 };
+                if let Some(below) = self.splitting.take() {
+                    self.split_pane(below, tx)
+                }
                 self.new_note(&title, &format!("# {title}\n\n"), tx)?
             }
             "pinNote" | "pin" => {
@@ -1864,8 +1948,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let cmd = if editor && e.is_command('d') {
         if shift { "pane-down" } else { "pane-right" }
-    } else if editor && e.is_command('l') && shift {
-        "outline"
+    } else if editor && e.is_command('l') {
+        if shift { "outline" } else { "checkbox" }
     } else if e.is_command('k') && shift {
         "inside"
     } else if e.is_command('k') || e.is_command('t') && !shift {

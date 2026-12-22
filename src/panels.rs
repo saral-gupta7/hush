@@ -10,7 +10,8 @@ impl State {
     fn show_theme(&mut self, id: &str) {
         let t = THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0]);
         self.model.light = t.light;
-        self.model.colors = t.colors.clone()
+        self.model.colors = t.colors.clone();
+        self.model.theme = t.id.clone()
     }
     /// Recolour the app for the highlighted theme without saving it. Fonts follow in `poll`.
     pub fn preview_pick(&mut self) {
@@ -70,22 +71,23 @@ impl State {
 /// The settings sheet's side headers and the rows under each.
 pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
     let mut out = vec![
+        ("Themes", vec!["theme", "themes"]),
         (
             "Appearance",
             vec![
-                "theme", "themes", "font", "zoom", "motion", "glass", "banner",
+                "font", "zoom", "home-art", "banner", "art", "weather", "motion", "glass",
             ],
         ),
         (
             "Writing",
-            vec!["size", "auto-hush", "vim", "sync", "counts"],
+            vec!["size", "blink", "auto-hush", "vim", "sync", "counts"],
         ),
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Capture", vec!["capture", "jot-to", "record"]),
         ("Folder", vec!["vault", "mkdir", "keys"]),
     ];
     if s.home_banner().is_some() {
-        out[0].1.push("no-banner")
+        out[1].1.insert(4, "no-banner")
     }
     if s.model.page == "editor" {
         let mut rows = vec!["reading", "rename", "note-banner"];
@@ -225,17 +227,30 @@ fn theme_grid(s: &State, p: Palette, width: f32) -> El {
     if focused {
         grid = grid.fill(p.ink.alpha(0.05))
     }
-    for chunk in THEMES.chunks(cols) {
-        let mut line = row().gap(GAP);
-        for t in chunk {
-            let id = format!("pick:{}", t.id);
-            line = line.child(
-                swatch(t, s.settings.theme == t.id, (wide, 38.), p)
-                    .key(id.clone())
-                    .on_press(move |s: &mut State| s.act(&id)),
-            )
+    for (title, stories) in [("Classic", false), ("From stories", true)] {
+        let list: Vec<_> = THEMES
+            .iter()
+            .filter(|t| t.of.is_empty() != stories)
+            .collect();
+        grid = grid.child(
+            row()
+                .h(22.)
+                .mt(if stories { 10. } else { 0. })
+                .items_center()
+                .child(eyebrow(title, p)),
+        );
+        for chunk in list.chunks(cols) {
+            let mut line = row().gap(GAP);
+            for t in chunk {
+                let id = format!("pick:{}", t.id);
+                line = line.child(
+                    swatch(t, s.settings.theme == t.id, (wide, 40.), p)
+                        .key(id.clone())
+                        .on_press(move |s: &mut State| s.act(&id)),
+                )
+            }
+            grid = grid.child(line)
         }
-        grid = grid.child(line)
     }
     grid
 }
@@ -274,7 +289,23 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 },
                 el(),
             ),
-            "no-banner" => ("Remove the picture", "from home", el()),
+            "no-banner" => ("Remove your picture", "back to the theme’s", el()),
+            "home-art" => (
+                "Picture on home",
+                "the theme’s, or your own",
+                switch(set.banner != worlds::NONE, p),
+            ),
+            "art" => (
+                "Art behind notes",
+                "the same picture, faint",
+                switch(set.art, p),
+            ),
+            "weather" => (
+                "Weather",
+                "rain, snow and petals on home",
+                switch(set.weather, p),
+            ),
+            "blink" => ("Blinking cursor", "in every mode", switch(set.blink, p)),
             "glass" => ("Glass", "the desktop shows through", switch(set.glass, p)),
             "motion" => ("Animations", "springs and fades", switch(set.motion, p)),
             "zoom" => (
@@ -482,8 +513,8 @@ fn keymap(s: &State, p: Palette) -> El {
         .child(group(
             "Panes",
             &[
-                (&["⌘D"], "Split to the right"),
-                (&["⇧⌘D"], "Split below"),
+                (&["⌘D"], "Open on the right"),
+                (&["⇧⌘D"], "Open below"),
                 (&["⌃H", "⌃J", "⌃K", "⌃L"], "Move between"),
                 (&["⌥⌘←", "⌥⌘→"], "While typing"),
                 (&["⌘W"], "Close"),
@@ -541,7 +572,9 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["ZZ", ":q"], "Save and close"),
                 (&["gd"], "Open link"),
                 (&["⌘B", "⌘I"], "Bold, italic"),
-                (&["⌘↵"], "Toggle task"),
+                (&["⌘L"], "Checkbox"),
+                (&["⌘↵"], "Tick it"),
+                (&["space t", "space x"], "The same in Normal"),
                 (&["⇧⌘L"], "Headings"),
                 (&["tab", "⇧tab"], "Nest list item"),
             ],
@@ -552,7 +585,7 @@ fn keymap(s: &State, p: Palette) -> El {
 pub fn keepable(s: &State) -> bool {
     s.dirty.is_some() || s.error.starts_with("File removed externally")
 }
-fn field(edit: &TextEdit, key: &'static str, p: Palette) -> El {
+fn field(edit: &TextEdit, key: &'static str, blink: bool, p: Palette) -> El {
     text_input(edit, font(16., 420.))
         .autofocus()
         .key(key)
@@ -563,6 +596,7 @@ fn field(edit: &TextEdit, key: &'static str, p: Palette) -> El {
         .border(1., p.line)
         .color(p.ink)
         .caret(p.accent, p.accent.alpha(0.28))
+        .caret_blink(blink)
 }
 pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let kind = if s.error.is_empty() {
@@ -650,7 +684,7 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             content = content
                 .gap(12.)
                 .child(
-                    field(&s.prompt, "prompt", p)
+                    field(&s.prompt, "prompt", s.settings.blink, p)
                         .single_line()
                         .h(42.)
                         .placeholder("Name", p.soft)

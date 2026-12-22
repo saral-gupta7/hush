@@ -112,7 +112,7 @@ pub fn query(s: &State, key: &'static str, hint: &str, size: f32, p: Palette) ->
         .color(p.ink)
         .caret(p.accent, p.accent.alpha(0.28))
         .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-        .caret_blink(false)
+        .caret_blink(s.settings.blink)
         .on_edit(|s: &mut State| &mut s.search)
         .on_input_key(workspace::keys)
         .on_input_change(|s: &mut State, tx| {
@@ -251,42 +251,37 @@ fn nothing(s: &State, room: f32, p: Palette) -> El {
 /// The bar along the foot of home: the folder of notes, and what can be asked for.
 fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
     let n = s.library.notes.len();
-    let press = |id: &'static str, what: &str, keys: &str| {
+    let cell = |id: &'static str, what: &'static str| {
         row()
             .key(format!("foot-{id}"))
             .role("button")
-            .label(what.to_owned())
-            .h_full()
-            .px(12.)
+            .label(what)
+            .h(24.)
+            .px(9.)
             .gap(8.)
+            .radius(6.)
             .items_center()
             .hover_fill(p.hover)
+            .press_scale(0.97)
+            .motion(tok::motion::SNAPPY)
             .on_press(move |s: &mut State| s.act(id))
-            .child(label(what, 12., 440., p.soft))
-            .child(chord(keys, 11., p.soft.alpha(0.8)))
     };
-    let mut bar = editor::foot(s, p, w, h, editor::LOW);
+    let press = |id, what, keys: &str| {
+        cell(id, what)
+            .child(label(what, 12., 440., p.soft))
+            .child(chord(keys, 11., p.soft.alpha(0.75)))
+    };
+    let mut bar = editor::foot(s, p, w, h, editor::LOW).px(10.).gap(4.);
     // The open sidebar has the folder's name at its own foot.
     if !p.framed {
-        bar = bar
-            .child(
-                row()
-                    .key("foot-folder")
-                    .role("button")
-                    .label("Folders")
-                    .help(airy("Folders  f"))
-                    .h_full()
-                    .px(12.)
-                    .gap(7.)
-                    .items_center()
-                    .min_w(0.)
-                    .shrink()
-                    .hover_fill(p.hover)
-                    .on_press(|s: &mut State| s.act("folder"))
-                    .child(icon(&FOLDER, 13.).color(p.soft))
-                    .child(label(s.vault_name(), 12., 500., p.ink).min_w(0.)),
-            )
-            .child(divide(p))
+        bar = bar.child(
+            cell("folder", "Folders")
+                .help(airy("Folders  f"))
+                .min_w(0.)
+                .shrink()
+                .child(icon(&FOLDER, 13.).color(p.soft))
+                .child(label(s.vault_name(), 12., 500., p.body).min_w(0.)),
+        )
     }
     bar = bar
         .child(
@@ -299,13 +294,13 @@ fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
                 12.,
                 p.soft,
             )
-            .px(12.),
+            .px(6.),
         )
         .child(space());
     if w > 560. {
-        bar = bar.child(divide(p)).child(press("keys", "Shortcuts", "⌘/"))
+        bar = bar.child(press("keys", "Shortcuts", "⌘/"))
     }
-    bar.child(divide(p)).child(press("more", "Settings", "⌘,"))
+    bar.child(press("more", "Settings", "⌘,"))
 }
 /// The top folders, side by side on the hairline over the list.
 fn folders(s: &State, room: f32, p: Palette) -> El {
@@ -359,39 +354,63 @@ fn folders(s: &State, room: f32, p: Palette) -> El {
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let room = (w - 48.).min(760.).round();
     let pad = ((w - room) * 0.5).round();
-    let mut page = col().w_full().h_full().pt(bar).pb(editor::LOW);
-    let mut top = 44.;
-    if let Some(art) = banner(s, w, s.banner_height(pictures::HOME), p, false) {
-        let tall = s.banner_height(pictures::HOME);
-        page = page.child(el().size(w, tall).child(art));
-        top = 32.
+    let art = s
+        .sky_height(w, h, bar)
+        .and_then(|tall| Some((worlds::over_home(s, w, tall, bar, p)?, tall)));
+    let mut page = col().w_full().h_full().pb(editor::LOW);
+    let mut top = bar + 44.;
+    let over = art.is_some();
+    if let Some((art, tall)) = art {
+        page = page.child(art);
+        // The title begins where the picture has all but gone.
+        top = tall + if s.home_banner().is_some() { 26. } else { 4. }
     }
     let folder = &s.model.folder;
-    let name = if folder.is_empty() {
-        "All notes"
+    let name = if !folder.is_empty() {
+        folder.rsplit('/').next().unwrap_or(folder).to_owned()
+    } else if over {
+        let day = chrono::Local::now();
+        day.format(if room > 460. {
+            "%A, %-d %B"
+        } else {
+            "%a, %-d %b"
+        })
+        .to_string()
     } else {
-        folder.rsplit('/').next().unwrap_or(folder)
+        "All notes".to_owned()
     };
     let inner = room - INSET * 2.;
-    // The meter needs a window tall enough to leave the list its room.
-    let meter = h >= 560. && !s.library.notes.is_empty();
-    let mut head = col().w_full().px(pad).pt(top).child(
+    // The meter stands in for the picture, in a window tall enough to leave the list its room.
+    let meter = !over && h >= 560. && !s.library.notes.is_empty();
+    let facts = if folder.is_empty() || s.only.is_some() {
+        meter::reading(s, p)
+    } else {
+        let n = s.shown();
+        code(
+            format!("{n} note{}", if n == 1 { "" } else { "s" }),
+            13.,
+            p.soft,
+        )
+    };
+    let name = label(name, 25., 600., p.ink).min_w(0.);
+    let line = if room > 620. {
         row()
-            .w_full()
-            .px(INSET)
             .gap(20.)
             .items_baseline()
-            .child(label(name, 25., 600., p.ink).grow(1.).min_w(0.))
-            .child(if meter {
-                meter::reading(s, p)
-            } else {
-                code(format!("{} notes", s.shown()), 13., p.soft)
-            }),
-    );
+            .child(name.grow(1.))
+            .child(facts)
+    } else {
+        col().gap(4.).child(name).child(facts)
+    };
+    let mut head = col()
+        .w_full()
+        .px(pad)
+        .pt(top)
+        .child(line.w_full().px(INSET));
     if meter {
         head = head.child(row().px(INSET).pt(22.).child(meter::days(s, inner, p)))
     }
-    head = head.child(search(s, p).mt(if meter { 22. } else { 20. }));
+    head = head.child(search(s, p).mt(if meter { 22. } else { 16. }));
     let tops = s.library.folders.iter().any(|f| !f.contains('/'));
     if !p.framed && tops && !s.finding {
         head = head.child(folders(s, room, p).mt(10.))

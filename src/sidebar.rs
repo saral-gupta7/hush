@@ -133,7 +133,6 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
         .h(editor::LOW)
         .pr(4.)
         .items_center()
-        .child(el().absolute(0., 0.).size(WIDE, 1.).fill(p.line))
         .child(
             row()
                 .key("vault-name")
@@ -167,13 +166,7 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
         } else {
             p.chrome
         })
-        .child(
-            row()
-                .h(bar)
-                .w_full()
-                .window_drag()
-                .child(el().absolute(0., bar - 1.).size(WIDE, 1.).fill(p.line)),
-        )
+        .child(row().h(bar).w_full().window_drag())
         .child(
             col()
                 .key("side-list")

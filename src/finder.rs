@@ -8,6 +8,27 @@ pub struct Theme {
     pub id: String,
     pub light: bool,
     pub colors: Vec<String>,
+    /// The story it comes from, when it comes from one, and what it brings along: see `worlds`.
+    #[serde(default)]
+    pub of: String,
+    #[serde(default)]
+    pub weather: String,
+    /// How far down its painting the part worth seeing is, from 0 to 1.
+    #[serde(default)]
+    pub y: Option<f32>,
+    /// Its words for a saved note and one that isn't yet.
+    #[serde(default)]
+    pub said: Vec<String>,
+    /// The end of “Five notes today”, a line for a day without any, and one for an empty folder.
+    #[serde(default)]
+    pub day: String,
+    #[serde(default)]
+    pub none: String,
+    #[serde(default)]
+    pub quip: Vec<String>,
+    /// Its emblem, as the inside of an SVG.
+    #[serde(default)]
+    pub icon: String,
 }
 pub static THEMES: LazyLock<Vec<Theme>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../assets/themes.json")).unwrap());
@@ -171,11 +192,11 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');
     // Centred both ways, keys included.
-    let width = (w - 48.).min(1040.);
+    let width = (w - 48.).min(940.);
     let height = (h - 170.).clamp(240., 580.);
     let y = ((h - height - 32.) * 0.5).max(46.);
     let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
-    let left = if show { width * 0.46 } else { width };
+    let left = if show { (width * 0.62).round() } else { width };
     let total = s.library.notes.len();
     let count = if command {
         format!("{}", m.notes.len())
@@ -184,6 +205,12 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     };
     let placeholder = if command {
         "command…"
+    } else if let Some(below) = s.splitting {
+        if below {
+            "open below…"
+        } else {
+            "open on the right…"
+        }
     } else if s.settings.inside {
         "name or text…"
     } else {
@@ -360,16 +387,21 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
 }
 
 fn kind(t: &Theme) -> &'static str {
-    if t.light { "Light" } else { "Dark" }
+    match (t.of.is_empty(), t.light) {
+        (false, _) => "Stories",
+        (_, true) => "Light",
+        _ => "Dark",
+    }
 }
-/// Themes for the picker. With no query: the current theme, then dark, then light.
+/// Themes for the picker. With no query: the current theme, then dark, light, and those from stories,
+/// which answer to the story's name as well.
 pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
     let q = q.trim().to_lowercase();
     if q.is_empty() {
         let now = THEMES.iter().position(|t| t.id == current);
         let mut out: Vec<usize> = now.into_iter().collect();
-        for light in [false, true] {
-            out.extend((0..THEMES.len()).filter(|&i| THEMES[i].light == light && Some(i) != now))
+        for group in ["Dark", "Light", "Stories"] {
+            out.extend((0..THEMES.len()).filter(|&i| kind(&THEMES[i]) == group && Some(i) != now))
         }
         return out;
     }
@@ -380,6 +412,7 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
             let kind = kind(t).to_lowercase();
             workspace::fuzzy(&t.name, &q)
                 .map(|x| x.0)
+                .max(workspace::fuzzy(&t.of, &q).map(|x| x.0))
                 .or_else(|| kind.starts_with(&q).then_some(1))
                 .map(|score| (score, i))
         })
@@ -390,8 +423,14 @@ pub fn theme_matches(q: &str, current: &str) -> Vec<usize> {
 /// The app's mark on a chip of the theme's page, a bar for each of its colours.
 fn strip(t: &Theme, p: Palette) -> El {
     let tone = |i: usize| hex(&t.colors[i]).unwrap();
+    if let Some(px) = worlds::thumb(t) {
+        return el()
+            .size(44., 24.)
+            .radius(4.)
+            .pixels_fit(px, rune::SurfaceFit::Fill);
+    }
     row()
-        .size(34., 22.)
+        .size(44., 24.)
         .radius(4.)
         .center()
         .fill(tone(0))
@@ -546,7 +585,7 @@ fn picker(
         .color(p.ink)
         .caret(p.accent, p.accent.alpha(0.28))
         .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-        .caret_blink(false)
+        .caret_blink(s.settings.blink)
         .on_edit(|s: &mut State| &mut s.pick_query)
         .on_input_key(workspace::keys)
         .on_input_change(|s: &mut State, tx| {
@@ -646,7 +685,8 @@ pub fn themes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .items_center()
             .gap(12.)
             .child(strip(t, p))
-            .child(pick_label(&t.name, i == s.pick, p).grow(1.).min_w(0.));
+            .child(pick_label(&t.name, i == s.pick, p).grow(1.).min_w(0.))
+            .child(code(t.of.clone(), 12., p.soft));
         choice(s, i, head, &t.name, s.settings.theme == t.id, body, p)
     };
     picker(s, base, (&THEME, "Theme…", count), n, make, p, (w, h))

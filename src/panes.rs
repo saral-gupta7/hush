@@ -25,6 +25,8 @@ pub struct Grid {
     next: u32,
     /// The pane that was left when a split ended, now the whole page.
     pub last: u32,
+    /// The newest pane opened below another one, not beside it.
+    pub below: bool,
     /// The room the panes had when they were last drawn.
     pub room: std::cell::Cell<(f32, f32)>,
 }
@@ -94,17 +96,20 @@ impl Grid {
         }
     }
 }
+/// Quick at first and soft at the end, over before anybody waits for it.
+pub fn glide() -> rune::Curve {
+    rune::Curve::tween(0.24, rune::Easing::cubic(0.23, 1., 0.32, 1.))
+}
 impl State {
-    /// Divide the live pane: a new column beside it, or a pane below it in its column.
-    pub fn split_pane(&mut self, below: bool, tx: &mut Tx) {
+    /// Ask for the note a new pane should hold. It opens once there is one.
+    pub fn choose_split(&mut self, below: bool, tx: &mut Tx) -> std::io::Result<()> {
         let Some(id) = self.current.as_ref().map(|n| n.id.clone()) else {
-            return;
+            return Ok(());
         };
         if self.model.page != "editor" {
-            return;
+            return Ok(());
         }
-        let g = &mut self.panes;
-        let caret = self.edit.focus;
+        let g = &self.panes;
         let (across, down) = match g.split() {
             true => (g.cols.len(), g.cols[g.at.0].len()),
             false => (1, 1),
@@ -125,8 +130,26 @@ impl State {
             ""
         };
         if !refuse.is_empty() {
-            return self.notify(refuse, tx);
+            self.notify(refuse, tx);
+            return Ok(());
         }
+        self.dispatch("find", tx)?;
+        self.splitting = Some(below);
+        // The note already on screen is the least likely choice.
+        if self.model.notes.len() > 1 && self.model.notes[0].id == id {
+            self.selected = Some(1)
+        }
+        Ok(())
+    }
+    /// Divide the live pane: a new column beside it, or a pane below it in its column. The new one is
+    /// live, and shows whatever is opened next.
+    pub fn split_pane(&mut self, below: bool, tx: &mut Tx) {
+        let Some(id) = self.current.as_ref().map(|n| n.id.clone()) else {
+            return;
+        };
+        let g = &mut self.panes;
+        g.below = below;
+        let caret = self.edit.focus;
         if g.cols.is_empty() {
             let (uid, note) = (g.last, id.clone());
             g.cols = vec![vec![Pane { uid, note, caret }]];
@@ -152,7 +175,6 @@ impl State {
             self.toast = Some(("Move between panes   ⌃ H  J  K  L".into(), due));
             tx.wake_at(due)
         }
-        tx.focus_when_shown("editor", false)
     }
     /// Move the keyboard to the pane on one side: left, right, up or down.
     pub fn pane_go(&mut self, side: &str, tx: &mut Tx) {

@@ -791,8 +791,94 @@ pub fn wrap(ed: &mut TextEdit, mark: &str) {
     ed.insert(&inner);
     ed.set_selection(a + n, b + n)
 }
+/// The lines the selection touches, or the cursor's own.
+fn lines_at(ed: &TextEdit) -> (usize, usize) {
+    let (a, b) = ed.range();
+    let last = if b > a && ed.text[..b].ends_with('\n') {
+        b - 1
+    } else {
+        b
+    };
+    (line_at(&ed.text, a).0, line_at(&ed.text, last).1)
+}
+fn boxed(line: &str) -> bool {
+    LIST.captures(line).is_some_and(|m| m.name("box").is_some())
+}
+/// Make the lines at the cursor into checkboxes, or plain lines again when they all are.
+pub fn checkbox(s: &mut State, tx: &mut Tx) {
+    let (from, to) = lines_at(&s.edit);
+    let text = &s.edit.text[from..to];
+    let full = |l: &&str| !l.trim().is_empty();
+    let some = text.split('\n').any(|l| full(&l));
+    let off = some && text.split('\n').filter(full).all(boxed);
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|l| {
+            if some && !full(&l) {
+                return l.to_owned();
+            }
+            let (ind, rest) = l.split_at(l.len() - l.trim_start().len());
+            let marker = LIST.captures(l);
+            let Some(m) = marker else {
+                // A heading's marks would only show up as text.
+                let rest = rest.trim_start_matches('#').trim_start();
+                return format!("{ind}- [ ] {rest}");
+            };
+            let mark = &m["mark"];
+            let words = &l[m.get(0).unwrap().end()..];
+            let number = mark.len() > 1;
+            match (off, m.name("box").is_some()) {
+                (true, _) if number => format!("{ind}{mark} {words}"),
+                (true, _) => format!("{ind}{words}"),
+                (_, true) => l.to_owned(),
+                _ => format!("{ind}{mark} [ ] {words}"),
+            }
+        })
+        .collect();
+    let new = lines.join("\n");
+    if new == text {
+        return;
+    }
+    // The cursor keeps its distance to the end of its line.
+    let one = s.edit.range().0 == s.edit.range().1;
+    let left = if one { to - s.edit.focus } else { 0 };
+    let end = from + new.len();
+    s.edit.set_selection(from, to);
+    s.edit.insert(&new);
+    let at = s
+        .edit
+        .text
+        .floor_char_boundary(end.saturating_sub(left).max(from));
+    s.edit.set_caret(at.max(lead(&s.edit.text, at)));
+    s.changed(tx)
+}
 /// Check or uncheck the task at the cursor; any other line becomes one.
 pub fn task(s: &mut State, tx: &mut Tx) {
+    let (from, to) = lines_at(&s.edit);
+    if s.edit.text[from..to].contains('\n') {
+        // Several at once: all ticked, unless they already are.
+        let done = |l: &str| check(l) == Some(true);
+        let text = &s.edit.text[from..to];
+        let all = text.split('\n').filter(|l| boxed(l)).all(done);
+        let new: Vec<String> = text
+            .split('\n')
+            .map(|l| match LIST.captures(l).and_then(|m| m.name("state")) {
+                Some(state) => {
+                    let tick = if all { " " } else { "x" };
+                    format!("{}{tick}{}", &l[..state.start()], &l[state.end()..])
+                }
+                None => l.to_owned(),
+            })
+            .collect();
+        let new = new.join("\n");
+        if new != text {
+            s.edit.set_selection(from, to);
+            s.edit.insert(&new);
+            s.edit.set_caret(from + new.len());
+            s.changed(tx)
+        }
+        return;
+    }
     let at = s.edit.focus;
     let (a, b) = line_at(&s.edit.text, at);
     let line = &s.edit.text[a..b];
@@ -846,26 +932,16 @@ fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     (!g.starts_with(['\n', '\r'])).then(|| at..at + g.len())
 }
 /// Height of the bar at the foot of every page, and of a picture over it until it is changed.
-pub const LOW: f32 = 30.;
+pub const LOW: f32 = 34.;
 const PICTURE: f32 = 150.;
-/// The bar along the foot of a page. What goes in it is divided into cells.
+/// The bar along the foot of a page. It has no ground, only a hairline that is gone at both ends.
 pub fn foot(s: &State, p: Palette, w: f32, h: f32, tall: f32) -> El {
     row()
         .key("status")
         .absolute(0., h - tall)
         .size(w, tall)
         .items_center()
-        .child(quiet::quiet(
-            el().absolute(0., 0.)
-                .size(w, tall)
-                .fill(if p.glass {
-                    p.chrome.alpha(0.5)
-                } else {
-                    p.chrome
-                })
-                .child(el().absolute(0., 0.).size(w, 1.).fill(p.line)),
-            s,
-        ))
+        .child(quiet::quiet(whisper(w, p), s))
 }
 /// The mode in its own colour, where the note lives and what it is called, then whether it is saved,
 /// its length, and how far down it you are.
@@ -876,39 +952,32 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
     let line = before.matches('\n').count() + 1;
     let lines = src.matches('\n').count() + 1;
     let slim = w < 560.;
-    let mut bar = foot(s, p, w, h, LOW);
+    let mut bar = foot(s, p, w, h, LOW).pl(12.).pr(16.).gap(8.);
+    let pill = || row().key("mode").h(20.).px(9.).radius(6.).center();
     // The mode stays through the hush. The rest goes.
     if s.reading {
         bar = bar.child(
-            row()
-                .key("mode")
+            pill()
                 .role("button")
                 .label("Back to editing")
                 .help(airy("Back to editing  ⇧⌘R"))
-                .h_full()
-                .px(14.)
-                .center()
                 .fill(p.ink.alpha(0.12))
                 .on_press(|s: &mut State| s.act("reading"))
-                .child(label("Reading", 12., 560., p.ink)),
+                .child(label("Reading", 11.5, 560., p.ink)),
         )
     } else if s.settings.vim {
         let mode = s.vim.mode();
         let name = mode.name().to_lowercase();
         let name = name[..1].to_uppercase() + &name[1..];
         bar = bar.child(
-            row()
-                .key("mode")
-                .h_full()
-                .min_w(74.)
-                .px(14.)
-                .center()
+            pill()
+                .min_w(62.)
                 .fill(mode_color(mode, p))
-                .child(label(name, 12., 600., p.bg)),
+                .child(label(name, 11.5, 620., p.bg)),
         );
         let pending = s.vim.pending();
         if !pending.is_empty() {
-            bar = bar.child(code(pending, 12.5, p.ink).pl(12.))
+            bar = bar.child(code(pending, 12.5, p.ink).pl(4.))
         }
     }
     let mut place = row().h_full().items_center().min_w(0.).shrink();
@@ -927,45 +996,56 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
                         .role("button")
                         .label(format!("Show {name}"))
                         .help(format!("Show {name}"))
-                        .h_full()
-                        .px(12.)
-                        .gap(7.)
+                        .h(24.)
+                        .px(8.)
+                        .radius(6.)
                         .items_center()
                         .hover_fill(p.hover)
                         .on_press(move |s: &mut State| s.act(&act))
-                        .child(icon(&FOLDER, 13.).color(p.soft))
                         .child(label(name, 12., 440., p.soft).max_w(180.)),
                 )
-                .child(divide(p))
+                .child(label("/", 12., 440., p.soft.alpha(0.5)).pr(8.))
         }
-        place = place.child(label(&n.title, 12., 500., p.ink).px(12.).min_w(0.).shrink())
+        place = place.child(label(&n.title, 12., 500., p.body).min_w(0.).shrink())
     }
-    let mut facts = row().key("facts").h_full().items_center();
-    let cell = |v: String| code(v, 12., p.soft).px(12.);
+    let mut facts = row().key("facts").h_full().gap(18.).items_center();
     if !slim && !s.reading {
-        facts = facts.child(cell(
-            if s.dirty.is_some() { "Edited" } else { "Saved" }.into(),
-        ))
+        facts = facts.child(
+            code(
+                s.said(),
+                12.,
+                if s.dirty.is_some() {
+                    p.match_color
+                } else {
+                    p.soft
+                },
+            )
+            .help(if s.dirty.is_some() {
+                "Not saved yet"
+            } else {
+                "Saved"
+            }),
+        )
     }
     if s.settings.counts {
         let n = src
             .split_whitespace()
             .filter(|x| x.chars().any(char::is_alphanumeric))
             .count();
-        facts = facts
-            .child(divide(p))
-            .child(cell(format!("{n} word{}", if n == 1 { "" } else { "s" })))
+        facts = facts.child(code(
+            format!("{n} word{}", if n == 1 { "" } else { "s" }),
+            12.,
+            p.soft,
+        ))
     }
     if !s.reading {
-        facts = facts.child(divide(p)).child(
+        facts = facts.child(
             row()
-                .h_full()
-                .px(12.)
                 .gap(10.)
                 .items_center()
                 .child(crate::meter::track(
                     line as f32 / lines as f32,
-                    p.ink.alpha(0.7),
+                    p.accent.alpha(0.9),
                     p,
                 ))
                 .child(code(format!("Line {line}"), 12., p.soft)),
@@ -1041,7 +1121,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     // Normal mode: a solid block over the character under the cursor, like Neovim.
     let normal = matches!(mode, Some(vim::Mode::Normal | vim::Mode::Command));
     let on_picture = pictures.iter().any(|x| x.3);
-    let on_char = (live && normal && !on_picture)
+    let on_char = (live && normal && !on_picture && !s.dark)
         .then(|| block(src, s.edit.focus))
         .flatten();
     if let Some(r) = on_char.clone() {
@@ -1054,7 +1134,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let caret = if !insert {
         // Hidden behind the block, or a narrow block on an empty line.
         rune::CaretStyle::new()
-            .width(if on_char.is_some() || on_picture {
+            .width(if on_char.is_some() || on_picture || s.dark {
                 0.5
             } else {
                 size * 0.48
@@ -1063,7 +1143,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     } else {
         rune::CaretStyle::new().width(2.).radius(0.5)
     };
-    let caret_color = if on_char.is_some() || on_picture && normal {
+    let caret_color = if on_char.is_some() || (on_picture || s.dark) && normal {
         tone.alpha(0.)
     } else {
         tone.alpha(0.85)
@@ -1082,7 +1162,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             .autofocus()
             .caret(caret_color, tone.alpha(0.24))
             .caret_style(caret)
-            .caret_blink(false)
+            .caret_blink(s.settings.blink)
             .return_inserts_newline(true)
             .on_edit(|s: &mut State| &mut s.edit)
             .on_input_change(|s: &mut State, tx| s.changed(tx))
@@ -1211,7 +1291,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 .placeholder("Untitled", p.soft.alpha(0.6))
                 .caret(p.accent, p.accent.alpha(0.24))
                 .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-                .caret_blink(false)
+                .caret_blink(s.settings.blink)
                 .on_edit(|s: &mut State| &mut s.title)
                 .on_input_change(|s: &mut State, _| s.titling = true)
                 .on_input_key(workspace::title_key)
@@ -1229,9 +1309,13 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default());
+    // A new pane slides in from the side it opens on while the others make room for it.
+    let from = if s.panes.below { (0., 28.) } else { (28., 0.) };
     let out = el()
         .key(format!("pane-{uid}"))
         .size(w, h)
+        .frame_motion(panes::glide())
+        .transition(Transition::offset(from.0, from.1).combined(Transition::opacity()))
         .child(view.child(page.child(column.child(body))));
     if live {
         return out;
@@ -1246,7 +1330,13 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let Some(note) = &s.current else { return root };
     let tall = h - LOW - bar;
     s.panes.room.set((w, tall));
-    if s.panes.split() {
+    let split = s.panes.split();
+    let behind = worlds::over_note(s, w, bar, split, p);
+    let pictured = behind.is_some();
+    if let Some(art) = behind {
+        root = root.child(quiet::quiet(art, s))
+    }
+    if split {
         for (pane, live, [x, y, wide, high]) in s.panes.rects(w, tall) {
             let Some((note, src)) = s.pane_text(&pane.note) else {
                 continue;
@@ -1262,17 +1352,28 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 art: None,
             };
             root = root.child(leaf(s, p, at).absolute(x, bar + y));
+            let rule = |side: &str, w: f32, h: f32| {
+                el().key(format!("{side}-{}", pane.uid))
+                    .absolute(x, bar + y)
+                    .size(w, h)
+                    .fill(p.line)
+                    .frame_motion(panes::glide())
+                    .transition(Transition::opacity())
+            };
             if x > 0. {
-                root = root.child(el().absolute(x, bar + y).size(1., high).fill(p.line))
+                root = root.child(rule("left", 1., high))
             }
             if y > 0. {
-                root = root.child(el().absolute(x, bar + y).size(wide, 1.).fill(p.line))
+                root = root.child(rule("over", wide, 1.))
             }
         }
     } else {
         let key = s.note_key(&note.id);
         let high = s.banner_height(&key);
         let art = crate::library::banner(s, w, high, p, true);
+        if let Some(mark) = worlds::watermark(s, w, h - LOW, p) {
+            root = root.child(quiet::quiet(mark, s))
+        }
         let at = Leaf {
             uid: s.panes.last,
             live: true,
@@ -1280,7 +1381,13 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             src: &s.edit.text,
             w,
             h: tall,
-            top: if s.banner_shown() { high + 36. } else { 44. },
+            top: if s.banner_shown() {
+                high + 36.
+            } else if pictured {
+                60.
+            } else {
+                44.
+            },
             art,
         };
         root = root.child(leaf(s, p, at).absolute(0., bar))

@@ -5,6 +5,7 @@ Hush keeps every note as a plain Markdown file in this folder. Change anything h
 ## Try it
 
 - [ ] Tick this box with a click, or ⌘↩
+- [ ] Press ⌘L on a new line to make another
 - [ ] Make a word **bold** with ⌘B
 - [ ] Press ⌘K and find a note by a few letters of its name
 - [ ] Press ⌘N for a new one
@@ -12,7 +13,7 @@ Hush keeps every note as a plain Markdown file in this folder. Change anything h
 ## Good to know
 
 - Return adds the next bullet, Tab nests it
-- ⌘D splits the page, ⌃H and ⌃L move between the halves
+- ⌘D opens a second note beside this one, ⌃H and ⌃L move between the halves
 - ⇧⌘T changes the theme
 - ⌘= and ⌘− zoom the app
 - ⌘/ lists every shortcut

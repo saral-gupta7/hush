@@ -40,7 +40,7 @@ pub struct Settings {
     pub welcomed: bool,
     /// Family used for the whole app: a bundled font or any installed one.
     pub font: String,
-    /// A picture of your own over home, as `file:` and its name, or none.
+    /// What is over home: the theme's `art`, a picture of your own as `file:` and its name, or `none`.
     pub banner: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
@@ -52,6 +52,15 @@ pub struct Settings {
     pub shortcut: String,
     /// How often splitting has explained itself.
     pub hints: u8,
+    /// The theme's picture behind the head of a note, and its emblem at the foot.
+    pub art: bool,
+    /// Rain, snow and petals over home, for the themes that have any.
+    pub weather: bool,
+    /// The cursor blinks while it waits.
+    pub blink: bool,
+    /// Saved by a version that has themes with pictures.
+    #[serde(default)]
+    pub arty: bool,
 }
 fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
@@ -77,12 +86,16 @@ impl Default for Settings {
             sidebar: false,
             welcomed: false,
             font: "Geist".into(),
-            banner: "none".into(),
+            banner: "art".into(),
             banners: HashMap::new(),
             frames: HashMap::new(),
             jot: PathBuf::new(),
             shortcut: "cmd+shift+space".into(),
             hints: 0,
+            art: true,
+            weather: true,
+            blink: true,
+            arty: true,
         }
     }
 }
@@ -121,15 +134,17 @@ pub fn keep_banner(file: &Path) -> io::Result<String> {
 }
 impl Settings {
     /// Settle what older versions saved: themes that are gone become the closest one there is, and
-    /// only pictures of your own are left as banners.
+    /// notes keep only pictures of their own as banners.
     pub fn settle(mut self) -> Self {
         if !crate::finder::THEMES.iter().any(|t| t.id == self.theme) {
             let light = matches!(self.theme.as_str(), "fuji-dawn" | "washi");
             self.theme = if light { "hush-light" } else { "hush-dark" }.into()
         }
-        if !self.banner.starts_with("file:") {
-            self.banner = "none".into()
+        // 2.1 had no pictures but your own, and wrote `none` for everybody else.
+        if !self.banner.starts_with("file:") && (self.banner != "none" || !self.arty) {
+            self.banner = "art".into()
         }
+        self.arty = true;
         self.banners.retain(|_, id| id.starts_with("file:"));
         self
     }
