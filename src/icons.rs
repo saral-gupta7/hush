@@ -60,3 +60,9 @@ pub static PLUS: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7"><path d="M12 5v14M5 12h14"/></g>"#,
 };
+
+pub static BACK: Icon = Icon {
+    name: "hush-back",
+    view: 24.,
+    body: r##"<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"/>"##,
+};

@@ -100,13 +100,19 @@ impl Grid {
 pub fn glide() -> rune::Curve {
     rune::Curve::tween(0.24, rune::Easing::cubic(0.23, 1., 0.32, 1.))
 }
+/// A pane's place. A new one slides in from the side it opens on while the others make room for it.
+pub fn arrive(s: &State, uid: u32, w: f32, h: f32, page: El) -> El {
+    let from = if s.panes.below { (0., 28.) } else { (28., 0.) };
+    el().key(format!("pane-{uid}"))
+        .size(w, h)
+        .frame_motion(glide())
+        .transition(Transition::offset(from.0, from.1).combined(Transition::opacity()))
+        .child(page)
+}
 impl State {
-    /// Ask for the note a new pane should hold. It opens once there is one.
+    /// Divide the live pane, and let the new one ask which note it should hold.
     pub fn choose_split(&mut self, below: bool, tx: &mut Tx) -> std::io::Result<()> {
-        let Some(id) = self.current.as_ref().map(|n| n.id.clone()) else {
-            return Ok(());
-        };
-        if self.model.page != "editor" {
+        if self.current.is_none() || self.model.page != "editor" || !self.flush() {
             return Ok(());
         }
         let g = &self.panes;
@@ -134,16 +140,51 @@ impl State {
             return Ok(());
         }
         self.dispatch("find", tx)?;
-        self.splitting = Some(below);
+        self.split_pane(below, tx);
         // The note already on screen is the least likely choice.
-        if self.model.notes.len() > 1 && self.model.notes[0].id == id {
+        let id = self.current.as_ref().map(|n| n.id.as_str());
+        if self.model.notes.len() > 1 && Some(self.model.notes[0].id.as_str()) == id {
             self.selected = Some(1)
         }
         Ok(())
     }
-    /// Divide the live pane: a new column beside it, or a pane below it in its column. The new one is
-    /// live, and shows whatever is opened next.
-    pub fn split_pane(&mut self, below: bool, tx: &mut Tx) {
+    /// A sample page with an empty pane.
+    pub fn demo_choose(&mut self, below: bool) {
+        self.previous = "editor".into();
+        self.model.page = "finder".into();
+        self.divide(below);
+        self.refresh()
+    }
+    /// The new pane has its note.
+    pub fn fill_split(&mut self, id: &str) {
+        if self.splitting.take().is_some() {
+            let (c, r) = self.panes.at;
+            self.panes.cols[c][r].note = id.to_owned();
+            self.reading = false
+        }
+    }
+    /// The new pane was never given a note, so it goes, and the one it came from is live again.
+    pub fn drop_split(&mut self) {
+        if let Some(from) = self.splitting.take() {
+            if self.panes.live().is_some_and(|p| p.note.is_empty()) {
+                self.panes.at = from
+            }
+            self.panes.keep(|p| !p.note.is_empty())
+        }
+    }
+    /// A new column beside the live pane, or a pane below it in its column. It is live, and empty
+    /// until a note is chosen for it.
+    fn split_pane(&mut self, below: bool, tx: &mut Tx) {
+        self.divide(below);
+        if self.settings.hints < HINTS {
+            self.settings.hints += 1;
+            self.persist();
+            let due = tx.clock() + 4.;
+            self.toast = Some(("Move between panes   ⌃ H  J  K  L".into(), due));
+            tx.wake_at(due)
+        }
+    }
+    fn divide(&mut self, below: bool) {
         let Some(id) = self.current.as_ref().map(|n| n.id.clone()) else {
             return;
         };
@@ -151,13 +192,16 @@ impl State {
         g.below = below;
         let caret = self.edit.focus;
         if g.cols.is_empty() {
-            let (uid, note) = (g.last, id.clone());
+            let (uid, note) = (g.last, id);
             g.cols = vec![vec![Pane { uid, note, caret }]];
             g.at = (0, 0)
         }
         g.next = g.next.max(g.last) + 1;
-        let (uid, note) = (g.next, id);
-        let new = Pane { uid, note, caret };
+        let new = Pane {
+            uid: g.next,
+            note: String::new(),
+            caret: 0,
+        };
         let (c, r) = g.at;
         g.cols[c][r].caret = caret;
         if below {
@@ -167,14 +211,7 @@ impl State {
             g.cols.insert(c + 1, vec![new]);
             g.at = (c + 1, 0)
         }
-        self.reading = false;
-        if self.settings.hints < HINTS {
-            self.settings.hints += 1;
-            self.persist();
-            let due = tx.clock() + 4.;
-            self.toast = Some(("Move between panes   ⌃ H  J  K  L".into(), due));
-            tx.wake_at(due)
-        }
+        self.splitting = Some((c, r));
     }
     /// Move the keyboard to the pane on one side: left, right, up or down.
     pub fn pane_go(&mut self, side: &str, tx: &mut Tx) {
@@ -256,14 +293,17 @@ impl State {
         if !self.panes.split() {
             return;
         }
-        if let Some(n) = &self.current {
+        if let Some(n) = &self.current
+            && self.splitting.is_none()
+        {
             let (c, r) = self.panes.at;
             self.panes.cols[c][r].note = n.id.clone()
         }
         let open: Vec<String> = (0..self.tabs.len())
             .map(|i| self.tab_note(i).id.clone())
             .collect();
-        self.panes.keep(|p| open.contains(&p.note))
+        self.panes
+            .keep(|p| p.note.is_empty() || open.contains(&p.note))
     }
     /// A note's text as it stands, saved or not.
     pub(crate) fn pane_text(&self, id: &str) -> Option<(&Note, &str)> {

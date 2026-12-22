@@ -1087,7 +1087,7 @@ fn searching_inside_notes_is_a_choice() {
     assert_eq!(n.title, "Kyoto after dark");
     let [a, b] = n.marks[0];
     assert_eq!(n.line[a..b].to_lowercase(), "lanterns");
-    win.click("inside");
+    win.click("deep");
     assert!(win.0.state.model.notes.is_empty());
     assert_eq!(win.focused().as_deref(), Some("home-query"));
 }
@@ -1457,21 +1457,34 @@ fn steady_typing_brings_the_hush_and_the_pointer_lifts_it() {
     assert!(!win.0.state.hushed());
 }
 #[test]
-fn the_hush_can_be_called_and_turned_off() {
+fn the_page_stands_alone_until_asked_not_to() {
     let mut win = dusk();
-    win.send(Key::Command('.'));
-    assert!(win.0.state.hushed());
-    win.send(Key::Command('.'));
-    assert!(!win.0.state.hushed());
     win.0.update(|s, _| s.settings.hush = false);
     win.type_keys("i");
     write_for(&mut win, 5.);
     assert!(!win.0.state.hushed(), "it never comes by itself when off");
+    assert!(win.0.find("status").is_some());
     win.send(Key::Command('.'));
-    assert!(win.0.state.hushed(), "but it can still be called");
-    // A dialog needs the window back.
-    win.0.update(|s, tx| s.dispatch("more", tx).unwrap());
+    assert!(win.0.state.hushed());
+    assert!(win.0.find("status").is_none(), "no footer at all");
+    // Moving the pointer, a dialog or the finder doesn't end it. Asking again does.
+    win.0.update(|s, _| {
+        s.stir(300., 300.);
+        s.stir(500., 500.)
+    });
+    win.act("keys");
+    win.send(Key::Escape);
+    win.send(Key::Command('k'));
+    win.send(Key::Escape);
+    assert!(win.0.state.hushed());
+    // Home has its bars, and the note is alone again on the way back.
+    win.act("all");
     assert!(!win.0.state.hushed());
+    win.act("tab:0");
+    assert!(win.0.state.hushed());
+    win.send(Key::Command('.'));
+    assert!(!win.0.state.hushed());
+    assert!(win.0.find("status").is_some());
 }
 #[test]
 fn saving_keeps_the_day_a_note_was_first_written() {
@@ -2089,41 +2102,390 @@ fn the_top_bar_leads_everywhere() {
     assert_eq!(win.focused().as_deref(), Some("editor"));
 }
 
+fn pane_ids(win: &Window) -> Vec<String> {
+    let cols = win.state().panes.cols.iter().flatten();
+    cols.map(|p| p.note.clone()).collect()
+}
 #[test]
-fn splitting_asks_which_note_to_open() {
+fn a_split_opens_at_once_and_asks_inside_itself() {
     let d = tempdir().unwrap();
     let mut win = three(d.path());
-    let ids = |win: &Window| -> Vec<String> {
-        let cols = win.state().panes.cols.iter().flatten();
-        cols.map(|p| p.note.clone()).collect()
-    };
     win.press(Key::Command('d'), "cmd");
-    assert_eq!(win.state().model.page, "finder");
-    assert!(!win.state().panes.split(), "nothing opens before a choice");
+    assert_eq!(pane_ids(&win), ["a.md", ""]);
+    assert!(win.0.find("chooser").is_some());
+    assert!(win.0.find("finder").is_none(), "not the launcher");
+    assert_eq!(win.focused().as_deref(), Some("query"));
     let at = win.state().selected.unwrap();
     assert_ne!(win.state().model.notes[at].id, "a.md");
-    // Escape leaves everything as it was, and the next note opened is not a split.
+    // Escape takes the pane away, and the next note opened is not a split.
     win.send(Key::Escape);
     assert_eq!(win.state().model.page, "editor");
     assert!(!win.state().panes.split());
+    assert_eq!(win.focused().as_deref(), Some("editor"));
     win.send(Key::Command('k'));
+    assert!(win.0.find("finder").is_some());
     win.type_keys("c\n");
     assert!(!win.state().panes.split());
     assert_eq!(win.state().current.as_ref().unwrap().id, "c.md");
     // Chosen by name, it opens beside the first and takes the keyboard.
     win.press(Key::Command('d'), "cmd");
     win.type_keys("b\n");
-    assert_eq!(ids(&win), ["c.md", "b.md"]);
+    assert_eq!(pane_ids(&win), ["c.md", "b.md"]);
     assert_eq!(win.state().current.as_ref().unwrap().id, "b.md");
     assert_eq!(win.focused().as_deref(), Some("editor"));
     assert!(win.text().contains("bbb"));
     // A name nobody has yet starts a note in the new pane.
     win.press(Key::Command('d'), "cmd shift");
+    assert_eq!(pane_ids(&win), ["c.md", "b.md", ""]);
     win.type_keys("Fresh\n");
     assert_eq!(win.state().panes.cols[1].len(), 2);
-    assert_eq!(ids(&win).len(), 3);
+    assert_eq!(pane_ids(&win).len(), 3);
     assert!(win.text().starts_with("# Fresh"));
     assert_eq!(win.state().pane_text("c.md").unwrap().1, "# C\n\nccc");
+}
+#[test]
+fn leaving_an_empty_pane_leaves_no_trace() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.split(false);
+    win.act("open:b.md");
+    let two = pane_ids(&win);
+    assert_eq!(two, ["a.md", "b.md"]);
+    // By going to another pane, home, or the launcher, by splitting twice, and by closing.
+    for way in ["pane", "all", "commands", "again", "close-tab"] {
+        win.act("tab:0");
+        win.press(Key::Command('d'), "cmd shift");
+        assert_eq!(pane_ids(&win).len(), 3, "{way}");
+        match way {
+            "pane" => {
+                let other = win.state().panes.cols[0][0].uid;
+                win.act(&format!("pane-to:{other}"))
+            }
+            "again" => {
+                win.press(Key::Command('d'), "cmd shift");
+                assert_eq!(pane_ids(&win).len(), 3);
+                win.send(Key::Escape)
+            }
+            "close-tab" => win.0.update(|s, tx| s.close(tx)),
+            way => win.act(way),
+        }
+        win.step();
+        win.step();
+        assert_eq!(pane_ids(&win).len(), 2, "{way}");
+        assert!(pane_ids(&win).iter().all(|n| !n.is_empty()), "{way}");
+        assert!(win.state().splitting.is_none());
+        if win.state().model.page != "editor" {
+            win.act("close")
+        }
+        win.act("pane-go:left");
+        win.act("pane-go:up");
+    }
+    // A note that is already in a tab can be chosen by the tab's number.
+    win.press(Key::Command('d'), "cmd shift");
+    win.press(Key::Command('1'), "cmd");
+    assert_eq!(pane_ids(&win).len(), 3);
+    assert_eq!(win.state().model.page, "editor");
+}
+#[test]
+fn search_inside_notes_looks_for_the_words() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    // The phrase in a text, and its words far apart in another.
+    fs::write(root.join("x.md"), "# X\n\nWe took the Lean Oar home").unwrap();
+    fs::write(root.join("y.md"), "# Y\n\nAn oar\n\nand something lean").unwrap();
+    let mut win = three(root);
+    win.press(Key::Command('k'), "cmd shift");
+    assert!(win.0.find("finder").is_some());
+    assert!(win.state().deep, "from a note it opens reading text");
+    let found = |win: &Window| -> Vec<String> {
+        let all = win.state().model.notes.iter();
+        all.map(|n| n.id.clone()).collect()
+    };
+    win.type_keys("lean oar");
+    let mut ids = found(&win);
+    ids.sort();
+    assert_eq!(ids, ["x.md", "y.md"]);
+    win.press(Key::Command('k'), "cmd shift");
+    assert!(!win.state().deep, "again goes back to names");
+    assert!(found(&win).is_empty());
+    win.send(Key::Escape);
+    win.send(Key::Command('k'));
+    assert!(!win.state().deep, "⌘K keeps to its own setting");
+    win.send(Key::Escape);
+    win.act("all");
+    win.press(Key::Command('k'), "cmd shift");
+    assert!(win.state().finding && win.state().deep);
+    win.type_keys("lean oar");
+    assert_eq!(found(&win).len(), 2);
+}
+#[test]
+fn r_renames_the_note_under_the_cursor_at_home() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.act("open:b.md");
+    win.act("all");
+    // One open in a tab behind, one on screen before, one not open at all.
+    for (old, new) in [("a", "Ferry"), ("b", "Lantern"), ("c", "Tea")] {
+        win.0.update(move |s, _| {
+            let id = format!("{old}.md");
+            s.settings.pin(&id);
+            s.selected = s.model.notes.iter().position(|n| n.id == id)
+        });
+        win.type_keys("r");
+        assert_eq!(win.state().panel, "rename");
+        assert_eq!(win.state().prompt.text, old);
+        win.type_keys(new);
+        win.type_keys("\n");
+        assert!(win.state().panel.is_empty(), "{}", win.state().error);
+        assert_eq!(win.state().model.page, "all");
+        let id = format!("{new}.md");
+        assert!(d.path().join(&id).exists() && !d.path().join(format!("{old}.md")).exists());
+        let at = win.state().selected.unwrap();
+        assert_eq!(win.state().model.notes[at].id, id);
+        assert!(win.state().model.notes[at].pinned);
+    }
+    let tabs: Vec<_> = (0..2).map(|i| win.state().tab_note(i).id.clone()).collect();
+    assert_eq!(tabs, ["Ferry.md", "Lantern.md"]);
+    // A name that is taken says so and changes nothing.
+    win.0
+        .update(|s, _| s.selected = s.model.notes.iter().position(|n| n.id == "Tea.md"));
+    win.type_keys("r");
+    win.type_keys("Ferry\n");
+    assert!(win.state().error.contains("already"));
+    assert!(d.path().join("Tea.md").exists());
+    win.send(Key::Escape);
+    win.send(Key::Escape);
+    // The note still saves under its new name.
+    win.act("open:Lantern.md");
+    win.type_keys("A!\x1b");
+    win.1 += 1.;
+    win.step();
+    let text = fs::read_to_string(d.path().join("Lantern.md")).unwrap();
+    assert!(text.contains('!'), "{text}");
+}
+#[test]
+fn jk_leaves_the_search_field_for_the_results() {
+    let mut win = Window::new();
+    for from in ["home", "note", "pane"] {
+        if from != "home" {
+            win.0.update(|s, _| s.demo_editor());
+            win.step();
+        }
+        if from == "pane" {
+            win.press(Key::Command('d'), "cmd")
+        } else {
+            win.send(Key::Command('k'))
+        }
+        win.type_keys("o");
+        let n = win.0.state.model.notes.len();
+        assert!(n > 3);
+        win.type_keys("jk");
+        assert!(win.0.state.easy, "{from}");
+        assert_eq!(win.0.state.model.query, "o", "the j is taken back");
+        assert_eq!(win.0.state.search.text, "o");
+        win.type_keys("jj");
+        assert_eq!(win.0.state.selected, Some(2));
+        win.type_keys("k");
+        assert_eq!(win.0.state.selected, Some(1));
+        win.type_keys("G");
+        assert_eq!(win.0.state.selected, Some(n - 1));
+        win.type_keys("gz");
+        assert_eq!(win.0.state.selected, Some(0));
+        assert_eq!(
+            win.0.state.search.text, "o",
+            "nothing is typed in Normal mode"
+        );
+        // Back to typing, where a slow j k is two letters.
+        win.type_keys("i");
+        assert!(!win.0.state.easy);
+        win.type_keys("j");
+        win.1 += 1.;
+        win.step();
+        win.type_keys("k");
+        assert_eq!(win.0.state.search.text, "ojk", "{from}");
+        win.send(Key::Backspace);
+        win.send(Key::Backspace);
+        win.type_keys("jk");
+        let id = win.0.state.model.notes[0].id.clone();
+        win.type_keys("l");
+        assert_eq!(win.0.state.model.page, "editor", "{from}");
+        assert_eq!(win.0.state.current.as_ref().unwrap().id, id);
+        assert!(!win.0.state.easy);
+    }
+    // Without Vim keys they are letters.
+    win.0.update(|s, _| {
+        s.settings.vim = false;
+        s.vim.reset(false)
+    });
+    win.send(Key::Command('k'));
+    win.type_keys("jk");
+    assert_eq!(win.0.state.search.text, "jk");
+}
+#[test]
+fn folders_in_sight_answer_to_their_numbers() {
+    let d = tempdir().unwrap();
+    for f in ["Art", "Work/Clients/Old", "Work/Ideas"] {
+        fs::create_dir_all(d.path().join(f)).unwrap();
+        fs::write(d.path().join(f).join("n.md"), "x").unwrap()
+    }
+    let mut win = three(d.path());
+    win.act("all");
+    let at = |win: &Window| win.state().model.folder.clone();
+    for (key, folder) in [
+        ("1", "Art"),
+        // Nothing inside, so its neighbours stay in sight.
+        ("2", "Work"),
+        ("1", "Work/Clients"),
+        ("1", "Work/Clients/Old"),
+        ("9", "Work/Clients/Old"),
+        ("h", "Work/Clients"),
+        ("0", "Work"),
+        ("2", "Work/Ideas"),
+        ("\x1b", "Work"),
+        ("\x1b", ""),
+    ] {
+        win.type_keys(key);
+        assert_eq!(at(&win), folder, "after {key:?}");
+    }
+    win.type_keys("2");
+    let tab = |win: &mut Window| {
+        win.send(Key::Tab);
+        win.state().model.folder.clone()
+    };
+    assert_eq!(tab(&mut win), "Work/Clients");
+    win.act("filter:Work");
+    // The sidebar shows the same ones in place.
+    win.type_keys("s");
+    assert!(win.state().settings.sidebar);
+    assert!(win.0.find("side-Work/Clients").is_some());
+    assert!(win.0.find("side-Work/Clients/Old").is_none());
+    win.press(Key::Text("s".into()), "cmd ctrl");
+    assert!(!win.state().settings.sidebar);
+}
+#[test]
+fn a_sidebar_without_room_says_so() {
+    let mut win = Window::new();
+    win.0.update(|s, _| s.settings.sidebar = false);
+    win.send(Key::Command('\\'));
+    assert!(win.0.state.toast.as_ref().unwrap().0.contains("wider"));
+}
+#[test]
+fn a_picture_keeps_the_width_it_is_given() {
+    use crate::pictures::{embeds, fit, with_width};
+    for (md, wide, out) in [
+        ("![A](a.png)", Some(320), "![A|320](a.png)"),
+        ("![A|320](a.png)", Some(90), "![A|90](a.png)"),
+        ("![A|320](a.png)", None, "![A](a.png)"),
+        ("![](a.png)", Some(90), "![|90](a.png)"),
+        ("![a|b](a.png)", Some(90), "![a|b|90](a.png)"),
+        ("![[a.png]]", Some(90), "![[a.png|90]]"),
+        ("![[a.png|90]]", None, "![[a.png]]"),
+        (
+            "![[a.png|By the sea]]",
+            Some(90),
+            "![[a.png|By the sea|90]]",
+        ),
+    ] {
+        assert_eq!(with_width(md, wide), out);
+        let e = embeds(out).next().unwrap();
+        assert_eq!(e.wide, wide.map(|w| w as f32), "{out}");
+        assert_eq!(e.at, 0..out.len());
+        assert_eq!(e.file, "a.png")
+    }
+    assert_eq!(fit((1000., 2000.), None, 700.), (230., 460.));
+    assert_eq!(fit((1000., 2000.), Some(600.), 700.), (600., 1200.));
+    assert_eq!(fit((100., 50.), None, 700.), (100., 50.));
+    assert_eq!(fit((100., 50.), Some(900.), 700.), (700., 350.));
+}
+#[test]
+fn a_picture_is_resized_by_its_edge_and_by_keys() {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.demo_editor();
+        let file = std::path::PathBuf::from("/sample/moon.jpg");
+        s.pics.put(&file, false, sample());
+        s.found.insert(("Travel".into(), "moon.jpg".into()), file);
+        s.edit = TextEdit::new("Hi\n\n![Moon](moon.jpg)\n\nBye");
+        s.edit.set_caret(0);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    let text = |win: &Window| win.0.state.edit.text.clone();
+    for reading in [false, true] {
+        win.0.update(move |s, tx| {
+            s.reading = reading;
+            s.resize_picture(4, Some(300.), tx)
+        });
+        win.step();
+        win.step();
+        assert!(text(&win).contains("![Moon|300](moon.jpg)"));
+        assert!(win.0.find("picture-4").is_some());
+        let (x, y) = win.0.find("grip-4").unwrap();
+        win.0.pointer_down(x, y);
+        win.step();
+        for i in 1..=5 {
+            win.0.pointer_move(x + i as f32 * 20., y);
+            win.step();
+        }
+        assert!(win.0.state.sizing.is_some());
+        assert!(text(&win).contains("|300]"), "written once it is let go");
+        win.0.pointer_up(x + 100., y);
+        win.step();
+        assert!(text(&win).contains("|400]"), "{}", text(&win));
+        assert!(win.0.state.sizing.is_none());
+        assert_eq!(win.0.state.edit.focus, 0, "the cursor stays where it was");
+        assert!(text(&win).ends_with("\n\nBye"));
+    }
+    win.0.update(|s, _| s.reading = false);
+    win.step();
+    win.type_keys("jj");
+    win.type_keys("-");
+    assert!(text(&win).contains("|348]"), "{}", text(&win));
+    win.type_keys("+=");
+    assert!(text(&win).contains("![Moon](moon.jpg)"));
+    win.type_keys("u");
+    assert!(text(&win).contains("|400]"), "{}", text(&win));
+}
+#[test]
+fn every_picture_of_a_long_note_stays() {
+    let d = tempdir().unwrap();
+    let root = d.path();
+    // Two by one pixels, as a BMP.
+    let mut bmp = b"BM".to_vec();
+    for n in [62u32, 0, 54, 40, 2, 1, 0x0018_0001, 0, 8, 0, 0, 0, 0] {
+        bmp.extend(n.to_le_bytes())
+    }
+    bmp.extend([9; 8]);
+    let mut text = String::from("# Many\n\n");
+    for i in 0..40 {
+        fs::write(root.join(format!("{i}.bmp")), &bmp).unwrap();
+        text += &format!("![]({i}.bmp)\n\n")
+    }
+    fs::write(root.join("many.md"), text).unwrap();
+    let mut win = three(root);
+    win.act("open:many.md");
+    let ready = |win: &Window| {
+        (0..40)
+            .filter(|i| {
+                matches!(
+                    win.state().look("", &format!("{i}.bmp")),
+                    Some(crate::pictures::Look::Ready(_))
+                )
+            })
+            .count()
+    };
+    for _ in 0..100 {
+        win.step();
+        if ready(&win) == 40 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20))
+    }
+    assert_eq!(ready(&win), 40);
+    win.act("reading");
+    win.0.update(|s, _| s.load_images());
+    assert_eq!(ready(&win), 40);
 }
 #[test]
 fn panes_glide_into_place() {

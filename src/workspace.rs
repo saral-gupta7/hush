@@ -123,7 +123,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         // Pointer toggles get their short spring, and panes glide. Navigation lands at once.
         let panes = match cmd {
-            "open" | "new" | "create" => s.splitting.is_some(),
+            "pane-right" | "pane-down" => true,
+            "find" | "close" => s.splitting.is_some(),
             "pane-close" | "close-tab" | "quit" => s.panes.split(),
             _ => false,
         };
@@ -134,6 +135,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     "glass"
                         | "motion"
                         | "inside"
+                        | "deep"
+                        | "hush"
                         | "vim"
                         | "sync"
                         | "counts"
@@ -314,6 +317,19 @@ fn inside(content: &str, re: &regex::Regex) -> Option<(String, Vec<[usize; 2]>)>
         vec![[at, at + m.len()]],
     ))
 }
+/// Several words that are all in a note, though not next to each other: the line with the first.
+fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
+    let mut words = q.split_whitespace().filter_map(|w| {
+        regex::RegexBuilder::new(&regex::escape(w))
+            .case_insensitive(true)
+            .build()
+            .ok()
+    });
+    let first = inside(content, &words.next()?)?;
+    let mut rest = words.peekable();
+    rest.peek()?;
+    rest.all(|re| re.is_match(content)).then_some(first)
+}
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
@@ -336,7 +352,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("zoom-reset", "Actual size"),
     ("larger", "Larger note text"),
     ("smaller", "Smaller note text"),
-    ("inside", "Toggle search inside notes"),
+    ("deep", "Search inside notes"),
     ("close-tab", "Close tab"),
     ("only-tab", "Close other tabs"),
     ("next-tab", "Next tab"),
@@ -348,7 +364,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("weather", "Toggle weather on home"),
     ("blink", "Toggle the blinking cursor"),
     ("motion", "Toggle animations"),
-    ("hush", "Hush"),
+    ("hush", "Only the page"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
@@ -359,7 +375,29 @@ const COMMANDS: &[(&str, &str)] = &[
     ("keys", "Keyboard shortcuts"),
     ("more", "Settings"),
 ];
+/// The folder a folder is in.
+pub fn parent(folder: &str) -> &str {
+    folder.rsplit_once('/').map_or("", |x| x.0)
+}
 impl State {
+    /// The folders in sight on home: one folder and what is right inside it. That is the open folder,
+    /// or the one around it when the open one holds no others.
+    pub fn rail(&self) -> (&str, Vec<&str>) {
+        let of = |base: &str| -> Vec<&str> {
+            self.library
+                .folders
+                .iter()
+                .map(String::as_str)
+                .filter(|f| !f.is_empty() && parent(f) == base)
+                .collect()
+        };
+        let open = self.model.folder.as_str();
+        let inner = of(open);
+        if inner.is_empty() && !open.is_empty() {
+            return (parent(open), of(parent(open)));
+        }
+        (open, inner)
+    }
     pub fn open_files(&mut self, paths: &[PathBuf], tx: &mut Tx) {
         if self.demo || !self.flush() {
             return;
@@ -452,7 +490,7 @@ impl State {
                 .collect()
         } else {
             let mut found = Vec::new();
-            let text = (self.settings.inside && q.chars().count() > 1)
+            let text = (self.deep && q.chars().count() > 1)
                 .then(|| {
                     regex::RegexBuilder::new(&regex::escape(&q))
                         .case_insensitive(true)
@@ -477,9 +515,14 @@ impl State {
                 let (score, hits) = if q.is_empty() {
                     (0, vec![])
                 } else {
-                    // File names first. Text inside notes only counts when that is switched on.
-                    line = text.as_ref().and_then(|re| inside(&n.content, re));
-                    match fuzzy(&n.title, &q) {
+                    // Names answer to letters in order. When text counts too, they have to hold the
+                    // words themselves, or stray letters would bury the notes that do.
+                    line = text.as_ref().and_then(|re| {
+                        inside(&n.content, re).or_else(|| scattered(&n.content, &q))
+                    });
+                    let title = n.title.to_lowercase();
+                    let named = text.is_none() || q.split_whitespace().all(|w| title.contains(w));
+                    match named.then(|| fuzzy(&n.title, &q)).flatten() {
                         Some(found) => found,
                         None if line.is_some() => (i32::MIN, vec![]),
                         None => continue,
@@ -847,37 +890,46 @@ impl State {
         let done = if name.is_empty() || same || !self.flush() {
             Ok(())
         } else {
-            self.rename_current(&name)
+            let id = self
+                .current
+                .as_ref()
+                .map_or(String::new(), |n| n.id.clone());
+            self.rename_note(&id, &name).map(|_| ())
         };
         self.reset_title();
         done
     }
-    fn rename_current(&mut self, name: &str) -> std::io::Result<()> {
-        let Some(n) = self.current.clone() else {
-            return Ok(());
-        };
+    /// Give a note's file another name, wherever the note is open. Returns its new id.
+    fn rename_note(&mut self, id: &str, name: &str) -> std::io::Result<String> {
+        let live = self.current.as_ref().is_some_and(|n| n.id == id);
         if self.demo {
-            if let Some(n) = &mut self.current {
+            if let Some(n) = self.current.as_mut().filter(|_| live) {
                 n.title = name.into()
             }
-            return Ok(());
+            return Ok(id.into());
         }
         let root = self.settings.root.clone();
-        let renamed = vault::rename(&root, &n.id, name).map_err(|e| {
+        let renamed = vault::rename(&root, id, name).map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
                 std::io::Error::other(format!("There is already a note called “{name}” here."))
             } else {
                 e
             }
         })?;
-        self.moved(&n.id, &renamed.id);
-        self.auto = None;
-        self.library.notes.retain(|x| x.id != n.id);
+        self.moved(id, &renamed.id);
+        self.library.notes.retain(|x| x.id != id);
         self.library.notes.push(renamed.clone());
-        self.current = Some(renamed);
+        for t in self.tabs.iter_mut().filter(|t| t.note.id == id) {
+            t.note = renamed.clone()
+        }
+        let new = renamed.id.clone();
+        if live {
+            self.auto = None;
+            self.current = Some(renamed)
+        }
         self.last_write = Some(std::time::Instant::now());
         self.refresh();
-        Ok(())
+        Ok(new)
     }
     /// The field that takes typing on the page as it stands.
     fn wants_focus(&self) -> Option<&'static str> {
@@ -958,9 +1010,10 @@ impl State {
         self.end_framing(true);
         self.finding = false;
         if page != "finder" {
-            self.splitting = None;
             self.model.query.clear()
         }
+        self.drop_split();
+        self.easy = false;
         self.model.page = page.into();
         self.refresh();
         match page {
@@ -1028,7 +1081,10 @@ impl State {
         match cmd {
             "sidebar" => {
                 self.settings.sidebar = !self.settings.sidebar;
-                self.persist()
+                self.persist();
+                if self.settings.sidebar && self.size.get().0 < crate::sidebar::WINDOW {
+                    self.notify("The sidebar needs a wider window", tx)
+                }
             }
             "pane-right" | "pane-down" => self.choose_split(cmd == "pane-down", tx)?,
             "pane-close" => self.close_pane(tx),
@@ -1137,7 +1193,13 @@ impl State {
             }
             "tab" => {
                 if let Ok(i) = id.parse::<usize>() {
-                    self.show_tab(i.min(self.tabs.len().saturating_sub(1)), tx)
+                    let i = i.min(self.tabs.len().saturating_sub(1));
+                    // While a new pane is choosing, a tab is a choice.
+                    if self.splitting.is_some() {
+                        let id = self.tab_note(i).id.clone();
+                        return self.dispatch(&format!("open:{id}"), tx);
+                    }
+                    self.show_tab(i, tx)
                 }
             }
             "next-tab" | "prev-tab" => {
@@ -1204,8 +1266,13 @@ impl State {
             }
             "day" => self.show_day(id.parse().ok()),
             "hush" => {
-                let on = !self.hushed();
-                self.hush(on && self.model.page == "editor")
+                self.hush(false);
+                if self.model.page == "editor" {
+                    self.bare = !self.bare;
+                    if self.bare {
+                        self.notify("Only the page   ⌘. brings the rest back", tx)
+                    }
+                }
             }
             "auto-hush" => {
                 self.settings.hush = !self.settings.hush;
@@ -1215,13 +1282,24 @@ impl State {
                 self.settings.motion = !self.settings.motion;
                 self.persist()
             }
+            // The setting is what ⌘K does. ⇧⌘K always reads the text, and switches a search over.
             "inside" => {
                 self.settings.inside = !self.settings.inside;
-                self.persist();
-                self.refresh()
+                self.persist()
+            }
+            "deep" => {
+                if self.model.page == "finder" || self.finding {
+                    self.deep = !self.deep;
+                    self.refresh()
+                } else {
+                    self.panel.clear();
+                    self.dispatch("find", tx)?;
+                    self.deep = true
+                }
             }
             "unfind" => {
                 self.finding = false;
+                self.easy = false;
                 self.model.query.clear();
                 self.refresh()
             }
@@ -1254,6 +1332,8 @@ impl State {
                     return self.dispatch("unfind", tx);
                 }
                 self.finding = true;
+                self.deep = self.settings.inside;
+                self.easy = false;
                 self.search = TextEdit::new(id);
                 self.search.set_caret(id.len());
                 self.model.query = id.into();
@@ -1261,6 +1341,7 @@ impl State {
                 tx.scroll_to_instant("entries", 0., 0.)
             }
             "find" if self.model.page != "finder" => {
+                self.deep = self.settings.inside;
                 self.previous = self.model.page.clone();
                 self.search = TextEdit::new(id);
                 self.search.set_caret(id.len());
@@ -1295,11 +1376,8 @@ impl State {
                     self.dispatch(if self.finding { "unfind" } else { "close" }, tx)?;
                     return self.dispatch(command, tx);
                 }
-                let split = self.splitting.take();
                 if let Some(n) = self.library.notes.iter().find(|n| n.id == id).cloned() {
-                    if let Some(below) = split {
-                        self.split_pane(below, tx)
-                    }
+                    self.fill_split(id);
                     if self
                         .current
                         .as_ref()
@@ -1323,9 +1401,8 @@ impl State {
                 } else {
                     String::new()
                 };
-                if let Some(below) = self.splitting.take() {
-                    self.split_pane(below, tx)
-                }
+                // A note begun in a new pane belongs there.
+                self.fill_split("new");
                 self.new_note(&title, &format!("# {title}\n\n"), tx)?
             }
             "pinNote" | "pin" => {
@@ -1454,15 +1531,21 @@ impl State {
                     tx.scroll_into_view(format!("entry-{i}"))
                 }
             }
+            "folder-up" => {
+                self.model.folder = parent(&self.model.folder).to_owned();
+                self.refresh()
+            }
+            "folder-at" => {
+                let n = id.parse::<usize>().unwrap_or(0);
+                if let Some(f) = self.rail().1.get(n.wrapping_sub(1)).map(|f| f.to_string()) {
+                    self.model.folder = f;
+                    self.refresh()
+                }
+            }
             "next-folder" | "prev-folder" => {
-                let mut all = vec![String::new()];
-                all.extend(
-                    self.library
-                        .folders
-                        .iter()
-                        .filter(|f| !f.contains('/'))
-                        .cloned(),
-                );
+                let (base, inner) = self.rail();
+                let mut all = vec![base.to_owned()];
+                all.extend(inner.into_iter().map(str::to_owned));
                 let i = all
                     .iter()
                     .position(|f| *f == self.model.folder)
@@ -1477,16 +1560,22 @@ impl State {
                 self.title.set_selection(0, self.title.text.len());
                 tx.focus("title", false)
             }
-            "rename" | "mkdir" => {
-                self.panel = cmd.into();
-                self.prompt = TextEdit::new(if cmd == "rename" {
-                    self.current
-                        .as_ref()
-                        .map(|n| n.id.rsplit('/').next().unwrap().trim_end_matches(".md"))
-                        .unwrap_or("")
-                } else {
-                    ""
-                });
+            "rename" | "rename-note" | "mkdir" => {
+                // From home it is the chosen note, whether or not it is open.
+                let id = match cmd {
+                    "rename" => self.current.as_ref(),
+                    "rename-note" => self.chosen().filter(|n| !n.id.starts_with(':')),
+                    _ => None,
+                }
+                .map(|n| n.id.clone());
+                if cmd != "mkdir" && id.is_none() {
+                    return Ok(());
+                }
+                let name = id.as_deref().unwrap_or("");
+                let name = name.rsplit('/').next().unwrap().trim_end_matches(".md");
+                self.prompt = TextEdit::new(name);
+                self.panel = if cmd == "mkdir" { cmd } else { "rename" }.into();
+                self.target = id.map(|id| (false, id));
                 self.prompt.set_selection(0, self.prompt.text.len());
                 tx.focus("prompt", false)
             }
@@ -1506,8 +1595,27 @@ impl State {
                     }
                     "rename" if !name.is_empty() => {
                         let name = name.to_owned();
-                        self.rename_current(&name)?;
-                        self.goto("editor", tx)
+                        let Some((_, id)) = self.target.take() else {
+                            self.panel.clear();
+                            return Ok(());
+                        };
+                        let new = match self.rename_note(&id, &name) {
+                            Ok(new) => new,
+                            Err(e) => {
+                                // The panel stays, so another name can be tried.
+                                self.target = Some((false, id));
+                                return Err(e);
+                            }
+                        };
+                        if self.model.page == "editor" {
+                            return Ok(self.goto("editor", tx));
+                        }
+                        self.panel.clear();
+                        self.refresh();
+                        self.selected = self.model.notes.iter().position(|n| n.id == new);
+                        if let Some(i) = self.selected {
+                            tx.scroll_into_view(format!("entry-{i}"))
+                        }
                     }
                     "delete" => {
                         let Some((folder, id)) = self.target.take() else {
@@ -1836,6 +1944,64 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     false
 }
+/// Vim in the search field: `jk` typed quickly leaves the text for the results, which then move with
+/// the usual keys. `i` goes back to typing.
+fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    const QUICK: f64 = 0.35;
+    let list = if s.finding { "entry" } else { "match" };
+    let half = match (&e.key, e.mods.ctrl && !e.mods.cmd) {
+        (Key::Text(t), true) if t == "d" => 8,
+        (Key::Text(t), true) if t == "u" => -8,
+        _ => 0,
+    };
+    let last = s.model.notes.len().saturating_sub(1);
+    let mut jump = |s: &mut State, i: usize| {
+        if !s.model.notes.is_empty() {
+            s.selected = Some(i);
+            tx.instant();
+            tx.scroll_into_view(format!("{list}-{i}"))
+        }
+        true
+    };
+    if half != 0 {
+        let at = s.selected.unwrap_or(0) as isize + half;
+        return jump(s, at.clamp(0, last as isize) as usize);
+    }
+    let Some(key) = text_key(e) else {
+        return false;
+    };
+    if !s.easy {
+        let now = tx.clock();
+        let quick = s.last_j.take().is_some_and(|t| now - t <= QUICK);
+        let at = s.search.focus;
+        if key == "k" && quick && s.search.text[..at].ends_with('j') {
+            s.search.set_selection(at - 1, at);
+            s.search.insert("");
+            s.model.query = s.search.text.clone();
+            s.refresh();
+            s.easy = true;
+            tx.instant();
+            return true;
+        }
+        if key == "j" {
+            s.last_j = Some(now)
+        }
+        return false;
+    }
+    let at = s.selected.unwrap_or(0);
+    match key {
+        "j" => return jump(s, if at >= last { 0 } else { at + 1 }),
+        "k" => return jump(s, if at == 0 { last } else { at - 1 }),
+        "g" => return jump(s, 0),
+        "G" => return jump(s, last),
+        "l" | "o" => s.act("open"),
+        "p" => s.act("pinNote"),
+        "q" => s.act(if s.finding { "unfind" } else { "close" }),
+        "i" | "a" | "A" | "I" | "/" => s.easy = false,
+        _ => {}
+    }
+    true
+}
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
     if s.record(e, tx) || s.error.is_empty() && (s.framing_key(e) || pane_key(s, e)) {
@@ -1903,6 +2069,9 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let finding = s.model.page == "all" && s.finding;
     let all = s.model.page == "all" && !finding;
     let editor = s.model.page == "editor";
+    if (finder || finding) && s.settings.vim && easy_keys(s, e, tx) {
+        return true;
+    }
     // ⌘ zooms the whole app, ⌃ only the note's text.
     let (size_key, whole) = match key {
         Key::Command(c) => (c.to_string(), !e.mods.ctrl),
@@ -1940,7 +2109,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if editor && e.is_command('l') {
         if shift { "outline" } else { "checkbox" }
     } else if e.is_command('k') && shift {
-        "inside"
+        "deep"
     } else if e.is_command('k') || e.is_command('t') && !shift {
         "find"
     } else if *key == Key::Tab && e.mods.ctrl
@@ -1970,6 +2139,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if whole { "zoom-reset" } else { "reset-size" }
     } else if e.is_command('n') {
         "new"
+    } else if e.mods.ctrl && (e.is_command('s') || held && size_key == "s") {
+        "sidebar"
     } else if e.is_command('s') {
         "save"
     } else if e.is_command('t') && shift {
@@ -2022,6 +2193,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             (_, Some("t")) => "theme",
             (_, Some("f")) => "folder",
             (_, Some("d")) => "delete-note",
+            (_, Some("r")) => "rename-note",
+            (_, Some("s")) => "sidebar",
             (_, Some("o" | "l")) => "open",
             (_, Some("g")) => "top",
             (_, Some("G")) => "bottom",
@@ -2035,7 +2208,16 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
                 }
             }
             (Key::Escape, _) if s.only.is_some() => "day",
-            (Key::Escape, _) if !s.model.folder.is_empty() => "filter:",
+            (Key::Escape | Key::Backspace, _) | (_, Some("h" | "0"))
+                if !s.model.folder.is_empty() =>
+            {
+                "folder-up"
+            }
+            // The folders in sight, by their numbers.
+            (_, Some(n)) if n.parse::<usize>().is_ok_and(|n| n > 0) => {
+                s.act(&format!("folder-at:{n}"));
+                return true;
+            }
             _ => "",
         }
     } else if editor && *key == Key::Escape && s.reading {

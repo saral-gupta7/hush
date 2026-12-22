@@ -17,10 +17,15 @@ pub struct Hush {
 impl State {
     /// Whether everything but the note has faded.
     pub fn hushed(&self) -> bool {
-        self.hushing.on
-            && self.model.page == "editor"
-            && self.panel.is_empty()
-            && self.error.is_empty()
+        self.alone()
+            || self.hushing.on
+                && self.model.page == "editor"
+                && self.panel.is_empty()
+                && self.error.is_empty()
+    }
+    /// Whether the page was asked to stand alone. It does until it is asked not to.
+    pub fn alone(&self) -> bool {
+        self.bare && self.base() == "editor"
     }
     /// A key was typed into the note.
     pub fn typed(&mut self, now: f64) {

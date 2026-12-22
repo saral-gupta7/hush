@@ -3,13 +3,15 @@
 use super::*;
 
 pub const WIDE: f32 = 224.;
+/// The narrowest window with room for it.
+pub const WINDOW: f32 = 820.;
 /// Notes listed under Recent.
 const RECENT: usize = 40;
 const PINNED: usize = 12;
 impl State {
     /// Whether the sidebar is on screen in a window this wide.
     pub fn framed(&self, w: f32) -> bool {
-        self.settings.sidebar && w >= 820.
+        self.settings.sidebar && w >= WINDOW && !self.alone()
     }
     /// Collect what the sidebar lists. Runs with every refresh, not every frame.
     pub fn index(&mut self) {
@@ -26,7 +28,7 @@ impl State {
             .library
             .folders
             .iter()
-            .filter(|f| !f.contains('/'))
+            .filter(|f| !f.is_empty())
             .map(|f| {
                 let n = self
                     .library
@@ -49,23 +51,33 @@ fn heading(name: &str, p: Palette) -> El {
         .items_center()
         .child(eyebrow(name, p))
 }
-fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
+/// A folder, as far in as it is deep, with its number when home can go there by one.
+fn folder(s: &State, name: &str, count: usize, key: Option<usize>, p: Palette) -> El {
     let on = s.base() == "all" && s.model.folder == name;
     let act = format!("filter:{name}");
-    let shown = if name.is_empty() { "All notes" } else { name };
+    let shown = match name {
+        "" => "All notes",
+        name => name.rsplit('/').next().unwrap_or(name),
+    };
+    let deep = name.matches('/').count().min(4) as f32;
     let mut r = row()
         .key(format!("side-{name}"))
         .role("button")
         .label(format!("Show {shown}"))
         .w_full()
         .h(30.)
-        .px(12.)
+        .pl(12. + deep * 14.)
+        .pr(12.)
         .gap(10.)
         .radius(6.)
         .items_center()
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
-        .on_press(move |s: &mut State| s.act(&act))
+        .on_press(move |s: &mut State| s.act(&act));
+    if let Some(key) = key {
+        r = r.child(code(key.to_string(), 11., p.soft.alpha(0.6)).w(8.))
+    }
+    r = r
         .child(
             label(shown, 13., 460., if on { p.ink } else { p.body })
                 .grow(1.)
@@ -76,6 +88,20 @@ fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
         r = r.fill(p.ink.alpha(0.07))
     }
     r
+}
+/// The folders to list: those at the top, and under each one on the way to the open folder, its own.
+fn tree<'a>(s: &'a State, open: &str) -> Vec<&'a (String, usize)> {
+    fn under<'a>(s: &'a State, base: &str, open: &str, out: &mut Vec<&'a (String, usize)>) {
+        for f in s.counts.iter().filter(|f| workspace::parent(&f.0) == base) {
+            out.push(f);
+            if std::path::Path::new(open).starts_with(&f.0) {
+                under(s, &f.0, open, out)
+            }
+        }
+    }
+    let mut out = vec![];
+    under(s, "", open, &mut out);
+    out
 }
 /// A note by name.
 fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
@@ -113,9 +139,12 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
             .px(8.)
             .pt(10.)
             .pb(16.)
-            .child(folder(s, "", s.library.notes.len(), p));
-    for (name, count) in &s.counts {
-        list = list.child(folder(s, name, *count, p))
+            .child(folder(s, "", s.library.notes.len(), None, p));
+    let near = if open { vec![] } else { s.rail().1 };
+    let at = if open { "" } else { s.model.folder.as_str() };
+    for (name, count) in tree(s, at) {
+        let key = near.iter().position(|f| f == name).map(|i| i + 1);
+        list = list.child(folder(s, name, *count, key.filter(|k| *k < 10), p))
     }
     for (kind, title, notes) in [
         ("pinned", "Pinned", &s.shelf),

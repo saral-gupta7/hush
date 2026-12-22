@@ -231,8 +231,19 @@ pub struct State {
     calm: bool,
     /// Paintings, skies and weather.
     easel: worlds::Easel,
-    /// The finder is choosing a note for a new pane, below this one or beside it.
-    splitting: Option<bool>,
+    /// A new pane is choosing its note. Holds the pane it was split from.
+    splitting: Option<(usize, usize)>,
+    /// This search reads the text of notes as well as their names.
+    deep: bool,
+    /// The search field is in Normal mode, and when its last `j` was typed.
+    easy: bool,
+    last_j: Option<f64>,
+    /// Only the page: no bars, sidebar or art until it is asked for again.
+    bare: bool,
+    /// The window as it was last drawn.
+    size: std::cell::Cell<(f32, f32)>,
+    /// A picture being resized: where it is in the text, and its width before and now.
+    sizing: Option<(usize, f32, f32)>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
     dark: bool,
     stirred: (f64, usize, usize),
@@ -373,7 +384,9 @@ impl State {
 }
 /// A picture for the sample pages: light falling across a wall.
 fn sample() -> Pixels {
-    let (w, h) = (1200u32, 500u32);
+    sample_of(1200, 500)
+}
+fn sample_of(w: u32, h: u32) -> Pixels {
     let data = (0..w * h)
         .flat_map(|i| {
             let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
@@ -782,7 +795,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     // What stands at the right end, by how much room there is.
     let field = editor && w >= 700.;
     let tail = match (editor, field) {
-        (true, true) => 228.,
+        (true, true) => 172.,
         (true, false) => 76.,
         _ => 126.,
     };
@@ -840,7 +853,25 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         end.child(pill("new", "New note", "⌘N").on_press(|s: &mut State| s.act("new")))
     } else {
         let find = if field {
-            pill("bar-find", "Find a note", "⌘K").w(174.)
+            // A line and not a slab: what is behind it stays in view.
+            row()
+                .key("bar-find")
+                .role("button")
+                .label("Find a note")
+                .h(28.)
+                .pl(9.)
+                .pr(4.)
+                .gap(8.)
+                .radius(8.)
+                .items_center()
+                .fill(p.bg.alpha(0.28))
+                .border(1., p.ink.alpha(0.11))
+                .hover_border(p.ink.alpha(0.24))
+                .press_scale(0.97)
+                .motion(tok::motion::SNAPPY)
+                .child(icon(&FIND, 13.).color(p.soft))
+                .child(label("Find", 12.5, 460., p.body).pr(10.))
+                .child(keycap("⌘K", p))
         } else {
             tool(&FIND, "bar-find", "Find a note  ⌘K")
         };
@@ -879,6 +910,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         cx.time_scale(8.)
     }
     let (w, h) = cx.window_size();
+    s.size.set((w, h));
     s.easel.front.set(cx.window_focused());
     s.easel.dense.set(cx.env().scale >= 1.5);
     let bar = (44. / zoom).max(34.);
@@ -888,7 +920,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         sidebar::frame(s, p, (w, h), bar)
     };
-    if s.model.page == "finder" {
+    if s.model.page == "finder" && s.splitting.is_none() {
         root = finder::notes(s, root, p, w, h)
     }
     // The first real movement of the pointer brings everything back.
@@ -961,7 +993,7 @@ pub fn spec() -> AppSpec<State> {
             // Three-digit line numbers beside a match far down a note.
             ("deep", |s| {
                 *s = State::demo();
-                s.settings.inside = true;
+                s.deep = true;
                 let mut n = s.library.notes[1].clone();
                 let lines: Vec<String> = (1..240)
                     .map(|i| match i {
@@ -1014,7 +1046,7 @@ pub fn spec() -> AppSpec<State> {
             }),
             ("inside", |s| {
                 *s = State::demo();
-                s.settings.inside = true;
+                s.deep = true;
                 s.model.page = "finder".into();
                 s.previous = "all".into();
                 s.search = TextEdit::new("tea");
@@ -1071,6 +1103,48 @@ pub fn spec() -> AppSpec<State> {
             ("splits", |s| {
                 *s = State::demo();
                 s.demo_splits(&[&[0], &[2, 3]])
+            }),
+            ("choosing", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.demo_choose(false)
+            }),
+            ("nested", |s| {
+                *s = State::demo();
+                s.library.folders.extend([
+                    "Work/Clients".into(),
+                    "Work/Ideas".into(),
+                    "Work/Talks".into(),
+                ]);
+                s.model.page = "all".into();
+                s.model.folder = "Work".into();
+                s.refresh()
+            }),
+            ("nested-sidebar", |s| {
+                *s = State::demo();
+                s.library.folders.extend([
+                    "Work/Clients".into(),
+                    "Work/Ideas".into(),
+                    "Work/Talks".into(),
+                ]);
+                s.model.page = "all".into();
+                s.model.folder = "Work".into();
+                s.settings.sidebar = true;
+                s.refresh()
+            }),
+            ("easy", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.previous = "editor".into();
+                s.model.page = "finder".into();
+                s.easy = true;
+                s.refresh();
+                s.choose(2)
+            }),
+            ("alone", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.bare = true
             }),
             ("six", |s| {
                 *s = State::demo();
@@ -1138,6 +1212,22 @@ pub fn spec() -> AppSpec<State> {
                     "# The river at night\n\nThe lanterns came on one by one.\n\n![Moon over the river|460](moon.jpg)\n\nWe stayed until the last boat.\n\n![[moon.jpg]]\n\nA missing one stays as text: ![Gone](gone.png)\n",
                 );
                 s.edit.set_caret(s.edit.text.find("![Moon").unwrap());
+            }),
+            // A long note being read, with pictures all the way down.
+            ("gallery", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                let mut text = String::from("# The river at night\n\n");
+                for i in 0..30 {
+                    let file = std::path::PathBuf::from(format!("/sample/{i}.jpg"));
+                    s.pics.put(&file, false, sample_of(1400, 700 + i % 3 * 100));
+                    s.found.insert(("Travel".into(), format!("{i}.jpg")), file);
+                    text += &format!(
+                        "## Part {i}\n\nThe lanterns came on one by one, and the river turned into a long ribbon of broken orange light.\n\n![Picture {i}]({i}.jpg)\n\n- A line about it\n- And another\n\n"
+                    )
+                }
+                s.edit = TextEdit::new(text);
+                s.reading = true
             }),
             ("missing", |s| {
                 *s = State::demo();

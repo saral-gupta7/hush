@@ -188,57 +188,11 @@ fn preview(n: &Note, find: Option<&regex::Regex>, p: Palette) -> El {
         .child(content)
         .scroll(ScrollSpec::default())
 }
-pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
+/// What was found, or the offer to start it.
+fn results(s: &State, room: f32, p: Palette) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');
-    // Centred both ways, keys included.
-    let width = (w - 48.).min(940.);
-    let height = (h - 170.).clamp(240., 580.);
-    let y = ((h - height - 32.) * 0.5).max(46.);
-    let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
-    let left = if show { (width * 0.62).round() } else { width };
-    let total = s.library.notes.len();
-    let count = if command {
-        format!("{}", m.notes.len())
-    } else {
-        format!("{}/{}", m.notes.len(), total)
-    };
-    let placeholder = if command {
-        "command…"
-    } else if let Some(below) = s.splitting {
-        if below {
-            "open below…"
-        } else {
-            "open on the right…"
-        }
-    } else if s.settings.inside {
-        "name or text…"
-    } else {
-        "note name…"
-    };
-    let field = crate::library::query(s, "query", placeholder, 13., p);
-    let prompt = row()
-        .h(42.)
-        .w_full()
-        .pl(16.)
-        .pr(10.)
-        .gap(9.)
-        .items_center()
-        .child(text("❯").font(mono(14., 700.)).color(p.accent))
-        .child(field.h(17.2))
-        .child(code(count, 11., p.soft))
-        .child(crate::library::inside(s, p))
-        .child(
-            button(
-                icon(&SPLIT, 15.).color(if m.preview { p.accent } else { p.soft }),
-                "split",
-                "Toggle preview  ⌘\\",
-                p,
-            )
-            .h(22.)
-            .px(5.),
-        );
-    let list = if m.notes.is_empty() {
+    if m.notes.is_empty() {
         let q = m.query.trim();
         col()
             .w_full()
@@ -286,11 +240,101 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
                         m.notes.len(),
                         TALL,
                         |_: &State, i| format!("match-{i}").into(),
-                        move |s: &State, i| result(s, i, left, p),
+                        move |s: &State, i| result(s, i, room, p),
                     ),
             )
+    }
+}
+fn press(k: &str, what: &str, p: Palette) -> El {
+    row()
+        .gap(7.)
+        .items_center()
+        .child(chord(k, 11., p.body))
+        .child(code(what, 11.5, p.soft))
+}
+/// What an empty pane shows: a line to type in and the notes, set like a page and not like a window.
+pub fn chooser(s: &State, p: Palette, w: f32, h: f32) -> El {
+    let gutter = if w < 420. { 18. } else { 40. };
+    let room = (w - gutter * 2.).min(520.);
+    let field = crate::library::query(s, "query", "Open a note here", 16., p);
+    let mut keys = row().h(34.).w_full().px(10.).gap(18.).items_center();
+    keys = if s.easy {
+        keys.child(press("j k", "move", p))
+            .child(press("i", "type", p))
+    } else {
+        keys.child(press("↵", "open", p))
+            .child(press("⌘N", "new", p))
     };
-    let results = pane(
+    if room > 280. {
+        keys = keys.child(press("esc", "close", p))
+    }
+    row().key("chooser").size(w, h).justify_center().child(
+        col()
+            .w(room)
+            .h_full()
+            .pt(if h < 260. { 14. } else { 26. })
+            .child(
+                row()
+                    .w_full()
+                    .h(40.)
+                    .px(10.)
+                    .gap(10.)
+                    .items_center()
+                    .child(crate::library::sigil(s, p))
+                    .child(field.h(21.2))
+                    .child(crate::library::inside(s, p)),
+            )
+            .child(el().w_full().h(1.).fill(p.line))
+            .child(results(s, room, p))
+            .child(keys),
+    )
+}
+pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
+    let m = &s.model;
+    let command = m.query.starts_with('>');
+    // Centred both ways, keys included.
+    let width = (w - 48.).min(940.);
+    let height = (h - 170.).clamp(240., 580.);
+    let y = ((h - height - 32.) * 0.5).max(46.);
+    let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
+    let left = if show { (width * 0.62).round() } else { width };
+    let total = s.library.notes.len();
+    let count = if command {
+        format!("{}", m.notes.len())
+    } else {
+        format!("{}/{}", m.notes.len(), total)
+    };
+    let placeholder = if command {
+        "command…"
+    } else if s.deep {
+        "name or text…"
+    } else {
+        "note name…"
+    };
+    let field = crate::library::query(s, "query", placeholder, 13., p);
+    let prompt = row()
+        .h(42.)
+        .w_full()
+        .pl(16.)
+        .pr(10.)
+        .gap(9.)
+        .items_center()
+        .child(crate::library::sigil(s, p))
+        .child(field.h(17.2))
+        .child(code(count, 11., p.soft))
+        .child(crate::library::inside(s, p))
+        .child(
+            button(
+                icon(&SPLIT, 15.).color(if m.preview { p.accent } else { p.soft }),
+                "split",
+                "Toggle preview  ⌘\\",
+                p,
+            )
+            .h(22.)
+            .px(5.),
+        );
+    let list = results(s, left, p);
+    let found = pane(
         col()
             .w_full()
             .h_full()
@@ -301,9 +345,9 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     )
     .w(left)
     .h_full();
-    let mut panes = row().w_full().h(height).gap(10.).child(results);
+    let mut panes = row().w_full().h(height).gap(10.).child(found);
     if show && let Some(n) = s.selected.and_then(|i| m.notes.get(i)) {
-        let find = (s.settings.inside && !n.line.is_empty())
+        let find = (s.deep && !n.line.is_empty())
             .then(|| {
                 regex::RegexBuilder::new(&regex::escape(m.query.trim()))
                     .case_insensitive(true)
@@ -340,13 +384,6 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .h_full(),
         )
     }
-    let hint = |k: &str, what: &str| {
-        row()
-            .gap(7.)
-            .items_center()
-            .child(chord(k, 11., p.body))
-            .child(code(what, 11.5, p.soft))
-    };
     // On a ground of its own, so what is behind never runs through it.
     let mut keys = row()
         .h(30.)
@@ -356,25 +393,32 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         .border(1., p.line)
         .items_center()
         .gap(20.)
-        .child(hint("↑↓", "move"))
-        .child(hint("↵", if command { "run" } else { "open" }));
-    if !command {
-        keys = keys.child(hint(
-            "⇧⌘K",
-            if s.settings.inside {
-                "names only"
-            } else {
-                "inside notes"
-            },
-        ));
-        if width > 640. {
-            keys = keys
-                .child(hint("⌘N", "create"))
-                .child(hint("⌘P", "pin"))
-                .child(hint("⇧⌘P", "commands"))
+        .child(if s.easy {
+            press("j k", "move", p)
+        } else {
+            press("↑↓", "move", p)
+        })
+        .child(press("↵", if command { "run" } else { "open" }, p));
+    if s.easy {
+        keys = keys
+            .child(press("g G", "ends", p))
+            .child(press("i", "type", p))
+    } else {
+        if s.settings.vim && width > 460. {
+            keys = keys.child(press("jk", "Normal", p))
+        }
+        if !command {
+            let other = if s.deep { "names only" } else { "inside notes" };
+            keys = keys.child(press("⇧⌘K", other, p));
+            if width > 640. {
+                keys = keys
+                    .child(press("⌘N", "create", p))
+                    .child(press("⌘P", "pin", p))
+                    .child(press("⇧⌘P", "commands", p))
+            }
         }
     }
-    keys = keys.child(hint("esc", "close"));
+    keys = keys.child(press("esc", "close", p));
     let panel = col()
         .key("finder")
         .absolute((w - width) * 0.5, y)

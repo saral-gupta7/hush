@@ -86,10 +86,10 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
 }
 /// Switches searching inside notes on and off, beside the query.
 pub fn inside(s: &State, p: Palette) -> El {
-    let on = s.settings.inside;
+    let on = s.deep;
     let mut b = button(
         icon(&INSIDE, 14.).color(if on { p.accent } else { p.soft }),
-        "inside",
+        "deep",
         "Search inside notes  ⇧⌘K",
         p,
     )
@@ -101,6 +101,20 @@ pub fn inside(s: &State, p: Palette) -> El {
     }
     b
 }
+/// What stands before the query: a prompt, or the name of the mode when it isn't for typing.
+pub fn sigil(s: &State, p: Palette) -> El {
+    if !s.easy {
+        return text("❯").font(mono(14., 700.)).color(p.accent);
+    }
+    row()
+        .key("search-mode")
+        .h(20.)
+        .px(8.)
+        .radius(6.)
+        .center()
+        .fill(p.accent)
+        .child(label("Normal", 11.5, 620., p.bg))
+}
 /// The query field, shared by home and the finder.
 pub fn query(s: &State, key: &'static str, hint: &str, size: f32, p: Palette) -> El {
     text_input(&s.search, font(size, 440.))
@@ -110,7 +124,10 @@ pub fn query(s: &State, key: &'static str, hint: &str, size: f32, p: Palette) ->
         .single_line()
         .placeholder(hint.to_owned(), p.soft.alpha(0.8))
         .color(p.ink)
-        .caret(p.accent, p.accent.alpha(0.28))
+        .caret(
+            p.accent.alpha(if s.easy { 0. } else { 1. }),
+            p.accent.alpha(0.28),
+        )
         .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
         .caret_blink(s.settings.blink)
         .on_edit(|s: &mut State| &mut s.search)
@@ -148,7 +165,11 @@ fn search(s: &State, p: Palette) -> El {
                 p.ink.alpha(0.14)
             },
         )
-        .child(icon(&FIND, 14.).color(if s.finding { p.accent } else { p.soft }));
+        .child(if s.easy {
+            sigil(s, p)
+        } else {
+            icon(&FIND, 14.).color(if s.finding { p.accent } else { p.soft })
+        });
     if !s.finding {
         return line
             .role("button")
@@ -302,44 +323,70 @@ fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
     }
     bar.child(press("more", "Settings", "⌘,"))
 }
-/// The top folders, side by side on the hairline over the list.
+/// The folders in sight, side by side on the hairline over the list. Each answers to its number, and
+/// the way back up stands before them.
 fn folders(s: &State, room: f32, p: Palette) -> El {
     let mut line = row().key("chips").w_full().h(38.).gap(20.).px(INSET).child(
         el().pin(Some(0.), None, Some(0.), Some(0.))
             .h(1.)
             .fill(p.line),
     );
-    let tops = s
-        .library
-        .folders
-        .iter()
-        .map(String::as_str)
-        .filter(|f| !f.contains('/'));
-    let mut left = room - 40.;
-    for f in std::iter::once("").chain(tops) {
-        left -= f.chars().count().min(18) as f32 * 7.4 + 20.;
+    let (base, inner) = s.rail();
+    let mut left = room - INSET * 2.;
+    if !base.is_empty() {
+        let up = workspace::parent(base);
+        let name = match up {
+            "" => "All",
+            up => up.rsplit('/').next().unwrap_or(up),
+        };
+        left -= name.chars().count().min(18) as f32 * 7.4 + 40.;
+        let act = format!("filter:{up}");
+        line = line.child(
+            row()
+                .key("folder-up")
+                .role("button")
+                .label(format!("Back to {name}"))
+                .help(airy("Up a folder  esc"))
+                .h_full()
+                .gap(7.)
+                .items_center()
+                .on_press(move |s: &mut State| s.act(&act))
+                .child(icon(&BACK, 11.).color(p.soft))
+                .child(label(name, 13., 440., p.soft).max_w(140.)),
+        )
+    }
+    for (i, f) in std::iter::once(base).chain(inner).enumerate() {
+        let name = match f {
+            "" => "All",
+            f => f.rsplit('/').next().unwrap_or(f),
+        };
+        let numbered = (1..10).contains(&i);
+        left -= name.chars().count().min(18) as f32 * 7.4 + if numbered { 34. } else { 20. };
         if left < 0. {
             break;
         }
         let on = s.model.folder == f;
-        let name = if f.is_empty() { "All" } else { f };
         let act = format!("filter:{f}");
         let mut cell = row()
             .key(act.clone())
             .role("tab")
             .label(format!("Show {name}"))
             .h_full()
+            .gap(6.)
             .items_center()
-            .on_press(move |s: &mut State| s.act(&act))
-            .child(
-                label(
-                    name,
-                    13.,
-                    if on { 520. } else { 440. },
-                    if on { p.ink } else { p.soft },
-                )
-                .max_w(140.),
-            );
+            .on_press(move |s: &mut State| s.act(&act));
+        if numbered {
+            cell = cell.child(code(i.to_string(), 11., p.soft.alpha(0.6)))
+        }
+        cell = cell.child(
+            label(
+                name,
+                13.,
+                if on { 520. } else { 440. },
+                if on { p.ink } else { p.soft },
+            )
+            .max_w(140.),
+        );
         if on {
             cell = cell.child(
                 el().pin(Some(0.), None, Some(0.), Some(0.))
@@ -351,13 +398,16 @@ fn folders(s: &State, room: f32, p: Palette) -> El {
     }
     line
 }
+/// How softly the list ends over the footer, and the room between the two.
+const FADE: f32 = 64.;
+const GAP: f32 = 10.;
 pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let room = (w - 48.).min(760.).round();
     let pad = ((w - room) * 0.5).round();
     let art = s
         .sky_height(w, h, bar)
         .and_then(|tall| Some((worlds::over_home(s, w, tall, bar, p)?, tall)));
-    let mut page = col().w_full().h_full().pb(editor::LOW);
+    let mut page = col().w_full().h_full().pb(editor::LOW + GAP);
     let mut top = bar + 44.;
     let over = art.is_some();
     if let Some((art, tall)) = art {
@@ -417,6 +467,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     } else {
         head = head.child(el().h(6.))
     }
+    let list = (h - top - editor::LOW - GAP - if meter { 330. } else { 130. }).max(FADE * 2.);
     page = page
         .child(head)
         .child(
@@ -434,11 +485,13 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                         .min_h(0.)
                         .w_full()
                         .scroll(ScrollSpec::default())
+                        .scroll_margin(FADE * 0.8)
+                        .mask_fade_y(0., FADE / list)
                         .child(
                             col()
                                 .w_full()
                                 .pt(if s.finding { 2. } else { 0. })
-                                .pb(24.)
+                                .pb(FADE)
                                 .growth(rune::GrowthSpec::default())
                                 .virtual_rows(
                                     s.model.notes.len(),
@@ -449,6 +502,16 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                         )
                 }),
         );
+    // What slides under the footer goes out of focus first.
+    if !s.model.notes.is_empty() {
+        page = page.child(
+            el().absolute(0., h - editor::LOW - GAP - FADE * 0.7)
+                .size(w, FADE * 0.7 + GAP)
+                .inert()
+                .backdrop_blur(BackdropBlur::new(5.))
+                .mask_fade_y(0.8, 0.),
+        )
+    }
     el().key("library")
         .w_full()
         .h_full()

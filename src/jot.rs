@@ -3,7 +3,7 @@ use super::*;
 use rune::{App, AppHandle, DisplayTarget, OverlayPlacement, ScreenEdge, Shortcut, WindowOptions};
 use std::path::{Path, PathBuf};
 
-pub const SIZE: (f32, f32) = (680., 216.);
+pub const SIZE: (f32, f32) = (680., 236.);
 /// The line at the foot of the sheet.
 const FOOT: f32 = 46.;
 
@@ -81,8 +81,8 @@ fn sheet(field: El, place: &str, save: El, p: Palette) -> El {
                 .w_full()
                 .grow(1.)
                 .min_h(0.)
-                .px(26.)
-                .pt(22.)
+                .px(29.)
+                .pt(27.)
                 .pb(10.)
                 .child(field),
         )
@@ -91,8 +91,9 @@ fn sheet(field: El, place: &str, save: El, p: Palette) -> El {
             row()
                 .w_full()
                 .h(FOOT)
-                .px(26.)
-                .gap(7.)
+                .pl(29.)
+                .pr(20.)
+                .gap(8.)
                 .items_center()
                 .child(label("Saves to", 13., 440., p.soft))
                 .child(label(place, 13., 500., p.ink).min_w(0.))
@@ -140,7 +141,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
         hover: ink.alpha(0.055),
         match_color: accent,
         light: look.light,
-        glass: true,
+        glass: false,
         framed: false,
     };
     let field = field(&j.text, look.blink, p)
@@ -160,7 +161,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
         .h_full()
         .radius(12.)
         .clip_rounded(12.)
-        .fill(p.bg.alpha(0.97))
+        .fill(p.bg)
         .border(1., p.ink.alpha(if p.light { 0.12 } else { 0.14 }))
         .window_drag()
         .child(sheet(field, &look.place, save, p))
@@ -402,7 +403,7 @@ impl State {
     }
     /// Keep the capture window and its shortcut in step with the settings.
     pub fn sync_jot(&mut self) {
-        let Some(main) = self.handle.clone() else {
+        let Some(main) = self.handle.clone().filter(|_| !self.demo) else {
             return;
         };
         if let Some(jot) = self.jotter.clone() {
@@ -451,7 +452,7 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
             .size(width, SIZE.1)
             .radius(12.)
             .clip_rounded(12.)
-            .fill(p.bg.mix(p.pop, 0.3))
+            .fill(p.bg)
             .border(1., p.ink.alpha(0.13))
             .modal_tx(true, |s: &mut State, _| s.act("close"))
             .child(sheet(field, &s.jot_place(), save, p)),

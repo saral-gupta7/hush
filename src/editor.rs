@@ -954,8 +954,13 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
     let slim = w < 560.;
     let mut bar = foot(s, p, w, h, LOW).pl(12.).pr(16.).gap(8.);
     let pill = || row().key("mode").h(20.).px(9.).radius(6.).center();
-    // The mode stays through the hush. The rest goes.
-    if s.reading {
+    // The mode stays through the hush. The rest goes. A page asked to stand alone has none of it.
+    if s.alone() {
+        return el().absolute(0., 0.).size(w, 44.).window_drag();
+    }
+    if s.splitting.is_some() {
+        // The keyboard is in the empty pane, not in the note.
+    } else if s.reading {
         bar = bar.child(
             pill()
                 .role("button")
@@ -1113,7 +1118,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         };
         let raw = !reading && s.raw == Some(range.start);
         let on = !reading && !raw && (range.start..=range.end).contains(&s.edit.focus);
-        if !raw && !reading {
+        if !raw {
             md.hidden.push(range.clone())
         }
         pictures.push((range, e, look, on))
@@ -1218,15 +1223,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             }
             crate::pictures::Look::Wait => (width, width * 0.5),
         };
-        let most = e.wide.unwrap_or(width).clamp(40., width);
-        let scale = (most / x).min(460. / y).min(1.);
-        let (x, y) = (x * scale, y * scale);
-        if reading {
-            if let crate::pictures::Look::Ready(px) = look {
-                body = body.inline_image(range, rune::InlineImage::new(px, x, y, 0.).label(&e.alt))
-            }
-            continue;
-        }
+        let (x, y) = crate::pictures::fit((x, y), s.width_of(range.start, e.wide), width);
         let mut pic = el()
             .key(format!("picture-{}", range.start))
             .size(x, y)
@@ -1238,6 +1235,18 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         };
         if on {
             pic = pic.border(2., tone)
+        }
+        if live && matches!(look, crate::pictures::Look::Ready(_)) {
+            pic = pic
+                .hover_group()
+                .child(crate::pictures::handle(s, range.start, (x, y), width, p))
+        }
+        if reading {
+            // A real element, not `inline_image`: those are dropped after a second and a half of slow
+            // scrolling, since the framework keeps the text's drawing without keeping its pictures.
+            let slot = rune::InlineBox::new(x, y).align(rune::InlineAlign::TextTop);
+            body = body.inline(range.start, slot, pic);
+            continue;
         }
         let (start, end) = (range.start, range.end);
         let pic = pic
@@ -1309,14 +1318,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default());
-    // A new pane slides in from the side it opens on while the others make room for it.
-    let from = if s.panes.below { (0., 28.) } else { (28., 0.) };
-    let out = el()
-        .key(format!("pane-{uid}"))
-        .size(w, h)
-        .frame_motion(panes::glide())
-        .transition(Transition::offset(from.0, from.1).combined(Transition::opacity()))
-        .child(view.child(page.child(column.child(body))));
+    let out = panes::arrive(s, uid, w, h, view.child(page.child(column.child(body))));
     if live {
         return out;
     }
@@ -1338,20 +1340,6 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     }
     if split {
         for (pane, live, [x, y, wide, high]) in s.panes.rects(w, tall) {
-            let Some((note, src)) = s.pane_text(&pane.note) else {
-                continue;
-            };
-            let at = Leaf {
-                uid: pane.uid,
-                live,
-                note,
-                src,
-                w: wide,
-                h: high,
-                top: 26.,
-                art: None,
-            };
-            root = root.child(leaf(s, p, at).absolute(x, bar + y));
             let rule = |side: &str, w: f32, h: f32| {
                 el().key(format!("{side}-{}", pane.uid))
                     .absolute(x, bar + y)
@@ -1360,6 +1348,23 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                     .frame_motion(panes::glide())
                     .transition(Transition::opacity())
             };
+            if live && s.splitting.is_some() {
+                let page = crate::finder::chooser(s, p, wide, high);
+                root = root.child(panes::arrive(s, pane.uid, wide, high, page).absolute(x, bar + y))
+            }
+            if let Some((note, src)) = s.pane_text(&pane.note) {
+                let at = Leaf {
+                    uid: pane.uid,
+                    live,
+                    note,
+                    src,
+                    w: wide,
+                    h: high,
+                    top: 26.,
+                    art: None,
+                };
+                root = root.child(leaf(s, p, at).absolute(x, bar + y))
+            }
             if x > 0. {
                 root = root.child(rule("left", 1., high))
             }

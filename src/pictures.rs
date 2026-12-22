@@ -12,7 +12,7 @@ use std::{
 /// Enough for the widest column on a dense screen, and for a banner across the window.
 const PAGE: (u32, u32) = (1400, 900);
 const WIDE: (u32, u32) = (2400, 1400);
-/// Decoded pictures kept at once.
+/// Decoded pictures kept at once, unless the pages on screen hold more.
 const KEPT: usize = 24;
 /// Bytes of pictures kept from pages that aren't on screen, so going back to one is instant.
 const SPARE: usize = 24 << 20;
@@ -66,10 +66,97 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
         is_picture(&file).then(|| Embed {
             at,
             alt: file.clone(),
-            wide: c.get(4).and_then(|w| w.as_str().parse().ok()),
+            // `|320`, `|a caption`, or both.
+            wide: c
+                .get(4)
+                .and_then(|w| w.as_str().rsplit('|').next()?.trim().parse().ok()),
             file,
         })
     })
+}
+/// A picture's text with another width in it, or with none.
+pub fn with_width(md: &str, wide: Option<u32>) -> String {
+    let (head, body, tail) = if let Some(rest) = md.strip_prefix("![[") {
+        ("![[", rest.trim_end_matches("]]"), "]]")
+    } else {
+        let end = md.find("](").unwrap_or(md.len());
+        ("![", md.get(2..end).unwrap_or(""), &md[end..])
+    };
+    let name = match body.rsplit_once('|') {
+        Some((name, n)) if n.trim().parse::<f32>().is_ok() => name,
+        _ => body,
+    };
+    match wide {
+        Some(w) => format!("{head}{name}|{w}{tail}"),
+        None => format!("{head}{name}{tail}"),
+    }
+}
+/// The size a picture is drawn at. One with no width of its own is never made larger than it is or
+/// taller than most of a page.
+pub fn fit((x, y): (f32, f32), wide: Option<f32>, column: f32) -> (f32, f32) {
+    let k = match wide {
+        Some(w) => w.clamp(SMALL, column.max(SMALL)) / x,
+        None => (column / x).min(460. / y).min(1.),
+    };
+    (x * k, y * k)
+}
+/// The narrowest a picture can be dragged.
+const SMALL: f32 = 60.;
+/// The grip on a picture's right edge. Drag it to resize, double-click it for the usual size.
+pub fn handle(s: &State, at: usize, (x, y): (f32, f32), column: f32, p: Palette) -> El {
+    let held = s.sizing.is_some_and(|z| z.0 == at);
+    let zoom = s.settings.zoom;
+    let bar = (y * 0.3).clamp(16., 44.);
+    let grip = el()
+        .absolute(6., (y - bar) * 0.5)
+        .size(4., bar)
+        .radius(2.)
+        .fill(p.bg.alpha(0.9))
+        .border(1., p.ink.alpha(0.35));
+    let grip = if held {
+        grip
+    } else {
+        grip.group_opacity(0., 1.)
+    };
+    let mut e = el()
+        .key(format!("grip-{at}"))
+        .absolute(x - 16., 0.)
+        .size(16., y)
+        .label("Resize picture")
+        .cursor(rune::Cursor::ResizeColumn)
+        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
+            if d.phase == rune::Phase::Down {
+                s.sizing = Some((at, x, x))
+            }
+            if let Some(z) = &mut s.sizing {
+                z.2 = (z.1 + d.dx / zoom).clamp(SMALL, column.max(SMALL));
+            }
+            if d.phase == rune::Phase::Up
+                && let Some((at, was, now)) = s.sizing.take()
+                && (now - was).abs() >= 1.
+            {
+                s.resize_picture(at, Some(now), tx)
+            }
+            tx.instant()
+        })
+        .on_double_press(move |s: &mut State, tx: &mut Tx| {
+            s.sizing = None;
+            s.resize_picture(at, None, tx)
+        })
+        .child(grip);
+    if held {
+        let tag = label(format!("{}", x.round()), 11.5, 500., p.ink);
+        e = e.child(
+            row()
+                .absolute(-50., y - 32.)
+                .size(46., 22.)
+                .radius(5.)
+                .center()
+                .fill(p.bg.alpha(0.9))
+                .child(tag),
+        )
+    }
+    e
 }
 /// `%20` and its kin.
 fn decode(s: &str) -> String {
@@ -161,6 +248,8 @@ impl Shelf {
             let Some(old) = self
                 .kept
                 .iter()
+                // Never one the pages on screen have asked for.
+                .filter(|(_, slot)| slot.2 <= self.round)
                 .min_by_key(|(_, slot)| slot.2)
                 .map(|(k, _)| k.clone())
             else {
@@ -329,7 +418,50 @@ impl State {
             .filter(|e| self.raw != Some(a + e.at.start) && self.look(folder, &e.file).is_some())
             .map(|e| a + e.at.start..a + e.at.end)
     }
-    /// Keys on a picture: it is erased whole, and Return shows its text.
+    /// The width to draw the picture at this place in the text: the one being dragged, or its own.
+    pub fn width_of(&self, at: usize, own: Option<f32>) -> Option<f32> {
+        self.sizing.filter(|z| z.0 == at).map(|z| z.2).or(own)
+    }
+    /// Write a picture's width into its text, or take it out.
+    pub fn resize_picture(&mut self, at: usize, wide: Option<f32>, tx: &mut Tx) {
+        let Some(e) = self.edit.text.get(at..).and_then(|t| embeds(t).next()) else {
+            return;
+        };
+        if e.at.start != 0 {
+            return;
+        }
+        let r = at..at + e.at.end;
+        let new = with_width(&self.edit.text[r.clone()], wide.map(|w| w.round() as u32));
+        if new == self.edit.text[r.clone()] {
+            return;
+        }
+        let caret = self.edit.focus;
+        self.edit.set_selection(r.start, r.end);
+        self.edit.insert(&new);
+        let end = r.start + new.len();
+        self.edit.set_caret(match caret {
+            c if c <= r.start => c,
+            c if c < r.end => r.start,
+            c => end + (c - r.end),
+        });
+        self.changed(tx)
+    }
+    /// Make the picture under the cursor a step larger or smaller.
+    fn step_picture(&mut self, r: Range<usize>, k: f32, tx: &mut Tx) {
+        let Some(folder) = self.current.as_ref().map(|n| n.folder.clone()) else {
+            return;
+        };
+        let Some(e) = embeds(&self.edit.text[r.clone()]).next() else {
+            return;
+        };
+        if let Some(Look::Ready(px)) = self.look(&folder, &e.file) {
+            let (w, h) = px.size();
+            let column = self.settings.width;
+            let (x, _) = fit((w as f32, h as f32), e.wide, column);
+            self.resize_picture(r.start, Some((x * k).clamp(SMALL, column)), tx)
+        }
+    }
+    /// Keys on a picture: it is erased whole, Return shows its text, and `+`, `-` and `=` size it.
     pub fn picture_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
         if self.edit.anchor != self.edit.focus || e.mods.cmd || e.mods.ctrl || e.mods.alt {
             return false;
@@ -343,11 +475,19 @@ impl State {
         let erase = match &e.key {
             Key::Backspace => typing && at == r.end,
             Key::Delete => at == r.start,
-            Key::Text(t) => !typing && idle && t == "x",
+            Key::Text(t) if !typing && idle && matches!(t.as_str(), "+" | "-") => {
+                self.step_picture(r, if t == "+" { 1.15 } else { 1. / 1.15 }, tx);
+                return true;
+            }
+            Key::Text(t) if !typing && idle && t == "=" => {
+                self.resize_picture(r.start, None, tx);
+                return true;
+            }
             Key::Enter if !typing && idle => {
                 self.raw = Some(r.start);
                 return true;
             }
+            Key::Text(t) => !typing && idle && t == "x",
             _ => false,
         };
         if erase {
