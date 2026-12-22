@@ -750,10 +750,13 @@ impl State {
         if !text[a..b].contains("![") || crate::editor::fenced(text, a) {
             return None;
         }
-        embeds(&text[a..b])
-            .find(|e| (a + e.at.start..=a + e.at.end).contains(&i))
-            .filter(|e| self.raw != Some(a + e.at.start) && self.look(folder, &e.file).is_some())
-            .map(|e| a + e.at.start..a + e.at.end)
+        let all = || embeds(&text[a..b]).map(|e| (a + e.at.start..a + e.at.end, e.file));
+        // Where two of them touch, it is the one that begins there.
+        all()
+            .find(|(r, _)| r.contains(&i))
+            .or_else(|| all().find(|(r, _)| r.end == i))
+            .filter(|(r, file)| self.raw != Some(r.start) && self.look(folder, file).is_some())
+            .map(|(r, _)| r)
     }
     /// The width to draw the picture at this place in the text: the one being dragged, or its own.
     pub fn width_of(&self, at: usize, own: Option<f32>) -> Option<f32> {
@@ -815,7 +818,12 @@ impl State {
             return false;
         }
         let at = self.edit.focus;
-        let Some(r) = self.picture_at(at) else {
+        // Backspace takes what is before the cursor, also where two pictures touch.
+        let before = (e.key == Key::Backspace && at > 0)
+            .then(|| self.picture_at(self.edit.text.floor_char_boundary(at - 1)))
+            .flatten()
+            .filter(|r| r.end == at);
+        let Some(r) = before.or_else(|| self.picture_at(at)) else {
             return false;
         };
         // With nothing selected, copying is about the picture.
@@ -835,7 +843,8 @@ impl State {
                 self.raw = Some(r.start);
                 return true;
             }
-            Key::Left | Key::Right => return self.along_row(r.start, e.key == Key::Right),
+            Key::Left | Key::Up => return self.along_row(r.start, false),
+            Key::Right | Key::Down => return self.along_row(r.start, true),
             Key::Text(t) => match t.as_str() {
                 "x" => true,
                 "+" | "-" => {
@@ -846,7 +855,9 @@ impl State {
                     self.unsize(r.start, tx);
                     return true;
                 }
-                "h" | "l" => return self.along_row(r.start, t == "l"),
+                // Past either end of the row these move the way they always do.
+                "h" | "k" => return self.along_row(r.start, false),
+                "l" | "j" => return self.along_row(r.start, true),
                 key => return self.picture_do(key, r.start, tx),
             },
             _ => false,

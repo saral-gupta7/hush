@@ -6,7 +6,7 @@ impl State {
         let mut s = Self::demo();
         s.settings.width = 640.;
         s.settings.hints = u8::MAX;
-        s.size.set((1296., 864.));
+        s.size.set((1200., 800.));
         s.library.notes.retain(|n| {
             [
                 "Kyoto after dark",
@@ -32,20 +32,6 @@ impl State {
         if what == "home" {
             return s;
         }
-        s.demo_editor();
-        s.tabs.truncate(1);
-        for (name, art) in [
-            ("river", "railway"),
-            ("field", "flowers"),
-            ("coast", "comet"),
-        ] {
-            let file = std::path::PathBuf::from(format!("/sample/{name}.jpg"));
-            if let Some(px) = large(name).or_else(|| worlds::photo(art)) {
-                s.pics.put(&file, false, px);
-                s.found
-                    .insert(("Travel".into(), format!("{name}.jpg")), file);
-            }
-        }
         let text = match what {
             "write" => "",
             "code" => {
@@ -60,6 +46,12 @@ impl State {
             "all" => {
                 "# Three days away\n\nThe line runs along the water.\n\n![The river](river.jpg) ![The field](field.jpg)\n\nWe got off at the last stop.\n\n![The coast](coast.jpg)\n"
             }
+            "table" => {
+                "# Three days away\n\nWhat it came to.\n\n| Day | Where | Spent |\n| :-- | :-- | --: |\n| Friday | The river, by train | 1,850 |\n| Saturday | The field | 300 |\n| Sunday | *Nowhere at all* | 0 |\n\nWorth it.\n"
+            }
+            "messy" => {
+                "# Three days away\nWhat to bring:\n* The camera\n      * and its strap\n+ Two peaches\n## The plan\n1) Wake at five\n1) Catch the first ferry\n5) Sleep on the deck\n\n\n\n### What it came to\n|Day|Where|Spent|\n|-|-|-:|\n|Friday|The river, by train|1,850|\n|Saturday|The field|300|\n"
+            }
             "vim" | "page" => {
                 "# Kyoto after dark\n\nWe crossed the river just as the lanterns came on.\n\nThe last bus had gone, so we walked.\n\nNobody minded.\n"
             }
@@ -67,11 +59,31 @@ impl State {
                 "# Three days away\n\nThe line runs along the water.\n\n![The river|560](river.jpg)\n"
             }
         };
+        // The tab goes by the note's own first line.
+        if let Some(name) = title(text) {
+            let n = &mut s.library.notes[0];
+            n.id = n.id.replace(&n.title, name);
+            n.title = name.into()
+        }
+        s.demo_editor();
+        s.tabs.truncate(1);
+        for (name, art) in [
+            ("river", "railway"),
+            ("field", "flowers"),
+            ("coast", "comet"),
+        ] {
+            let file = std::path::PathBuf::from(format!("/sample/{name}.jpg"));
+            if let Some(px) = large(name).or_else(|| worlds::photo(art)) {
+                s.pics.put(&file, false, px);
+                s.found
+                    .insert(("Travel".into(), format!("{name}.jpg")), file);
+            }
+        }
         s.edit = TextEdit::new(text);
-        s.edit.set_caret(if what == "row" {
-            0
-        } else {
-            text.find("![").unwrap_or(0)
+        s.edit.set_caret(match what {
+            "row" => 0,
+            "table" | "messy" => text.find("Friday").unwrap_or(0),
+            _ => text.find("![").unwrap_or(0),
         });
         s.vim.reset(what != "write");
         s.bare = what == "page";
@@ -84,4 +96,7 @@ fn large(name: &str) -> Option<Pixels> {
     let data = std::fs::read(std::path::Path::new(&dir).join(format!("{name}.jpg"))).ok()?;
     let (w, h, px) = rune::raster_rgba_contain(&data, 1800, 1200, ImageLimits::new()).ok()?;
     Some(Pixels::from_rgba(w, h, px))
+}
+fn title(text: &str) -> Option<&str> {
+    Some(text.lines().next()?.trim_start_matches(['#', ' '])).filter(|t| !t.is_empty())
 }

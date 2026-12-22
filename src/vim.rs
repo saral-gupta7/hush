@@ -1667,6 +1667,7 @@ impl Vim {
                     "vs" | "vsp" | "vsplit" => "pane-right",
                     "sp" | "split" => "pane-down",
                     "read" => "reading",
+                    "format" | "fmt" | "tidy" => "format",
                     "h" | "help" => "keys",
                     "" => "",
                     other => {

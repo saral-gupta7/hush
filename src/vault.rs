@@ -23,6 +23,8 @@ pub struct Settings {
     pub size: f32,
     pub width: f32,
     pub counts: bool,
+    /// Saving a note, and leaving one that was edited, also formats it.
+    pub tidy: bool,
     pub sync: bool,
     pub nvim: PathBuf,
     pub glass: bool,
@@ -82,6 +84,7 @@ impl Default for Settings {
             size: 16.,
             width: 680.,
             counts: true,
+            tidy: false,
             sync: true,
             nvim: home().join(".config/nvim"),
             glass: false,

@@ -618,7 +618,7 @@ fn headless_shortcuts_for_commands_home_size_and_trash() {
     assert_eq!(win.0.state.settings.zoom, 1.2);
     chord(&mut win, Key::Command('-'), false, false);
     assert_eq!(win.0.state.settings.zoom, 1.1);
-    chord(&mut win, Key::Command('0'), false, false);
+    chord(&mut win, Key::Command('0'), true, false);
     assert_eq!(win.0.state.settings.zoom, 1.);
     assert_eq!(win.0.state.settings.size, size - 1.);
     chord(&mut win, Key::Text("0".into()), false, true);
@@ -3518,4 +3518,294 @@ fn a_published_version_can_be_fetched_and_installed() {
     };
     crate::update::get(&release, &app).unwrap();
     assert!(app.join("Contents/MacOS/Hush").is_file());
+}
+
+#[test]
+fn a_row_of_pictures_is_walked_with_j_and_k() {
+    // No space between them: only one is ever the current one.
+    let mut win = album("![A](moon.jpg)![B](moon.jpg)![C](moon.jpg)\n\nafter");
+    let all = win.state().gallery();
+    let here = |win: &Window| {
+        win.state()
+            .picture_at(win.state().edit.focus)
+            .unwrap()
+            .start
+    };
+    win.0.update(move |s, _| s.edit.set_caret(all[0]));
+    win.step();
+    let all = win.state().gallery();
+    for (key, i) in [("j", 1), ("j", 2), ("k", 1), ("l", 2), ("h", 1)] {
+        win.type_keys(key);
+        assert_eq!(here(&win), all[i], "{key}");
+    }
+    // The keys of a picture are about that one.
+    win.type_keys("r");
+    assert!(words(&win).starts_with("![A](moon.jpg)![B](moon.jpg#rotate=90)![C](moon.jpg)"));
+    win.type_keys("m");
+    assert_eq!(win.state().viewing.unwrap(), all[1]);
+    win.type_keys("\x1b\x1b");
+    assert_eq!(here(&win), all[1]);
+    // Past the end the cursor goes on through the note, and back up.
+    win.type_keys("jj");
+    assert!(win.state().picture_at(win.state().edit.focus).is_none());
+    win.type_keys("kk");
+    assert!(win.state().picture_at(win.state().edit.focus).is_some());
+}
+#[test]
+fn a_picture_dropped_in_the_space_beside_another_joins_it() {
+    let mut win = album("![A|160](moon.jpg)\n\n![B|200](moon.jpg)");
+    let all = win.state().gallery();
+    let from = win.0.find(&format!("picture-{}", all[1])).unwrap();
+    let to = win.0.find(&format!("picture-{}", all[0])).unwrap();
+    win.drag(from, (to.0 + 300., to.1), true);
+    assert_eq!(words(&win), "![A](moon.jpg) ![B](moon.jpg)");
+}
+#[test]
+fn words_and_pen_are_drawn_on_a_picture() {
+    use sky::marks::Kind;
+    let mut win = album("![A|420](moon.jpg)");
+    win.type_keys("m5");
+    let (x, y) = win.0.find("mark-sheet").unwrap();
+    let press = |win: &mut Window, x: f32, y: f32| {
+        win.0.pointer_down(x, y);
+        win.step();
+        win.0.pointer_up(x, y);
+        win.step();
+        win.step()
+    };
+    press(&mut win, x - 60., y - 40.);
+    assert_eq!(win.focused().as_deref(), Some("mark-words"));
+    // Letters are words here, not tools.
+    win.type_keys("moon 1");
+    win.send(Key::Enter);
+    let m = win.state().marking.as_ref().unwrap();
+    assert!(m.writing.is_none());
+    assert_eq!(
+        (m.marks[0].kind, m.marks[0].words.as_str()),
+        (Kind::Text, "moon 1")
+    );
+    // The pen keeps the way it went, and its lines stay apart.
+    win.type_keys("6");
+    win.drag((x - 30., y + 20.), (x + 40., y + 50.), true);
+    win.drag((x + 10., y - 30.), (x + 60., y - 10.), true);
+    let m = win.state().marking.as_ref().unwrap();
+    assert_eq!(m.marks.len(), 3);
+    assert!(
+        m.marks[1..]
+            .iter()
+            .all(|m| m.kind == Kind::Pen && m.path.len() > 1)
+    );
+    // Words left empty leave nothing behind.
+    win.type_keys("5");
+    press(&mut win, x + 90., y + 60.);
+    win.send(Key::Escape);
+    assert_eq!(win.state().marking.as_ref().unwrap().marks.len(), 3);
+    win.type_keys("u");
+    assert_eq!(win.state().marking.as_ref().unwrap().marks.len(), 2);
+}
+#[test]
+fn the_launcher_opens_notes_and_runs_commands() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.act("open:b.md");
+    win.press(Key::Command('0'), "cmd");
+    assert!(win.0.find("here").is_some());
+    assert_eq!(win.state().settings.zoom, 1.);
+    // The note that was left last comes first, and the open one isn't listed.
+    let ids = |win: &Window| -> Vec<String> {
+        win.state()
+            .model
+            .notes
+            .iter()
+            .map(|n| n.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&win), ["a.md", "c.md"]);
+    win.send(Key::Enter);
+    assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
+    // A new note gets its own tab, or with command the open one.
+    win.press(Key::Command('0'), "cmd");
+    win.type_keys("c\n");
+    assert_eq!(win.state().tabs.len(), 3);
+    win.act("close-tab");
+    win.press(Key::Command('0'), "cmd");
+    win.type_keys("c");
+    win.press(Key::Enter, "cmd");
+    assert_eq!(win.state().tabs.len(), 2);
+    assert_eq!(win.state().current.as_ref().unwrap().id, "c.md");
+    // Commands answer to the starts of their words.
+    let on = win.state().settings.counts;
+    win.press(Key::Command('0'), "cmd");
+    win.type_keys("tog reading");
+    assert_eq!(ids(&win), [":reading"]);
+    win.send(Key::Enter);
+    assert!(win.state().reading);
+    assert_eq!(win.state().settings.counts, on);
+    win.act("reading");
+    // From home, the note last open leads. Pressed twice, or Escape, it goes away.
+    win.act("home");
+    win.press(Key::Command('0'), "cmd");
+    assert_eq!(ids(&win)[0], "c.md");
+    win.press(Key::Command('0'), "cmd");
+    assert_eq!(win.state().model.page, "all");
+    assert!(win.0.find("here").is_none());
+    win.press(Key::Command('0'), "cmd");
+    win.send(Key::Escape);
+    assert_eq!(win.state().model.page, "all");
+    win.press(Key::Command('0'), "cmd");
+    win.type_keys("Fresh");
+    win.press(Key::Command('n'), "cmd");
+    assert!(win.text().starts_with("# "));
+}
+#[test]
+fn a_note_is_formatted_without_changing_its_words() {
+    use crate::tidy::tidy;
+    let is = |src: &str, out: &str| {
+        let got = tidy(src);
+        assert_eq!(got, out, "\n--- from\n{src}\n--- got\n{got}");
+        assert_eq!(tidy(&got), got, "again")
+    };
+    // Lists: one kind of bullet, nested by what they are in, numbered in order.
+    is(
+        "* a\n   * b\n        + c\n* d\n",
+        "- a\n  - b\n    - c\n- d\n",
+    );
+    is("1. a\n  - x\n1. b\n5. c\n", "1. a\n   - x\n2. b\n3. c\n");
+    is("- a\n\t- b\n\t\t- c\n", "- a\n  - b\n    - c\n");
+    is("1. a\n2. b\n\n1. c\n2. d\n", "1. a\n2. b\n\n1. c\n2. d\n");
+    is("3. May\n7. June\n", "3. May\n7. June\n");
+    is(
+        "1998. A year\n2003. Another\n",
+        "1998. A year\n2003. Another\n",
+    );
+    is(
+        "- [X] a\n- [] b\n- [ ]   c\n- [ ] \n",
+        "- [x] a\n- [ ] b\n- [ ] c\n- [ ] \n",
+    );
+    is(
+        "- a\n    more\n\n    still\n- b\n",
+        "- a\n  more\n\n  still\n- b\n",
+    );
+    // Headings, tags and rules.
+    is(
+        "# T\nx\n##Two\n#tag here\n\n\n\n### Three   \ny",
+        "# T\n\nx\n\n## Two\n\n#tag here\n\n### Three\n\ny\n",
+    );
+    is("Title\n---\nx\n", "Title\n---\nx\n");
+    is("a  \nb   \n\nc  \n", "a  \nb\n\nc\n");
+    is("# \n\n", "# \n\n");
+    is("", "");
+    // Quotes, and what is in them.
+    is(
+        ">a\n>* b\n>    * c\n>\n>> d\n",
+        "> a\n> - b\n>   - c\n>\n> > d\n",
+    );
+    is("> [!note] Hi\n>x\n", "> [!note] Hi\n> x\n");
+    // Tables line up, with pipes at both ends.
+    is(
+        "x\n|a|b `|` c|\n|:-|-:|\n|1 \\| 2|3|\n|long one|\ny",
+        "x\n\n| a        | b `|` c |\n| :------- | ------: |\n| 1 \\| 2   |       3 |\n| long one |         |\n\ny\n",
+    );
+    is(
+        "a | b\n--- | ---\n茶 | 1\n",
+        "| a   | b   |\n| --- | --- |\n| 茶  | 1   |\n",
+    );
+    // Left as they are.
+    for same in [
+        "---\ntags:   [a]\n\n\n* x\n---\n\ntext\n",
+        "```\n* a\n\n\n  b   \n```\n",
+        "~~~sh\n#x\n```\n~~~\n",
+        "x\n\n    * code\n\n\n    more\n\ny\n",
+        "<div>\n  * a\n</div>\n",
+        "$$\na  *  b\n\n\n$$\n",
+        "![A](a.png) ![B](b.png)\n",
+        "[^1]: foo\n    more\n",
+        "- [link](a.md)\n- a - b\n",
+        "- a\n\n  ```\n  x\n    y\n  ```\n",
+        "5 > 3 | 2\n",
+    ] {
+        is(same, same)
+    }
+}
+#[test]
+fn formatting_keeps_the_cursor_and_is_one_step_back() {
+    let was = "# T\n* one\n* two words\n\n\n\nend";
+    let mut win = editing(was, was.find("words").unwrap());
+    win.press(Key::Command('i'), "cmd shift");
+    assert_eq!(win.text(), "# T\n\n- one\n- two words\n\nend\n");
+    let at = win.state().edit.focus;
+    assert!(win.text()[at..].starts_with("words"));
+    win.type_keys("u");
+    assert_eq!(win.text(), was);
+    // Saving leaves the note alone, unless it is asked to format as well.
+    win.press(Key::Command('s'), "cmd");
+    assert_eq!(win.text(), was);
+    win.act("tidy");
+    win.type_keys(":w\n");
+    assert_eq!(win.text(), "# T\n\n- one\n- two words\n\nend\n");
+    win.type_keys("u:fmt\n");
+    assert_eq!(win.text(), "# T\n\n- one\n- two words\n\nend\n");
+}
+#[test]
+fn a_note_is_formatted_on_the_way_out_only_when_it_was_changed() {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("m.md"), "* m\n").unwrap();
+    let mut win = on_disk(d.path(), "m.md");
+    win.act("tidy");
+    win.act("home");
+    assert_eq!(fs::read_to_string(d.path().join("m.md")).unwrap(), "* m\n");
+    win.act("open:m.md");
+    win.type_keys("ox\x1b");
+    win.act("all");
+    win.0.update(|s, _| {
+        s.flush();
+    });
+    assert_eq!(
+        fs::read_to_string(d.path().join("m.md")).unwrap(),
+        "- m\n- x\n"
+    );
+}
+#[test]
+fn a_table_is_drawn_until_the_cursor_is_in_it() {
+    let text = "top\n\n| a | b |\n|---|--:|\n| one | 2 |\n\nend";
+    let mut win = editing(text, 0);
+    assert!(win.0.find("table-5").is_some());
+    let cell = text.find("one").unwrap();
+    win.click(&format!("cell-{cell}-0"));
+    assert_eq!(win.state().edit.focus, cell);
+    assert!(win.0.find("table-5").is_none(), "its text, to be edited");
+    win.type_keys("G");
+    assert!(win.0.find("table-5").is_some());
+    // By keys: down into it, and out at the other end.
+    win.type_keys("ggjj");
+    assert_eq!(win.state().edit.focus, 5);
+    assert!(win.0.find("table-5").is_none());
+    win.type_keys("jjj");
+    assert!(win.0.find("table-5").is_some());
+    win.act("reading");
+    assert!(win.0.find("table-5").is_some());
+    // In a block of code it is code.
+    let win = editing("top\n\n```\n| a | b |\n|---|---|\n```\n", 0);
+    assert!(win.0.find("table-9").is_none());
+    let wide = crate::tables::share(&[40., 500., 300.], 440.);
+    assert_eq!(wide, [40., 200., 200.]);
+}
+
+/// Run by hand over a folder of notes: `HUSH_NOTES=~/Notes cargo test tidy_holds -- --ignored`.
+#[test]
+#[ignore = "needs a folder of notes"]
+fn tidy_holds_on_real_notes() {
+    use crate::tidy::tidy;
+    let root = std::path::PathBuf::from(std::env::var("HUSH_NOTES").unwrap());
+    let (mut all, mut changed, mut unsettled, mut refused) = (0, 0, 0, 0);
+    for n in Library::load(&root).unwrap().notes {
+        let once = tidy(&n.content);
+        all += 1;
+        changed += (once != *n.content) as u32;
+        unsettled += (tidy(&once) != once) as u32;
+        refused += (once == *n.content && crate::tidy::draft(&once) != once) as u32
+    }
+    // Counts only: what the notes say is nobody else's business.
+    eprintln!("{all} notes, {changed} changed, {unsettled} unsettled, {refused} refused");
+    assert_eq!((unsettled, refused), (0, 0))
 }

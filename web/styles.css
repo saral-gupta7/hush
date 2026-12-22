@@ -16,7 +16,7 @@
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   --gap: 72px;
   --text: 336px;
-  --wide: 1320px;
+  --wide: 1240px;
   interpolate-size: allow-keywords;
 }
 * { box-sizing: border-box; margin: 0; min-width: 0; }
@@ -28,7 +28,7 @@ h1 { font-size: 22px; line-height: 1.3; letter-spacing: -0.022em; }
 p { text-wrap: pretty; }
 small { font-size: 13px; color: var(--soft); }
 [data-count] { display: block; }
-html:not(.js) :is(.try, #tiles, #hush, #next, #play) { display: none; }
+html:not(.js) :is(.try, #tiles, #hush, #next, #play, #copy) { display: none; }
 code { color: var(--ink); font: 13.5px ui-monospace, "SF Mono", Menlo, monospace; }
 button { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 :focus-visible { outline: 1.5px solid var(--ink); outline-offset: 4px; border-radius: 4px; }
@@ -60,15 +60,11 @@ header p { margin-top: 12px; }
 .get.going .drop { animation: drop 620ms var(--out) 2; }
 @keyframes drop { 0% { translate: 0 0; opacity: 1; } 45% { translate: 0 5px; opacity: 0; } 46% { translate: 0 -5px; opacity: 0; } 100% { translate: 0 0; opacity: 1; } }
 
-/* The app, drawn by the app, stays in view while the words go by. Only the three lights are added here. */
+/* The app, drawn by the app, stays in view while the words go by. */
 figure { grid-area: 1 / 2 / span 2; position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; justify-content: center; height: 100vh; transition: translate 600ms var(--out); }
-.window { position: relative; container-type: inline-size; overflow: hidden; aspect-ratio: 3 / 2; border-radius: 12px; box-shadow: 0 30px 70px -40px rgb(0 0 0 / 0.5), 0 2px 8px -2px rgb(0 0 0 / 0.12); transition: box-shadow 500ms var(--out); }
+.window { position: relative; overflow: hidden; aspect-ratio: 3 / 2; border-radius: 12px; box-shadow: 0 30px 70px -40px rgb(0 0 0 / 0.5), 0 2px 8px -2px rgb(0 0 0 / 0.12); transition: box-shadow 500ms var(--out); }
 .window :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 320ms var(--out), scale 700ms var(--out); }
 .window :is(img, video) + :is(img, video) { @starting-style { opacity: 0; scale: 1.012; } }
-.window::after {
-  content: ""; position: absolute; left: 1.39cqw; top: 1.23cqw; width: 0.93cqw; height: 0.93cqw; border-radius: 50%;
-  background: #ff5f57; box-shadow: 1.54cqw 0 #febc2e, 3.08cqw 0 #28c840; transition: opacity 300ms var(--out);
-}
 figcaption { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 24px; margin-top: 14px; color: var(--soft); font-size: 13px; transition: opacity 400ms var(--out); }
 .swap { animation: swap 320ms var(--out); }
 @keyframes swap { from { opacity: 0; filter: blur(3px); translate: 0 4px; } }
@@ -116,13 +112,17 @@ nav, header, .steps, .rest, footer { transition: opacity 400ms var(--out), visib
 .hushed figcaption { opacity: 0; }
 /* Soft edges, so the note has none. The last line, cut by a status bar that has gone, goes as well. */
 .hushed .window { box-shadow: none; mask: linear-gradient(transparent, #000 6% 88%, transparent 91%), linear-gradient(90deg, transparent, #000 6% 94%, transparent); mask-composite: intersect; }
-.hushed .window::after { opacity: 0; }
 #back { position: fixed; z-index: 2; inset: auto 0 28px; width: max-content; margin-inline: auto; padding: 8px; color: var(--soft); font-size: 13px; }
 #back:not([hidden]) { animation: swap 500ms 500ms var(--out) both; }
 
 .rest { display: grid; grid-template-columns: var(--text) minmax(0, 560px); gap: var(--gap); padding: 96px 0; }
 ol { padding: 0; margin: 10px 0 18px; list-style: none; counter-reset: n; }
 #install p { margin: 0 0 14px; }
+pre { margin: 0 0 18px; padding: 12px 14px; border-radius: 10px; background: var(--wash); }
+pre code { display: block; font-size: 12.5px; line-height: 1.6; white-space: normal; }
+pre span { display: block; padding-left: 1.4em; text-indent: -1.4em; }
+pre i { font-style: normal; white-space: nowrap; }
+#copy { margin-top: 6px; font: 400 13px/20px Geist, system-ui, sans-serif; }
 ol li { counter-increment: n; position: relative; padding: 6px 0 6px 24px; }
 ol li::before { content: counter(n); position: absolute; left: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
 #faq h2 { margin-bottom: 10px; }
@@ -162,7 +162,7 @@ dialog :focus-visible { outline-color: #ececea; }
 nav a:hover { background: none; }
 
 @media (min-width: 1600px) and (min-height: 900px) {
-  :root { --wide: 1480px; --gap: 104px; }
+  :root { --wide: 1360px; --gap: 104px; }
 }
 @media (max-width: 1100px) {
   :root { --gap: 52px; --text: 300px; }

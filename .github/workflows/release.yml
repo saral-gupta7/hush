@@ -25,4 +25,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" Hush.dmg web/Hush.dmg.sha256 --verify-tag \
             --title "Hush ${GITHUB_REF_NAME#v}" \
-            --notes "For macOS 15 or later, on Apple silicon and Intel. Hush isn't notarized by Apple yet, so see [the install steps](https://hush.srlgpta.xyz/#install) for the first launch."
+            --notes "For macOS 15 or later, on Apple silicon and Intel. With Homebrew: `brew tap saral-gupta7/hush https://github.com/saral-gupta7/hush` and `brew install --cask saral-gupta7/hush/hush`. Hush isn't notarized by Apple yet, so see [the install steps](https://hush.srlgpta.xyz/#install) for the first launch."
