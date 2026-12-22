@@ -2,13 +2,10 @@
 /target/
 /.build/
 /dist/
-Hush.app/
 .DS_Store
 *.log
 
 # Web
-web/node_modules/
-web/dist/
 web/.vercel/
 .vercel/
 
