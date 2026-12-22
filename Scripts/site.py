@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-THEMES = ["wisteria", "gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
-          "undercity", "offworld", "winter", "bebop", "construct"]
+THEMES = ["vague", "wisteria", "gargantua", "comet", "flowers", "railway", "camphor", "airtemple",
+          "offworld", "winter", "bebop", "construct"]
 # What is photographed. Scripts/clips.py films the rest.
 SHOTS = {"home": "shot-home", "page": "shot-page"}
 
@@ -21,6 +21,9 @@ def paint(name):
     from PIL import Image
     import fiction, stories
 
+    if name == "vague":
+        im = Image.open(ROOT / "assets/art/day/vague.jpg").crop((228, 0, 975, 420))
+        return im.resize((240, 135), Image.LANCZOS).save(WEB / f"art/{name}.webp", quality=80, method=6)
     rng = np.random.default_rng(sum(map(ord, name)))
     img = {**fiction.SCENES, **stories.STORIES}[name](rng)
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
@@ -35,7 +38,7 @@ def shoot(name):
     with tempfile.TemporaryDirectory() as d:
         for shot, scene in SHOTS.items():
             png = f"{d}/{shot}.png"
-            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1200x800", "--scale", "1.5",
+            subprocess.run([ROOT / "target/debug/hush", "--scene", scene, "--size", "1020x680", "--scale", "1.5",
                             "--settle", "--snap", png], env=env, check=True, capture_output=True)
             im = Image.open(png)
             (lit(im) if shot == "home" else im.convert("RGB")).save(WEB / f"app/{name}-{shot}.webp", quality=74, method=6)

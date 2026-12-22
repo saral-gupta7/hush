@@ -12,8 +12,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 WORK = ROOT / ".build/site"
 OUT = ROOT / "web/clips"
 APP = ROOT / "target/debug/hush"
-W, H, FPS, SCALE = 1200, 800, 60, 1.5
-THEME = "wisteria"
+W, H, FPS, SCALE = 1020, 680, 60, 1.5
+THEME = "vague"
 SIGNS = {"cmd": "⌘", "shift": "⇧", "Escape": "esc", "Enter": "↵", "ArrowRight": "→", "ArrowLeft": "←", "ArrowDown": "↓", "ArrowUp": "↑"}
 PICTURES = {"river": ("railway", 0.5), "field": ("camphor", 1), "coast": ("flowers", 1)}
 
@@ -159,11 +159,13 @@ class Clip:
                 lines.append(f"{max(0, t - 0.004):.4f} overlay@hand x {x * SCALE:.1f}, overlay@hand y {y * SCALE:.1f};")
             pathlib.Path(f"{d}/p.txt").write_text("\n".join(lines))
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-i", WORK / "pointer.png", "-i", WORK / "lights.png", "-filter_complex",
-                            f"[0][2]overlay=0:0[w];[w]sendcmd=f={d}/p.txt[v];[v][1]overlay@hand=x=-99:y=-99,format=yuv420p", "-r", "60", "-an", "-c:v", "libx264",
+                            f"[0][2]overlay=0:0[w];[w]sendcmd=f={d}/p.txt[v];[v][1]overlay@hand=x=-99:y=-99,format=yuv420p,"
+                            # The recording comes out a step dark. On the site the page has the window's own colour, so it would show.
+                            "lutyuv=y=val+1", "-r", "60", "-an", "-c:v", "libx264",
                             "-preset", "slow", "-crf", "25", "-movflags", "+faststart", OUT / f"{self.name}.mp4"], check=True)
             from PIL import Image
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-frames:v", "1", f"{d}/f.png"], check=True)
-            lit(Image.open(f"{d}/f.png")).save(OUT / f"{self.name}.webp", quality=76, method=6)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", OUT / f"{self.name}.mp4", "-frames:v", "1", f"{d}/f.png"], check=True)
+            Image.open(f"{d}/f.png").convert("RGB").save(OUT / f"{self.name}.webp", quality=76, method=6)
 
 
 def pointer():
@@ -237,7 +239,7 @@ def crop(c):
 def beside(c):
     c.wait(0.6)
     first = edges(c, RIVER)
-    field = RIVER + len("![The river|320](river.jpg)\n\n")
+    field = RIVER + len("![The river|260](river.jpg)\n\n")
     x, y, r, b = edges(c, field)
     from_ = ((x + r) / 2, (y + b) / 2)
     c.move(from_, 0.8)
@@ -252,9 +254,9 @@ def turn(c):
 def mark(c):
     c.wait(0.6).press("m", 0.9)
     x, y = c.where("mark-sheet")
-    c.move((x + 150, y - 95), 0.7).drag(-128, 118, 1.0, 0.4)
-    c.press("2", 0.4).move((x + 190, y + 86), 0.6).drag(226, 128, 0.9, 0.4)
-    c.press("4", 0.4).move((x - 252, y - 22), 0.7).drag(148, 92, 0.9, 0.6).away()
+    c.move((x + 124, y - 78), 0.7).drag(-106, 97, 1.0, 0.4)
+    c.press("2", 0.4).move((x + 157, y + 71), 0.6).drag(186, 106, 0.9, 0.4)
+    c.press("4", 0.4).move((x - 208, y - 18), 0.7).drag(122, 76, 0.9, 0.6).away()
     c.key("Enter", after=2.0)
 
 
@@ -263,7 +265,7 @@ def words(c):
     x, y = c.where("mark-sheet")
     c.press("t", 0.5).type("our stop", 0.11).wait(0.4).key("Enter", after=0.5).press("p", 0.5)
     # Once and a bit around the island, then a tail up to the words.
-    ring = [(x - 32 + 78 * math.cos(a) * (1 + a / 90), y + 44 + 46 * math.sin(a) * (1 + a / 70)) for a in (0.4 + i * 0.13 for i in range(54))]
+    ring = [(x - 26 + 65 * math.cos(a) * (1 + a / 90), y + 36 + 38 * math.sin(a) * (1 + a / 70)) for a in (0.4 + i * 0.13 for i in range(54))]
     c.draw(ring, 1.7, 0.5).away().wait(0.3)
     c.key("Enter", after=2.0)
 
