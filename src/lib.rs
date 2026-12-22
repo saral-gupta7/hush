@@ -33,6 +33,56 @@ use rune::{
 };
 use serde::Deserialize;
 
+/// What a note mostly is, told by the small sign before its name.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum Kind {
+    #[default]
+    Page,
+    /// Boxes to tick, and how many quarters of them are.
+    Tasks(u8),
+    Photo,
+    Code,
+}
+impl Kind {
+    fn of(text: &str) -> Self {
+        let (mut all, mut done, mut code, mut photo) = (0, 0, false, false);
+        for line in text.lines() {
+            let line = line.trim_start();
+            if line.starts_with("```") {
+                code = true
+            }
+            photo |= line.starts_with("![");
+            let Some(rest) = line.strip_prefix(['-', '*', '+']) else {
+                continue;
+            };
+            let mut box_ = rest.trim_start().chars();
+            if box_.next() == Some('[')
+                && let Some(mark) = box_.next()
+                && box_.next() == Some(']')
+            {
+                all += 1;
+                done += matches!(mark, 'x' | 'X' | '-') as u32
+            }
+        }
+        match (all, photo, code) {
+            // Only a finished list is full, and only an untouched one is empty.
+            (1.., ..) if done == all => Self::Tasks(4),
+            (1.., ..) if done == 0 => Self::Tasks(0),
+            (1.., ..) => Self::Tasks((done * 4 / all).clamp(1, 3) as u8),
+            (_, true, _) => Self::Photo,
+            (_, _, true) => Self::Code,
+            _ => Self::Page,
+        }
+    }
+    fn icon(self) -> &'static Icon {
+        match self {
+            Self::Page => &PAGE,
+            Self::Tasks(n) => &RINGS[n.min(4) as usize],
+            Self::Photo => &PHOTO,
+            Self::Code => &SOURCE,
+        }
+    }
+}
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct Note {
@@ -43,6 +93,8 @@ struct Note {
     group: String,
     excerpt: String,
     content: Arc<str>,
+    #[serde(skip)]
+    kind: Kind,
     #[serde(skip)]
     modified: Option<SystemTime>,
     #[serde(skip)]
@@ -210,6 +262,8 @@ pub struct State {
     auto: Option<String>,
     /// What the delete dialog removes: a note id, or a folder path when the flag is set.
     target: Option<(bool, String)>,
+    /// Visual mode on home: the notes picked so far.
+    marked: Option<std::collections::BTreeSet<String>>,
     /// Message for the note-removed dialog.
     notice: String,
     /// The sidebar's lists: pinned notes, recent notes, and top folders with their counts.
@@ -221,8 +275,6 @@ pub struct State {
     known: Vec<std::path::PathBuf>,
     /// The native appearance last requested, so the desktop blur matches the theme.
     scheme: Option<bool>,
-    /// Whether everything but the note is fading.
-    hushing: quiet::Hush,
     /// Notes begun or written on each day, the day under the pointer, and the only one on show.
     days: std::collections::HashMap<chrono::NaiveDate, u32>,
     at_day: Option<chrono::NaiveDate>,
@@ -243,6 +295,9 @@ pub struct State {
     /// The window as it was last drawn.
     size: std::cell::Cell<(f32, f32)>,
     sizing: Option<pictures::Sizing>,
+    cropping: Option<pictures::Cropping>,
+    /// A tab on its way from the bar to a place on the page.
+    carried: Option<panes::Carry>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
     dark: bool,
     stirred: (f64, usize, usize),
@@ -320,6 +375,7 @@ impl State {
         for (i, n) in s.model.notes.iter_mut().enumerate() {
             n.modified = Some(now - std::time::Duration::from_secs(i as u64));
             n.date_made();
+            n.kind = Kind::of(&n.content);
             let hour = (9.4 + i as f32 * 5.3) % 24.;
             n.begun = Some((hour, format!("{}, 22 Dec", sky::name(hour))))
         }
@@ -379,6 +435,23 @@ impl State {
             .collect();
         self.open(n);
         self.model.page = "editor".into()
+    }
+}
+impl State {
+    /// A sample page with a picture in it, and the cursor on the picture.
+    fn demo_picture(&mut self, md: &str) {
+        self.demo_editor();
+        self.size.set((1180., 780.));
+        let file = std::path::PathBuf::from("/sample/moon.jpg");
+        self.pics.put(&file, false, sample());
+        self.found
+            .insert(("Travel".into(), "moon.jpg".into()), file);
+        let text = format!(
+            "# The river at night\n\nThe lanterns came on one by one.\n\n{md}\n\nWe stayed until the last boat.\n"
+        );
+        let at = text.find("![").unwrap_or(0);
+        self.edit = TextEdit::new(text);
+        self.edit.set_caret(at)
     }
 }
 /// A picture for the sample pages: light falling across a wall.
@@ -560,18 +633,6 @@ fn solid(title: &str, id: &'static str, key: &str, p: Palette) -> El {
         c.child(chord(key, 11.5, p.bg.alpha(0.65)))
     }
 }
-/// The quieter button beside it.
-fn outline(title: &str, id: &'static str, key: &str, p: Palette) -> El {
-    let c = press(title, id)
-        .hover_fill(p.hover)
-        .border(1., p.ink.alpha(0.16))
-        .child(label(title, 13., 500., p.ink));
-    if key.is_empty() {
-        c
-    } else {
-        c.child(chord(key, 11.5, p.soft))
-    }
-}
 fn press(title: &str, id: &'static str) -> El {
     row()
         .key(id)
@@ -670,8 +731,22 @@ fn hint(keys: &[&str], what: &str, p: Palette) -> El {
 fn tool(sym: &'static Icon, id: &'static str, title: &'static str, p: Palette) -> El {
     button(icon(sym, 16.).color(p.soft), id, title, p)
 }
+/// What a tab stands on. Each has a ground of its own, so they can be told apart over any picture, and
+/// the open one is lit and edged.
+fn plate(e: El, on: bool, p: Palette) -> El {
+    if on {
+        e.fill(
+            p.bg.mix(p.ink, if p.light { 0. } else { 0.065 })
+                .alpha(0.96),
+        )
+        .border(1., p.ink.alpha(if p.light { 0.16 } else { 0.2 }))
+    } else {
+        e.fill(p.bg.mix(p.ink, 0.035).alpha(0.68))
+            .hover_fill(p.bg.mix(p.ink, 0.08).alpha(0.86))
+    }
+}
 /// One open note, by name. A dot follows it while it holds changes that aren't saved yet, and the
-/// close button takes the dot's place under the pointer. The one on screen stands on a soft ground.
+/// close button takes the dot's place under the pointer.
 fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
     let name = s.tab_note(i).title.clone();
     let dirty = s.dirty.is_some() && s.current.is_some() && i == s.tab;
@@ -693,7 +768,6 @@ fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
             .key(format!("shut-{i}"))
             .role("button")
             .label(format!("Close {name}"))
-            .help(airy("Close tab  ⌘W"))
             .absolute(0., 0.)
             .size(18., 18.)
             .radius(4.)
@@ -719,23 +793,25 @@ fn tab(s: &State, i: usize, on: bool, most: f32, p: Palette) -> El {
         .hover_group()
         .on_press(move |s: &mut State| s.act(&show))
         .on_middle_press(move |s: &mut State| s.act(&gone));
-    cell = if on {
-        cell.fill(ground(p, 0.055))
-    } else {
-        cell.hover_fill(ground(p, 0.03))
-    };
-    cell.child(
-        label(
-            &name,
-            13.,
-            if on { 520. } else { 460. },
-            if on { p.ink } else { p.body.alpha(0.8) },
+    if s.model.page == "editor" {
+        cell = cell.on_drag(move |s: &mut State, d: &mut rune::Drag, tx| s.carry(i, d, tx));
+        if s.carried.as_ref().is_some_and(|c| c.tab == i) {
+            cell = cell.opacity(0.45).cursor(rune::Cursor::Grabbing)
+        }
+    }
+    plate(cell, on, p)
+        .child(
+            label(
+                &name,
+                13.,
+                if on { 560. } else { 460. },
+                if on { p.ink } else { p.body },
+            )
+            .grow(1.)
+            .shrink()
+            .min_w(0.),
         )
-        .grow(1.)
-        .shrink()
-        .min_w(0.),
-    )
-    .child(slot)
+        .child(slot)
 }
 /// The bar along the top: the sidebar's switch, home under the theme's emblem, the open notes, and on
 /// the right the way to everything else. It has no ground of its own, so the picture runs behind it.
@@ -785,9 +861,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     home = if editor {
         home.hover_fill(ground(p, 0.04))
     } else {
-        home.pr(11.)
-            .fill(ground(p, 0.055))
-            .child(label("Home", 13., 520., p.ink))
+        plate(home.pr(11.), true, p).child(label("Home", 13., 560., p.ink))
     };
     bar = bar.child(home);
     used += if editor { 35. } else { 82. };
@@ -796,7 +870,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let tail = match (editor, field) {
         (true, true) => 172.,
         (true, false) => 76.,
-        _ => 126.,
+        _ => 160.,
     };
     let count = s.tabs.len();
     if count > 0 {
@@ -849,7 +923,13 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
             .child(chord(keys, 11.5, p.soft))
     };
     bar.child(if !editor {
-        end.child(pill("new", "New note", "⌘N").on_press(|s: &mut State| s.act("new")))
+        let (sign, title) = if s.settings.compact {
+            (&CARDS, "Roomy list  c")
+        } else {
+            (&ROWS, "Compact list  c")
+        };
+        end.child(tool(sign, "compact", title))
+            .child(pill("new", "New note", "⌘N").on_press(|s: &mut State| s.act("new")))
     } else {
         let find = if field {
             // A line and not a slab: what is behind it stays in view.
@@ -913,7 +993,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.easel.front.set(cx.window_focused());
     s.easel.dense.set(cx.env().scale >= 1.5);
     let bar = (44. / zoom).max(34.);
-    let hushed = s.hushed();
     let mut root = if s.setting_up() {
         welcome::view(s, p, w, h, bar)
     } else {
@@ -921,10 +1000,6 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     if s.model.page == "finder" && s.splitting.is_none() {
         root = finder::notes(s, root, p, w, h)
-    }
-    // The first real movement of the pointer brings everything back.
-    if hushed {
-        root = root.on_pointer_move(|s: &mut State, at| s.stir(at.x, at.y))
     }
     let root = panels::overlay(s, root, p, w, h);
     match toast(s, p, w, h, editor::LOW + 4.) {
@@ -1018,13 +1093,6 @@ pub fn spec() -> AppSpec<State> {
                 s.demo_editor();
                 s.vim.reset(false)
             }),
-            // Everything but the note has faded.
-            ("hush", |s| {
-                *s = State::demo();
-                s.demo_editor();
-                s.vim.reset(false);
-                s.hush(true)
-            }),
             ("tabs", |s| {
                 *s = State::demo();
                 s.demo_editor();
@@ -1081,11 +1149,81 @@ pub fn spec() -> AppSpec<State> {
                 s.cursor = 1
             }),
             // One day of the meter on show.
+            ("compact-list", |s| {
+                *s = State::demo();
+                s.settings.compact = true;
+                s.model.page = "all".into();
+                s.refresh()
+            }),
+            // Visual mode on home, with a few notes picked.
+            ("visual", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.marked = Some([1, 2, 4].map(|i: usize| s.model.notes[i].id.clone()).into());
+                s.selected = Some(3)
+            }),
+            // A tab on its way to the right half of the page.
+            ("carry", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                for i in [1, 3] {
+                    let n = s.library.notes[i].clone();
+                    s.open(n)
+                }
+                s.model.page = "editor".into();
+                s.demo_carry(0, (840., 420.))
+            }),
+            ("carry-quarter", |s| {
+                *s = State::demo();
+                s.demo_splits(&[&[0], &[2]]);
+                let n = s.library.notes[4].clone();
+                s.tabs.push(Tab::new(n));
+                s.demo_carry(2, (900., 560.))
+            }),
+            ("cropping", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon over the river|560](moon.jpg)");
+                s.begin_crop(s.edit.focus);
+                if let Some(c) = &mut s.cropping {
+                    c.now = [0.18, 0.1, 0.56, 0.74]
+                }
+            }),
+            ("cropped", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon|420](moon.jpg#xywh=percent:18,10,56,74)")
+            }),
+            ("rename", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.prompt = TextEdit::new("Kyoto after dark");
+                s.prompt.set_selection(0, 16);
+                s.panel = "rename".into()
+            }),
+            ("trash-many", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.marked = Some(s.model.notes.iter().take(6).map(|n| n.id.clone()).collect());
+                s.panel = "delete".into()
+            }),
             ("day", |s| {
                 *s = State::demo();
                 s.model.page = "all".into();
                 s.show_day(Some(meter::today()));
                 s.selected = Some(1)
+            }),
+            ("soft", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.bare = true;
+                s.edit.set_caret(60)
+            }),
+            ("reading", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.reading = true
             }),
             ("sidebar", |s| {
                 *s = State::demo();

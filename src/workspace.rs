@@ -113,14 +113,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !s.action.is_empty() {
         let action = std::mem::take(&mut s.action);
         let cmd = action.split(':').next().unwrap_or("");
-        // Going anywhere ends the hush. Working on the note doesn't.
-        if !matches!(
-            cmd,
-            "hush" | "save" | "task" | "checkbox" | "larger" | "smaller" | "say"
-        ) && !cmd.starts_with("view-")
-        {
-            s.hush(false)
-        }
         // Pointer toggles get their short spring, and panes glide. Navigation lands at once.
         let panes = match cmd {
             "pane-right" | "pane-down" => true,
@@ -142,6 +134,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                         | "counts"
                         | "split"
                         | "sidebar"
+                        | "compact"
+                        | "soften"
                         | "pick"
                         | "filter"
                         | "larger"
@@ -365,6 +359,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ("blink", "Toggle the blinking cursor"),
     ("motion", "Toggle animations"),
     ("hush", "Only the page"),
+    ("visual", "Pick several notes"),
+    ("compact", "Toggle the compact list"),
+    ("soften", "Toggle soft paragraphs"),
+    ("crop", "Crop the picture"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
@@ -575,6 +573,10 @@ impl State {
             }
         }
         let m = &mut self.model;
+        // Only notes in sight stay picked.
+        if let Some(marked) = &mut self.marked {
+            marked.retain(|id| m.notes.iter().any(|n| n.id == *id))
+        }
         if (finder || self.finding) && !m.notes.is_empty() {
             self.selected = Some(0)
         } else if !m.notes.is_empty() {
@@ -631,7 +633,6 @@ impl State {
     pub fn changed(&mut self, tx: &mut Tx) {
         let due = tx.clock() + 0.35;
         self.dirty = Some(due);
-        self.typed(tx.clock());
         tx.wake_at(due)
     }
     pub fn flush(&mut self) -> bool {
@@ -781,6 +782,7 @@ impl State {
         self.vim.leave_note();
         self.reset_title();
         self.raw = None;
+        self.cropping = None;
         self.check_panes();
         self.load_images();
         self.load_banners()
@@ -1008,6 +1010,8 @@ impl State {
         self.panel.clear();
         self.recording = false;
         self.end_framing(true);
+        self.cropping = None;
+        self.marked = None;
         self.finding = false;
         if page != "finder" {
             self.model.query.clear()
@@ -1052,6 +1056,120 @@ impl State {
         };
         self.notify(format!("New note in {place}"), tx);
         Ok(())
+    }
+    /// What the delete dialog is about: a sign and a name for each note, or for the one folder.
+    pub fn doomed(&self) -> Vec<(&'static Icon, String)> {
+        let one = |id: &str| {
+            let n = self.library.notes.iter().find(|n| n.id == id);
+            (
+                n.map_or(&PAGE, |n| n.kind.icon()),
+                n.map_or(id.to_owned(), |n| n.title.clone()),
+            )
+        };
+        match &self.target {
+            Some((true, id)) => {
+                let inside = |n: &&Note| std::path::Path::new(&n.id).starts_with(id);
+                let n = self.library.notes.iter().filter(inside).count();
+                let s = if n == 1 { "" } else { "s" };
+                vec![(&FOLDER, format!("{id}  ·  {n} note{s}"))]
+            }
+            Some((false, id)) => vec![one(id)],
+            None => self
+                .model
+                .notes
+                .iter()
+                .filter(|n| self.marked.as_ref().is_some_and(|m| m.contains(&n.id)))
+                .map(|n| one(&n.id))
+                .collect(),
+        }
+    }
+    /// Whether something can go to the Trash: it is inside the folder of notes, and a note is still
+    /// what Hush last read.
+    fn may_trash(&self, folder: bool, id: &str) -> std::io::Result<()> {
+        let root = &self.settings.root;
+        let path = root.join(id);
+        if id.is_empty()
+            || !path.exists()
+            || !path.canonicalize()?.starts_with(root.canonicalize()?)
+            || path.canonicalize()? == root.canonicalize()?
+        {
+            return Err(std::io::Error::other("Nothing to delete there"));
+        }
+        if !folder
+            && let Some(n) = self.library.notes.iter().find(|n| n.id == id)
+            && vault::read(root, &path)?.content != n.content
+        {
+            return Err(std::io::Error::other(format!(
+                "“{}” changed on disk",
+                n.title
+            )));
+        }
+        Ok(())
+    }
+    /// Move a note, or a folder, to the Trash and forget it.
+    fn trash(&mut self, folder: bool, id: &str) -> std::io::Result<()> {
+        let root = self.settings.root.clone();
+        trash::delete(root.join(id)).map_err(std::io::Error::other)?;
+        let gone = |n: &str| {
+            if folder {
+                std::path::Path::new(n).starts_with(id)
+            } else {
+                n == id
+            }
+        };
+        if let Some(pins) = self.settings.pins.get_mut(&root) {
+            pins.retain(|p| !gone(p));
+        }
+        self.library.notes.retain(|x| !gone(&x.id));
+        if folder {
+            self.library
+                .folders
+                .retain(|f| !std::path::Path::new(f).starts_with(id));
+            if std::path::Path::new(&self.model.folder).starts_with(id) {
+                self.model.folder.clear()
+            }
+        }
+        if self.current.as_ref().is_some_and(|n| gone(&n.id)) {
+            self.drop_current()
+        }
+        Ok(())
+    }
+    /// Keys of Visual mode on home. Moving about is as it always is.
+    fn visual_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(marked) = &mut self.marked else {
+            return false;
+        };
+        match (&e.key, text_key(e)) {
+            (Key::Escape, _) | (_, Some("v" | "q")) => self.marked = None,
+            (_, Some(" ")) | (Key::Enter, _) => {
+                let Some(i) = self.selected else { return true };
+                let id = self.model.notes[i].id.clone();
+                if !marked.remove(&id) {
+                    marked.insert(id);
+                }
+                // On to the next, so a run of notes is a run of taps.
+                if i + 1 < self.model.notes.len() {
+                    self.selected = Some(i + 1);
+                    tx.scroll_into_view(format!("entry-{}", i + 1))
+                }
+            }
+            (_, Some("a")) => {
+                let all: std::collections::BTreeSet<_> =
+                    self.model.notes.iter().map(|n| n.id.clone()).collect();
+                *marked = if *marked == all {
+                    Default::default()
+                } else {
+                    all
+                }
+            }
+            (_, Some("d" | "x")) | (Key::Backspace | Key::Delete, _) => self.act("delete-marked"),
+            _ => {
+                // Letters with other work on home wait until the mode is over.
+                return matches!(text_key(e), Some(k) if !matches!(k, "j" | "k" | "g" | "G" | "?" | "c"));
+            }
+        }
+        tx.instant();
+        true
     }
     pub fn dispatch(&mut self, action: &str, tx: &mut Tx) -> std::io::Result<()> {
         let (cmd, id) = action.split_once(':').unwrap_or((action, ""));
@@ -1136,6 +1254,10 @@ impl State {
                     self.panel.clear();
                     self.notify("There is no picture here to move", tx)
                 }
+            }
+            "crop" if self.model.page == "editor" => {
+                self.panel.clear();
+                self.crop_picture(tx)
             }
             "frame-done" => self.end_framing(true),
             "record" => self.recording = !self.recording,
@@ -1266,7 +1388,6 @@ impl State {
             }
             "day" => self.show_day(id.parse().ok()),
             "hush" => {
-                self.hush(false);
                 if self.model.page == "editor" {
                     self.bare = !self.bare;
                     if self.bare {
@@ -1274,8 +1395,12 @@ impl State {
                     }
                 }
             }
-            "auto-hush" => {
-                self.settings.hush = !self.settings.hush;
+            "compact" => {
+                self.settings.compact = !self.settings.compact;
+                self.persist()
+            }
+            "soften" => {
+                self.settings.soften = !self.settings.soften;
                 self.persist()
             }
             "motion" => {
@@ -1320,6 +1445,31 @@ impl State {
                     self.panel = "delete".into()
                 }
             }
+            "visual" => {
+                if self.model.page != "all" {
+                    self.goto("all", tx)
+                }
+                self.marked = Some(Default::default())
+            }
+            "unvisual" => self.marked = None,
+            // A press on a row while picking.
+            "mark" => {
+                if let Some(marked) = &mut self.marked
+                    && !marked.remove(id)
+                {
+                    marked.insert(id.to_owned());
+                }
+            }
+            "delete-marked" => {
+                self.target = None;
+                match &self.marked {
+                    Some(m) if m.is_empty() => {
+                        self.notify("Nothing picked yet   space picks a note", tx)
+                    }
+                    Some(_) => self.panel = "delete".into(),
+                    None => {}
+                }
+            }
             "delete-folder" => {
                 if !id.is_empty() {
                     self.target = Some((true, id.to_owned()));
@@ -1331,6 +1481,7 @@ impl State {
                 if self.finding && id.is_empty() {
                     return self.dispatch("unfind", tx);
                 }
+                self.marked = None;
                 self.finding = true;
                 self.deep = self.settings.inside;
                 self.easy = false;
@@ -1619,59 +1770,40 @@ impl State {
                         }
                     }
                     "delete" => {
-                        let Some((folder, id)) = self.target.take() else {
+                        let picked = self.marked.clone().unwrap_or_default();
+                        let doomed: Vec<(bool, String)> = match self.target.take() {
+                            Some(one) => vec![one],
+                            None => picked.into_iter().map(|id| (false, id)).collect(),
+                        };
+                        if doomed.is_empty() {
                             self.panel.clear();
                             return Ok(());
-                        };
-                        let root = self.settings.root.clone();
-                        let path = root.join(&id);
-                        if id.is_empty()
-                            || !path.exists()
-                            || !path.canonicalize()?.starts_with(root.canonicalize()?)
-                            || path.canonicalize()? == root.canonicalize()?
-                        {
-                            return Err(std::io::Error::other("Nothing to delete there"));
                         }
-                        if !folder
-                            && let Some(n) = self.library.notes.iter().find(|n| n.id == id)
-                            && vault::read(&root, &path)?.content != n.content
-                        {
-                            return Err(std::io::Error::other("This note changed on disk"));
+                        self.panel.clear();
+                        // Look at all of them before the first one goes.
+                        for (folder, id) in &doomed {
+                            self.may_trash(*folder, id)?
                         }
-                        trash::delete(&path).map_err(std::io::Error::other)?;
-                        let gone = |n: &str| {
-                            if folder {
-                                std::path::Path::new(n).starts_with(&id)
-                            } else {
-                                n == id
+                        let count = doomed.len();
+                        let folder = doomed[0].0;
+                        let mut failed = Ok(());
+                        for (folder, id) in doomed {
+                            failed = self.trash(folder, &id);
+                            if failed.is_err() {
+                                break;
                             }
-                        };
-                        if let Some(pins) = self.settings.pins.get_mut(&root) {
-                            pins.retain(|p| !gone(p));
-                        }
-
-                        self.library.notes.retain(|x| !gone(&x.id));
-                        if folder {
-                            self.library
-                                .folders
-                                .retain(|f| !std::path::Path::new(f).starts_with(&id));
-                            if std::path::Path::new(&self.model.folder).starts_with(&id) {
-                                self.model.folder.clear()
-                            }
-                        }
-                        if self.current.as_ref().is_some_and(|n| gone(&n.id)) {
-                            self.drop_current()
                         }
                         self.check_tabs();
                         self.last_write = Some(std::time::Instant::now());
                         self.persist();
                         self.model.page = "all".into();
                         self.goto("all", tx);
+                        failed?;
                         self.notify(
-                            if folder {
-                                "Folder moved to Trash"
-                            } else {
-                                "Moved to Trash"
+                            match count {
+                                _ if folder => "Folder moved to Trash".to_owned(),
+                                1 => "Moved to Trash".to_owned(),
+                                n => format!("{n} notes moved to Trash"),
                             },
                             tx,
                         )
@@ -1754,7 +1886,7 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
+    if s.cropping.is_none() && pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
         return true;
     }
     // Up from the very start of the text goes to the header.
@@ -2005,7 +2137,9 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let key = &e.key;
-    if s.record(e, tx) || s.error.is_empty() && (s.framing_key(e) || pane_key(s, e)) {
+    if s.record(e, tx)
+        || s.error.is_empty() && (s.framing_key(e) || s.crop_key(e, tx) || pane_key(s, e))
+    {
         return true;
     }
     let shift = e.mods.shift;
@@ -2070,6 +2204,9 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let finding = s.model.page == "all" && s.finding;
     let all = s.model.page == "all" && !finding;
     let editor = s.model.page == "editor";
+    if all && s.visual_key(e, tx) {
+        return true;
+    }
     if (finder || finding) && s.settings.vim && easy_keys(s, e, tx) {
         return true;
     }
@@ -2194,6 +2331,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             (_, Some("t")) => "theme",
             (_, Some("f")) => "folder",
             (_, Some("d")) => "delete-note",
+            (_, Some("v")) => "visual",
+            (_, Some("c")) => "compact",
             (_, Some("r")) => "rename-note",
             (_, Some("s")) => "sidebar",
             (_, Some("o" | "l")) => "open",

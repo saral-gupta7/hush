@@ -11,7 +11,7 @@ const PINNED: usize = 12;
 impl State {
     /// Whether the sidebar is on screen in a window this wide.
     pub fn framed(&self, w: f32) -> bool {
-        self.settings.sidebar && w >= WINDOW && !self.alone()
+        self.settings.sidebar && w >= WINDOW && !self.hushed()
     }
     /// Collect what the sidebar lists. Runs with every refresh, not every frame.
     pub fn index(&mut self) {
@@ -77,13 +77,16 @@ fn folder(s: &State, name: &str, count: usize, key: Option<usize>, p: Palette) -
     if let Some(key) = key {
         r = r.child(code(key.to_string(), 11., p.soft.alpha(0.6)).w(8.))
     }
+    let sign = if name.is_empty() { &NOTES } else { &FOLDER };
     r = r
+        .child(icon(sign, 14.).color(if on { p.accent } else { p.soft.alpha(0.8) }))
         .child(
             label(shown, 13., 460., if on { p.ink } else { p.body })
                 .grow(1.)
                 .min_w(0.),
         )
         .child(code(count.to_string(), 12., p.soft.alpha(0.8)));
+
     if on {
         r = r.fill(p.ink.alpha(0.07))
     }
@@ -120,6 +123,17 @@ fn note(s: &State, kind: &str, n: &Note, p: Palette) -> El {
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&act))
+        .child(
+            icon(
+                if kind == "pinned" {
+                    &PIN
+                } else {
+                    n.kind.icon()
+                },
+                14.,
+            )
+            .color(if on { p.accent } else { p.soft.alpha(0.8) }),
+        )
         .child(
             label(&n.title, 13., 460., if on { p.ink } else { p.body })
                 .grow(1.)
@@ -183,7 +197,7 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
                 .on_press(|s: &mut State| s.act("new")),
         )
         .child(
-            tool(&MORE, "side-more", "Settings  ⌘,", p)
+            tool(&GEAR, "side-more", "Settings  ⌘,", p)
                 .h(24.)
                 .on_press(|s: &mut State| s.act("more")),
         );

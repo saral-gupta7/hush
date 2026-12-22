@@ -13,65 +13,124 @@ fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Pa
         .color(c)
         .truncate()
 }
-/// A note's own line on the home page, and the space text keeps from the edge of a highlight. All
-/// text on the page starts that far in, all boxes and hairlines at the column's own edge.
+/// A note's own line on the home page, roomy and compact, and the space text keeps from the edge of a
+/// highlight. All text on the page starts that far in, all boxes and hairlines at the column's own edge.
 const TALL: f32 = 36.;
+const TIGHT: f32 = 27.;
 const INSET: f32 = 12.;
+/// The column that names each group beside a compact list, and the least room for one.
+const ASIDE: f32 = 112.;
+const ROOM: f32 = 600.;
 /// When a note was last touched, the way a person would put it.
 fn when(n: &Note) -> String {
     n.date.replace(" AM", " am").replace(" PM", " pm")
 }
-/// One note per line: its title, the start of its text, its folder and when.
+/// The box before a name in Visual mode.
+fn tick(on: bool, p: Palette) -> El {
+    let e = row().size(14., 14.).radius(4.).center();
+    if on {
+        e.fill(p.violet()).child(icon(&CHECK, 11.).color(p.bg))
+    } else {
+        e.border(1.3, p.ink.alpha(0.28))
+    }
+}
+/// One note per line: what it is, its title, the start of its text, its folder and when.
 fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
     let n = &s.model.notes[i];
     let command = n.folder == "Command";
+    let compact = s.settings.compact && !command;
+    // Beside a compact list the groups have a column of their own.
+    let aside = compact && !s.finding && room > ROOM;
+    let room = if aside { room - ASIDE } else { room };
+    let picked = s.marked.as_ref().map(|m| m.contains(&n.id));
+    let id = n.id.clone();
     // Hover is a quiet fill. The keyboard cursor is a stronger one and never follows the pointer.
     let mut line = row()
         .key(format!("row-{i}"))
         .role("button")
         .label(n.title.clone())
-        .w_full()
-        .h(TALL)
+        .grow(1.)
+        .flex_basis(0.)
+        .min_w(0.)
+        .h(if compact { TIGHT } else { TALL })
         .items_center()
         .px(INSET)
-        .gap(16.)
+        .gap(if compact { 10. } else { 16. })
         .radius(6.)
         .hover_fill(p.hover)
         .on_press(move |s: &mut State| {
             s.selected = Some(i);
-            s.act("open")
+            if s.marked.is_some() {
+                s.act(&format!("mark:{id}"))
+            } else {
+                s.act("open")
+            }
         });
-    if s.selected == Some(i) {
-        line = line.fill(p.ink.alpha(if p.light { 0.06 } else { 0.08 }))
-    }
+    let chosen = s.selected == Some(i);
+    line = match (picked, chosen) {
+        (Some(true), _) => line.fill(p.violet().alpha(if chosen { 0.26 } else { 0.14 })),
+        (_, true) => line.fill(p.ink.alpha(if p.light { 0.06 } else { 0.08 })),
+        _ => line,
+    };
+    let sign = match picked {
+        Some(on) => Some(tick(on, p)),
+        None if compact || command => None,
+        None => {
+            let c = if chosen { p.accent } else { p.soft.alpha(0.75) };
+            Some(icon(if n.pinned { &PIN } else { n.kind.icon() }, 14.).color(c))
+        }
+    };
     let wide = room > 560.;
-    let title = marked(&n.title, &n.hits, 14., 520., p.ink, p);
+    let (size, weight) = if compact { (13.5, 480.) } else { (14., 520.) };
+    let title = marked(&n.title, &n.hits, size, weight, p.ink, p);
+    let mut head = row().gap(11.).items_center().min_w(0.);
+    if let Some(sign) = sign {
+        head = head.child(sign)
+    }
+    head = head.child(title.min_w(0.));
     let (more, at) = if s.finding {
         (&n.line, n.marks.as_slice())
     } else {
         (&n.excerpt, [].as_slice())
     };
     line = if more.is_empty() || !wide && !s.finding {
-        line.child(title.grow(1.).min_w(0.))
+        line.child(head.grow(1.))
     } else {
-        line.child(title.max_w(room * 0.42).shrink()).child(
-            marked(more, at, 13., 400., p.soft, p)
-                .grow(1.)
-                .flex_basis(0.)
-                .min_w(0.),
-        )
+        line.child(head.max_w(room * if compact { 0.5 } else { 0.44 }).shrink())
+            .child(
+                marked(more, at, if compact { 13.5 } else { 13. }, 400., p.soft, p)
+                    .grow(1.)
+                    .flex_basis(0.)
+                    .min_w(0.),
+            )
     };
     if !command {
         // Two columns that keep their place whatever is in them.
         let folder = n.folder.rsplit('/').next().unwrap_or("");
-        if wide && s.model.folder.is_empty() {
+        if wide && !compact && s.model.folder.is_empty() {
             line = line.child(code(folder, 12.5, p.soft).w(92.))
         }
         line = line.child(code(when(n), 12.5, p.soft).align(rune::Align::End).w(62.))
     }
     let first = i == 0 || s.model.notes[i - 1].group != n.group;
+    let titled = first && !s.finding && !command;
+    if aside {
+        let mut name = row().w(ASIDE).h(TIGHT).px(INSET).items_center();
+        if first {
+            name = name.child(label(&n.group, 13., 420., p.soft))
+        }
+        return row()
+            .w_full()
+            .pt(match (first, i) {
+                (true, 0) => 10.,
+                (true, _) => 20.,
+                _ => 0.,
+            })
+            .child(name)
+            .child(line);
+    }
     let mut out = col().w_full();
-    if first && !s.finding && !command {
+    if titled {
         out = out.child(
             row()
                 .w_full()
@@ -82,7 +141,7 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
                 .child(eyebrow(&n.group, p)),
         )
     }
-    out.child(line)
+    out.child(row().w_full().child(line))
 }
 /// Switches searching inside notes on and off, beside the query.
 pub fn inside(s: &State, p: Palette) -> El {
@@ -287,12 +346,16 @@ fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
             .motion(tok::motion::SNAPPY)
             .on_press(move |s: &mut State| s.act(id))
     };
-    let press = |id, what, keys: &str| {
+    let press = |id, sign, what, keys: &str| {
         cell(id, what)
+            .child(icon(sign, 13.).color(p.soft))
             .child(label(what, 12., 440., p.soft))
             .child(chord(keys, 11., p.soft.alpha(0.75)))
     };
     let mut bar = editor::foot(s, p, w, h, editor::LOW).px(10.).gap(4.);
+    if let Some(marked) = &s.marked {
+        return visual(bar, marked.len(), p, w);
+    }
     // The open sidebar has the folder's name at its own foot.
     if !p.framed {
         bar = bar.child(
@@ -319,9 +382,66 @@ fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
         )
         .child(space());
     if w > 560. {
-        bar = bar.child(press("keys", "Shortcuts", "⌘/"))
+        bar = bar.child(press("keys", &BOARD, "Shortcuts", "⌘/"))
     }
-    bar.child(press("more", "Settings", "⌘,"))
+    bar.child(press("more", &GEAR, "Settings", "⌘,"))
+}
+/// The foot of home in Visual mode: the mode, how many are picked, and what the keys do.
+fn visual(bar: El, count: usize, p: Palette, w: f32) -> El {
+    let press = |id: &'static str, what: &'static str, keys: &str, c: Color| {
+        row()
+            .key(format!("foot-{id}"))
+            .role("button")
+            .label(what)
+            .h(24.)
+            .px(9.)
+            .gap(7.)
+            .radius(6.)
+            .items_center()
+            .hover_fill(p.hover)
+            .press_scale(0.97)
+            .motion(tok::motion::SNAPPY)
+            .on_press(move |s: &mut State| s.act(id))
+            .child(chord(keys, 11.5, c))
+            .child(label(what, 12., 440., p.soft))
+    };
+    let still = |keys: &str, what: &str| {
+        row()
+            .px(9.)
+            .gap(7.)
+            .items_center()
+            .child(chord(keys, 11.5, p.body))
+            .child(label(what, 12., 440., p.soft))
+    };
+    let mut bar = bar
+        .child(
+            row()
+                .key("mode")
+                .h(20.)
+                .min_w(62.)
+                .px(9.)
+                .radius(6.)
+                .center()
+                .fill(p.violet())
+                .child(label("Visual", 11.5, 620., p.bg)),
+        )
+        .child(
+            code(
+                match count {
+                    0 => "None picked".to_owned(),
+                    n => format!("{n} picked"),
+                },
+                12.,
+                if count == 0 { p.soft } else { p.ink },
+            )
+            .px(8.),
+        )
+        .child(space());
+    if w > 620. {
+        bar = bar.child(still("space", "pick")).child(still("a", "all"))
+    }
+    bar.child(press("delete-marked", "Trash", "d", p.body))
+        .child(press("unvisual", "Leave", "esc", p.body))
 }
 /// The folders in sight, side by side on the hairline over the list. Each answers to its number, and
 /// the way back up stands before them.
@@ -495,7 +615,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                                 .growth(rune::GrowthSpec::default())
                                 .virtual_rows(
                                     s.model.notes.len(),
-                                    TALL,
+                                    if s.settings.compact { TIGHT } else { TALL },
                                     |_: &State, i| format!("entry-{i}").into(),
                                     move |s: &State, i| entry(s, i, room, p),
                                 ),

@@ -78,6 +78,7 @@ Press ⌘/ in the app for the full list.
 | ⌘D / ⇧⌘D | Split to the right / below |
 | ⌃H ⌃J ⌃K ⌃L, or ⌥⌘ and an arrow | Move between panes |
 | ⌘W | Close the pane, or the tab |
+| Drag a tab onto the page | Open it in that half or quarter |
 | ⌘. | Only the page, until pressed again |
 | ⌘\ or ⌃⌘S | Show or hide the sidebar (in the finder, its preview) |
 | ⌘= / ⌘− / ⌘0 | Zoom the whole app |
@@ -86,7 +87,7 @@ Press ⌘/ in the app for the full list.
 | ⇧⌘T / ⇧⌘F | Choose a theme / font |
 | ⇧⌘O | Open a folder |
 
-On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `d` moves a note to the Trash (it asks first), `f` lists folders and `t` opens themes.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` switches to the compact list, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
 
 ## Guide
 
@@ -96,15 +97,21 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 **Art, and less of it.** A trace of the painting sits behind the top of a note, with the theme’s emblem in the corner. *Picture on home*, *Art behind notes*, *Weather* and *Blinking cursor* each have a switch in Settings.
 
-**Splits.** ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
+**Picking several notes.** On home, `v` starts Visual mode. Move as usual, Space picks a note and goes to the next, `a` picks all of them, and `d` moves what you picked to the Trash after asking once. Escape leaves. If any of the notes changed on disk, none are moved.
+
+**The compact list.** The button beside *New note*, or `c`, turns home into a tight column of names with the groups at the side.
+
+**Signs.** The small sign before a note says what is in it: a page, a picture, code, or a ring that fills as its checkboxes are ticked.
+
+**Splits.** Drag a tab onto the page and the place it would take lights up: a side for half the window, then the top or bottom of a pane for a quarter. Drop it on the middle of a pane to swap the two. ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
 
 **Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
 
-**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Click it, or point at it, and drag any corner to resize it; double-click a corner for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. They are read in the background, so a long note opens at once.
+**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Click it, or point at it, and drag any corner to resize it; double-click a corner for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. The button in its corner, or `c`, crops it: drag the handles or the frame, or use the arrows, and ⇧ with an arrow to size it. The file is never changed. The part to show is written into the note, as in `moon.png#xywh=percent:10,0,50,50`, and other apps show the whole picture. They are read in the background, so a long note opens at once.
 
 **Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
 
-**The hush.** After a few seconds of steady typing, the sidebar, tabs and status line fade away. Moving the pointer or leaving the note brings them back. Settings → Writing turns this off. ⌘. is the stronger form: only the page, whatever you do, until you press it again.
+**The hush.** ⌘. leaves only the page, until you press it again. Nothing hides by itself. The paragraphs you aren’t in are dimmed meanwhile; *Soft paragraphs* in Settings → Writing turns that off.
 
 **The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
 
@@ -173,7 +180,7 @@ A development build can also draw any screen to a file without opening a window:
 cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `editor`, `hush`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `capture`, `outline`, `pictures`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 <details>
 <summary><b>Where things are</b></summary>
