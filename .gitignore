@@ -12,8 +12,9 @@ web/dist/
 web/.vercel/
 .vercel/
 
-# Release download served by the site, not committed
+# Large files served by the site, not committed
 web/Hush.dmg
+web/film.mp4
 
 # Python
 __pycache__/
