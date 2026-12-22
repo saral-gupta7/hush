@@ -102,61 +102,128 @@ pub fn fit((x, y): (f32, f32), wide: Option<f32>, column: f32) -> (f32, f32) {
 }
 /// The narrowest a picture can be dragged.
 const SMALL: f32 = 60.;
-/// The grip on a picture's right edge. Drag it to resize, double-click it for the usual size.
-pub fn handle(s: &State, at: usize, (x, y): (f32, f32), column: f32, p: Palette) -> El {
-    let held = s.sizing.is_some_and(|z| z.0 == at);
-    let zoom = s.settings.zoom;
-    let bar = (y * 0.3).clamp(16., 44.);
-    let grip = el()
-        .absolute(6., (y - bar) * 0.5)
-        .size(4., bar)
-        .radius(2.)
-        .fill(p.bg.alpha(0.9))
-        .border(1., p.ink.alpha(0.35));
-    let grip = if held {
-        grip
-    } else {
-        grip.group_opacity(0., 1.)
-    };
+/// A picture being resized by one of its corners.
+#[derive(Clone, Copy)]
+pub struct Sizing {
+    /// Where the picture is in the text.
+    pub at: usize,
+    /// The size it had when the corner was taken hold of.
+    was: (f32, f32),
+    pub now: f32,
+    left: bool,
+    top: bool,
+}
+impl Sizing {
+    /// How far the picture moves so that the corner opposite the held one stays put.
+    fn shift(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (
+            if self.left { self.was.0 - x } else { 0. },
+            if self.top { self.was.1 - y } else { 0. },
+        )
+    }
+}
+/// The width a corner dragged this far gives, keeping the picture's shape.
+pub fn pull((x, y): (f32, f32), (dx, dy): (f32, f32), column: f32) -> f32 {
+    let along = (dx * x + dy * y) / (x * x + y * y).max(1.);
+    (x * (1. + along)).clamp(SMALL, column.max(SMALL))
+}
+/// A picture with a round handle on each corner, there when it is `on` or under the pointer. Drag one
+/// to resize it, double-click one for the usual size. The second value is the height it takes up.
+pub fn framed(
+    s: &State,
+    at: usize,
+    (x, y): (f32, f32),
+    column: f32,
+    pic: El,
+    (on, tone, p): (bool, Color, Palette),
+) -> (El, f32) {
+    const HIT: f32 = 22.;
+    const DOT: f32 = 10.;
+    let held = s.sizing.filter(|z| z.at == at);
+    let (ox, oy) = held.map_or((0., 0.), |z| z.shift((x, y)));
+    // A picture held by its top grows upwards, so what is under it waits.
+    let tall = held.filter(|z| z.top).map_or(y, |z| z.was.1);
     let mut e = el()
-        .key(format!("grip-{at}"))
-        .absolute(x - 16., 0.)
-        .size(16., y)
-        .label("Resize picture")
-        .cursor(rune::Cursor::ResizeColumn)
-        .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
-            if d.phase == rune::Phase::Down {
-                s.sizing = Some((at, x, x))
-            }
-            if let Some(z) = &mut s.sizing {
-                z.2 = (z.1 + d.dx / zoom).clamp(SMALL, column.max(SMALL));
-            }
-            if d.phase == rune::Phase::Up
-                && let Some((at, was, now)) = s.sizing.take()
-                && (now - was).abs() >= 1.
-            {
-                s.resize_picture(at, Some(now), tx)
-            }
-            tx.instant()
-        })
-        .on_double_press(move |s: &mut State, tx: &mut Tx| {
-            s.sizing = None;
-            s.resize_picture(at, None, tx)
-        })
-        .child(grip);
-    if held {
-        let tag = label(format!("{}", x.round()), 11.5, 500., p.ink);
+        .key(format!("frame-{at}"))
+        .size(x, tall)
+        .hover_group()
+        .child(pic.absolute(ox, oy));
+    if on || held.is_some() {
+        e = e.child(el().absolute(ox, oy).size(x, y).border(1.5, tone))
+    }
+    for (n, (left, top)) in [(true, true), (false, true), (true, false), (false, false)]
+        .into_iter()
+        .enumerate()
+    {
+        let dot = el()
+            .absolute((HIT - DOT) * 0.5, (HIT - DOT) * 0.5)
+            .size(DOT, DOT)
+            .radius(DOT * 0.5)
+            .fill(p.bg)
+            .border(1.5, tone);
+        let dot = if on || held.is_some() {
+            dot
+        } else {
+            dot.group_opacity(0., 1.)
+        };
+        let (cx, cy) = (if left { 0. } else { x }, if top { 0. } else { y });
+        e = e.child(
+            el().key(format!("corner-{at}-{n}"))
+                .absolute(ox + cx - HIT * 0.5, oy + cy - HIT * 0.5)
+                .size(HIT, HIT)
+                .label("Resize picture")
+                .cursor(if left == top {
+                    rune::Cursor::ResizeNwse
+                } else {
+                    rune::Cursor::ResizeNesw
+                })
+                .on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
+                    if d.phase == rune::Phase::Down {
+                        s.sizing = Some(Sizing {
+                            at,
+                            was: (x, y),
+                            now: x,
+                            left,
+                            top,
+                        })
+                    }
+                    if let Some(z) = &mut s.sizing {
+                        let out = |d: f32, back: bool| if back { -d } else { d };
+                        z.now = pull(z.was, (out(d.dx, left), out(d.dy, top)), column);
+                    }
+                    if d.phase == rune::Phase::Up
+                        && let Some(z) = s.sizing.take()
+                        && (z.now - z.was.0).abs() >= 1.
+                    {
+                        s.resize_picture(at, Some(z.now), tx)
+                    }
+                    tx.instant()
+                })
+                .on_double_press(move |s: &mut State, tx: &mut Tx| {
+                    s.sizing = None;
+                    s.resize_picture(at, None, tx)
+                })
+                .child(dot),
+        )
+    }
+    if held.is_some() {
+        let tag = label(
+            format!("{} \u{d7} {}", x.round(), y.round()),
+            11.5,
+            500.,
+            p.ink,
+        );
         e = e.child(
             row()
-                .absolute(-50., y - 32.)
-                .size(46., 22.)
+                .absolute(ox + (x - 84.) * 0.5, oy + y - 32.)
+                .size(84., 22.)
                 .radius(5.)
                 .center()
                 .fill(p.bg.alpha(0.9))
                 .child(tag),
         )
     }
-    e
+    (e, tall)
 }
 /// `%20` and its kin.
 fn decode(s: &str) -> String {
@@ -420,7 +487,7 @@ impl State {
     }
     /// The width to draw the picture at this place in the text: the one being dragged, or its own.
     pub fn width_of(&self, at: usize, own: Option<f32>) -> Option<f32> {
-        self.sizing.filter(|z| z.0 == at).map(|z| z.2).or(own)
+        self.sizing.filter(|z| z.at == at).map(|z| z.now).or(own)
     }
     /// Write a picture's width into its text, or take it out.
     pub fn resize_picture(&mut self, at: usize, wide: Option<f32>, tx: &mut Tx) {
@@ -662,11 +729,7 @@ pub fn framing(s: &State, px: &Pixels, w: f32, h: f32, p: Palette) -> El {
     let f = s.frame(&at.key);
     let (iw, ih) = px.size();
     let k = (w / iw as f32).max(h / ih as f32) * f.zoom;
-    let spare = (
-        (iw as f32 * k - w).max(1.),
-        (ih as f32 * k - h).max(1.),
-        s.settings.zoom,
-    );
+    let spare = ((iw as f32 * k - w).max(1.), (ih as f32 * k - h).max(1.));
     let sheet = el()
         .key("frame-drag")
         .absolute(0., 0.)
@@ -682,7 +745,7 @@ pub fn framing(s: &State, px: &Pixels, w: f32, h: f32, p: Palette) -> El {
                 }
             }
             if let Some(from) = s.framing.as_ref().map(|f| f.from) {
-                let (dx, dy) = (d.dx / spare.2, d.dy / spare.2);
+                let (dx, dy) = (d.dx, d.dy);
                 s.reframe(|f| {
                     f.x = from.x - dx / spare.0;
                     f.y = from.y - dy / spare.1
@@ -774,7 +837,7 @@ pub fn framing(s: &State, px: &Pixels, w: f32, h: f32, p: Palette) -> El {
                         f.from.height = h
                     }
                     if let Some(from) = s.framing.as_ref().map(|f| f.from.height) {
-                        let tall = from + d.dy / spare.2;
+                        let tall = from + d.dy;
                         s.reframe(|f| f.height = tall.clamp(*TALL.start(), *TALL.end()))
                     }
                     tx.instant()

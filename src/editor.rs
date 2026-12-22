@@ -1233,18 +1233,23 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             crate::pictures::Look::Ready(px) => pic.pixels_fit(px, rune::SurfaceFit::Fill),
             crate::pictures::Look::Wait => pic.fill(p.ink.alpha(0.05)),
         };
-        if on {
-            pic = pic.border(2., tone)
+        let corners = live && matches!(look, crate::pictures::Look::Ready(_));
+        if on && !corners {
+            pic = pic.border(1.5, tone)
         }
-        if live && matches!(look, crate::pictures::Look::Ready(_)) {
-            pic = pic
-                .hover_group()
-                .child(crate::pictures::handle(s, range.start, (x, y), width, p))
-        }
+        let frame = |pic: El| {
+            if corners {
+                let look = (on, tone, p);
+                crate::pictures::framed(s, range.start, (x, y), width, pic, look)
+            } else {
+                (pic, y)
+            }
+        };
         if reading {
             // A real element, not `inline_image`: those are dropped after a second and a half of slow
             // scrolling, since the framework keeps the text's drawing without keeping its pictures.
-            let slot = rune::InlineBox::new(x, y).align(rune::InlineAlign::TextTop);
+            let (pic, tall) = frame(pic);
+            let slot = rune::InlineBox::new(x, tall).align(rune::InlineAlign::TextTop);
             body = body.inline(range.start, slot, pic);
             continue;
         }
@@ -1263,8 +1268,13 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 s.edit.set_caret(end);
                 s.raw = Some(start)
             });
+        let (pic, tall) = frame(pic);
         // A field can't hold pictures in its text, so they sit under their own, now empty, line.
-        body = body.line_widget(range.end, y + 10., row().w_full().items_start().child(pic))
+        body = body.line_widget(
+            range.end,
+            tall + 10.,
+            row().w_full().items_start().child(pic),
+        )
     }
     let mut page = col().w_full().items_center();
     if let Some(art) = art {

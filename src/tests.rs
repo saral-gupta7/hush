@@ -1921,6 +1921,19 @@ fn your_own_banner_can_be_moved_zoomed_and_made_shorter() {
     win.0.pointer_up(x, y - 40.);
     win.step();
     assert!(win.state().banner_height(&key) < before - 20.);
+    // Its edge stays under the pointer when the app is zoomed too.
+    win.0.update(|s, _| s.settings.zoom = 1.25);
+    win.step();
+    let (x, y) = win.0.find("frame-height").unwrap();
+    let before = win.state().banner_height(&key);
+    win.0.pointer_down(x, y);
+    win.0.pointer_move(x, y + 25.);
+    win.0.pointer_up(x, y + 25.);
+    win.step();
+    let now = win.state().banner_height(&key);
+    assert!((now - before - 25.).abs() < 1., "{before} to {now}");
+    win.0.update(|s, _| s.settings.zoom = 1.);
+    win.step();
     win.click("frame-done");
     assert!(win.0.find("framing").is_none());
     let kept = frame(&win);
@@ -2396,9 +2409,13 @@ fn a_picture_keeps_the_width_it_is_given() {
     assert_eq!(fit((1000., 2000.), Some(600.), 700.), (600., 1200.));
     assert_eq!(fit((100., 50.), None, 700.), (100., 50.));
     assert_eq!(fit((100., 50.), Some(900.), 700.), (700., 350.));
+    use crate::pictures::pull;
+    assert_eq!(pull((200., 100.), (20., 10.), 700.), 220.);
+    assert_eq!(pull((200., 100.), (-900., -450.), 700.), 60.);
+    assert_eq!(pull((200., 100.), (900., 450.), 700.), 700.);
 }
 #[test]
-fn a_picture_is_resized_by_its_edge_and_by_keys() {
+fn a_picture_is_resized_by_its_corners_and_by_keys() {
     let mut win = Window::new();
     win.0.update(|s, tx| {
         s.demo_editor();
@@ -2412,32 +2429,48 @@ fn a_picture_is_resized_by_its_edge_and_by_keys() {
     });
     win.step();
     let text = |win: &Window| win.0.state.edit.text.clone();
-    for reading in [false, true] {
+    for (reading, zoom) in [(false, 1.), (true, 1.), (false, 1.25)] {
         win.0.update(move |s, tx| {
             s.reading = reading;
+            s.settings.zoom = zoom;
             s.resize_picture(4, Some(300.), tx)
         });
         win.step();
         win.step();
         assert!(text(&win).contains("![Moon|300](moon.jpg)"));
         assert!(win.0.find("picture-4").is_some());
-        let (x, y) = win.0.find("grip-4").unwrap();
-        win.0.pointer_down(x, y);
-        win.step();
-        for i in 1..=5 {
-            win.0.pointer_move(x + i as f32 * 20., y);
+        // Each corner, dragged outwards along the picture's own diagonal, then the last one back in.
+        for (n, sx, sy) in [(0, -1., -1.), (1, 1., -1.), (2, -1., 1.), (3, 1., 1.)] {
+            win.0.update(|s, tx| s.resize_picture(4, Some(300.), tx));
             win.step();
+            win.step();
+            let (w, h) = {
+                let px = sample().size();
+                (300., 300. * px.1 as f32 / px.0 as f32)
+            };
+            let (x, y) = win.0.find(&format!("corner-4-{n}")).unwrap();
+            win.0.pointer_down(x, y);
+            win.step();
+            for i in 1..=5 {
+                let k = i as f32 / 15.;
+                win.0.pointer_move(x + sx * w * k, y + sy * h * k);
+                win.step();
+            }
+            assert!(win.0.state.sizing.is_some());
+            // The corner stays under the pointer, whichever it is.
+            let (cx, cy) = win.0.find(&format!("corner-4-{n}")).unwrap();
+            assert!((cx - x - sx * w / 3.).abs() < 1.5, "{n}: {cx} from {x}");
+            assert!((cy - y - sy * h / 3.).abs() < 1.5, "{n}: {cy} from {y}");
+            assert!(text(&win).contains("|300]"), "written once it is let go");
+            win.0.pointer_up(x + sx * w / 3., y + sy * h / 3.);
+            win.step();
+            assert!(text(&win).contains("|400]"), "{n}: {}", text(&win));
+            assert!(win.0.state.sizing.is_none());
+            assert_eq!(win.0.state.edit.focus, 0, "the cursor stays where it was");
+            assert!(text(&win).ends_with("\n\nBye"));
         }
-        assert!(win.0.state.sizing.is_some());
-        assert!(text(&win).contains("|300]"), "written once it is let go");
-        win.0.pointer_up(x + 100., y);
-        win.step();
-        assert!(text(&win).contains("|400]"), "{}", text(&win));
-        assert!(win.0.state.sizing.is_none());
-        assert_eq!(win.0.state.edit.focus, 0, "the cursor stays where it was");
-        assert!(text(&win).ends_with("\n\nBye"));
     }
-    win.0.update(|s, _| s.reading = false);
+    win.0.update(|s, _| s.settings.zoom = 1.);
     win.step();
     win.type_keys("jj");
     win.type_keys("-");

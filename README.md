@@ -13,7 +13,7 @@
 - **Vim built in,** with counts, macros, text objects and the Mac clipboard. Or turn it off and just type.
 - **Splits.** ⌘D and ⇧⌘D open a pane that asks which note it should hold, up to six, and ⌃H J K L moves between them.
 - **Quick capture.** A small sheet over any app, on a shortcut you choose, saving to a folder you choose.
-- **Pictures, not their paths.** An image in a note shows as the image alone, and its edge drags to resize it. Your own photo can be a banner, if you want one.
+- **Pictures, not their paths.** An image in a note shows as the image alone, and its corners drag to resize it. Your own photo can be a banner, if you want one.
 - **Tabs, a sidebar and pinned notes,** out of the way until you want them.
 - **Native.** Written in Rust on [Rune](https://github.com/anomalyco/rune). No account, and it works offline.
 
@@ -51,7 +51,7 @@ If your notes folder later goes missing, for example because a drive isn't conne
 
 **Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
 
-**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Drag its right edge to resize it, and double-click the edge for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. They are read in the background, so a long note opens at once.
+**Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Click it, or point at it, and drag any corner to resize it; double-click a corner for its usual size; the width is written into the note as `![Moon|320](moon.png)`. In Normal mode `+` and `-` do the same, `=` resets it, Return shows its text and `x` removes it. They are read in the background, so a long note opens at once.
 
 **Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
 

@@ -242,8 +242,7 @@ pub struct State {
     bare: bool,
     /// The window as it was last drawn.
     size: std::cell::Cell<(f32, f32)>,
-    /// A picture being resized: where it is in the text, and its width before and now.
-    sizing: Option<(usize, f32, f32)>,
+    sizing: Option<pictures::Sizing>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
     dark: bool,
     stirred: (f64, usize, usize),
