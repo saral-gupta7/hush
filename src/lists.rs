@@ -131,10 +131,8 @@ impl State {
         if let Some(id) = found {
             return self.dispatch(&format!("open:{id}"), tx);
         }
-        let shown = std::mem::replace(&mut self.model.folder, folder);
         let body = format!("# {}\n\n", now.format("%A, %-d %B"));
-        let made = self.new_note(&name, &body, tx);
-        self.model.folder = shown;
+        let made = self.new_note(&folder, &name, &body, tx);
         // Its name is the day. It doesn't follow the first line.
         self.auto = None;
         self.edit.set_caret(self.edit.text.len());

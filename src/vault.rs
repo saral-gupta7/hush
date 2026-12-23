@@ -1,4 +1,4 @@
-use super::{Kind, Note};
+use super::{Kind, Note, os};
 use chrono::{DateTime, Local};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,10 @@ pub struct Settings {
     pub sync: bool,
     pub nvim: PathBuf,
     pub glass: bool,
+    /// How much of the desktop comes through it, from 0 to 100.
+    pub clear: f32,
+    /// Numbers beside the lines of a note.
+    pub lines: bool,
     /// Springs, fades and glides.
     pub motion: bool,
     /// Home's notes as a tight list of names.
@@ -46,6 +50,8 @@ pub struct Settings {
     pub font: String,
     /// What is over home: the theme's `art`, a picture of your own as `file:` and its name, or `none`.
     pub banner: String,
+    /// How a banner ends: one of `pictures::EDGES`.
+    pub edge: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
     /// How banners that were moved sit in their strip, by note path or `home`.
@@ -86,8 +92,10 @@ impl Default for Settings {
             counts: true,
             tidy: false,
             sync: true,
-            nvim: home().join(".config/nvim"),
+            nvim: os::nvim(),
             glass: false,
+            clear: 45.,
+            lines: false,
             motion: true,
             compact: false,
             soften: true,
@@ -97,10 +105,11 @@ impl Default for Settings {
             welcomed: false,
             font: "Geist".into(),
             banner: "art".into(),
+            edge: "fade".into(),
             banners: HashMap::new(),
             frames: HashMap::new(),
             jot: PathBuf::new(),
-            shortcut: "cmd+shift+space".into(),
+            shortcut: os::capture().into(),
             hints: 0,
             art: true,
             weather: true,
@@ -115,10 +124,7 @@ impl Default for Settings {
 /// A preview build keeps its own preferences, so trying it changes nothing in the real app.
 pub const PREVIEW: bool = option_env!("HUSH_PREVIEW").is_some();
 fn support(app: &str) -> PathBuf {
-    home()
-        .join("Library/Application Support")
-        .join(app)
-        .join("preferences.json")
+    os::data(app).join("preferences.json")
 }
 fn prefs() -> PathBuf {
     support(if PREVIEW { "Hush Preview" } else { "Hush" })
@@ -190,8 +196,10 @@ impl Settings {
             }
             .settle();
         }
+        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
         let mut settings = Self::default();
         // Import existing Hush preferences once. Never write the original plist.
+        #[cfg(target_os = "macos")]
         if let Ok(p) =
             plist::Value::from_file(home().join("Library/Preferences/xyz.srlgpta.hush.plist"))
             && let Some(b) = p
@@ -244,13 +252,19 @@ impl Settings {
 }
 /// Folders that already hold notes: ones Hush had open before, then Obsidian's vaults.
 pub fn known(settings: &Settings) -> Vec<PathBuf> {
-    let obsidian = fs::read(home().join("Library/Application Support/obsidian/obsidian.json"))
-        .ok()
-        .and_then(|d| serde_json::from_slice::<serde_json::Value>(&d).ok());
+    // On Linux Obsidian may also have come as a Flatpak or a snap.
+    let obsidian: Vec<serde_json::Value> = [
+        os::data("obsidian"),
+        home().join(".var/app/md.obsidian.Obsidian/config/obsidian"),
+        home().join("snap/obsidian/current/.config/obsidian"),
+    ]
+    .iter()
+    .filter_map(|dir| fs::read(dir.join("obsidian.json")).ok())
+    .filter_map(|d| serde_json::from_slice(&d).ok())
+    .collect();
     let vaults = obsidian
-        .as_ref()
-        .and_then(|v| v["vaults"].as_object())
-        .into_iter()
+        .iter()
+        .filter_map(|v| v["vaults"].as_object())
         .flat_map(|v| v.values())
         .filter_map(|v| v["path"].as_str().map(PathBuf::from));
     let mut out: Vec<PathBuf> = vec![];
@@ -275,16 +289,20 @@ fn replace(path: &Path, data: &[u8], expected: Option<&str>) -> io::Result<()> {
     }
     tmp.write_all(data)?;
     // Saving swaps in a new file. It keeps the day the note was first written.
+    #[cfg(any(target_os = "macos", windows))]
     if let Some(born) = old.and_then(|m| m.created().ok()) {
+        #[cfg(target_os = "macos")]
         use std::os::macos::fs::FileTimesExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::FileTimesExt;
         let _ = tmp
             .as_file()
             .set_times(fs::FileTimes::new().set_created(born));
     }
     tmp.as_file().sync_all()?;
     if let Some(before) = expected {
-        let disk = fs::read_to_string(path)?;
-        if disk.as_bytes() == data {
+        let disk = plainly(fs::read_to_string(path)?);
+        if disk.as_bytes() == plainly(String::from_utf8_lossy(data).into()).as_bytes() {
             return Ok(());
         }
         if disk != before {
@@ -305,7 +323,29 @@ fn inside(root: &Path, path: &Path) -> io::Result<()> {
 pub fn write(root: &Path, id: &str, before: &str, after: &str) -> io::Result<()> {
     let path = root.join(id);
     inside(root, &path)?;
+    // A file with Windows line ends keeps them.
+    let after = match fs::read_to_string(&path)?.contains("\r\n") {
+        true => std::borrow::Cow::Owned(after.replace('\n', "\r\n")),
+        false => after.into(),
+    };
     replace(&path, after.as_bytes(), Some(before))
+}
+/// The text with `\n` for every line end, as the editor holds it.
+fn plainly(text: String) -> String {
+    if text.contains('\r') {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    }
+}
+/// A path inside the folder of notes, written the same way on every system.
+pub fn rel(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into()
+    }
 }
 pub fn create(root: &Path, folder: &str, name: &str, content: &str) -> io::Result<Note> {
     let dir = root.join(folder);
@@ -336,35 +376,67 @@ pub fn clean(name: &str) -> String {
         .filter(|c| !c.is_control() && !"/\\:".contains(*c))
         .take(60)
         .collect();
+    let base = if cfg!(windows) { portable(&base) } else { base };
     if base.trim().is_empty() {
         "Untitled".into()
     } else {
         base
     }
 }
+/// A name Windows takes: some signs are its own, names can't end in a dot or a space, and a few
+/// belong to devices.
+pub fn portable(name: &str) -> String {
+    let mut out: String = name.chars().filter(|c| !"<>\"|?*".contains(*c)).collect();
+    out.truncate(out.trim_end_matches([' ', '.']).len());
+    let stem = out.split('.').next().unwrap_or("").trim().to_uppercase();
+    let numbered = (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && stem.len() == 4
+        && stem.ends_with(|c: char| ('1'..='9').contains(&c));
+    if numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        out.insert(0, '_')
+    }
+    out
+}
+/// Give a file another name, never over one that is there.
+fn relink(src: &Path, dest: &Path) -> io::Result<()> {
+    match fs::hard_link(src, dest) {
+        Ok(()) => return fs::remove_file(src),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
+        Err(_) => {}
+    }
+    // Some drives have no hard links: memory sticks, network folders.
+    if fs::symlink_metadata(dest).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(src, dest)
+}
+#[cfg(unix)]
+fn same(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
+}
+#[cfg(not(unix))]
+fn same(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
 pub fn folder(root: &Path, parent: &str, name: &str) -> io::Result<String> {
     let dir = root.join(parent);
     inside(root, &dir)?;
     let path = dir.join(clean(name));
     fs::create_dir(&path)?;
-    Ok(path.strip_prefix(root).unwrap().to_string_lossy().into())
+    Ok(rel(path.strip_prefix(root).unwrap()))
 }
 pub fn rename(root: &Path, id: &str, name: &str) -> io::Result<Note> {
     let src = root.join(id);
     inside(root, &src)?;
     let dest = src.with_file_name(format!("{}.md", clean(name)));
-    let same = |a: &Path, b: &Path| {
-        use std::os::unix::fs::MetadataExt;
-        matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
-    };
     let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
     if src != dest && lower(&src) == lower(&dest) && same(&src, &dest) {
         // Only the capitals change, so the "other" file is this one.
         fs::rename(&src, &dest)?;
     } else if src != dest {
         // Refuse collisions, including case-insensitive aliases.
-        fs::hard_link(&src, &dest)?;
-        fs::remove_file(&src)?;
+        relink(&src, &dest)?;
     }
     read(root, &dest)
 }
@@ -382,11 +454,8 @@ pub fn retitle(root: &Path, id: &str, name: &str) -> io::Result<Note> {
         if dest == src {
             return read(root, &src);
         }
-        match fs::hard_link(&src, &dest) {
-            Ok(()) => {
-                fs::remove_file(&src)?;
-                return read(root, &dest);
-            }
+        match relink(&src, &dest) {
+            Ok(()) => return read(root, &dest),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
@@ -426,9 +495,12 @@ pub fn keep_picture(path: &Path, data: &[u8], over: bool) -> io::Result<()> {
     let mut tmp = NamedTempFile::new_in(dir)?;
     tmp.write_all(data)?;
     // Temporary files are private. A picture is as readable as its neighbours.
-    use std::os::unix::fs::PermissionsExt;
-    tmp.as_file()
-        .set_permissions(fs::Permissions::from_mode(0o644))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tmp.as_file()
+            .set_permissions(fs::Permissions::from_mode(0o644))?;
+    }
     tmp.persist_noclobber(path)?;
     Ok(())
 }
@@ -461,22 +533,19 @@ pub fn keep_marked(
 }
 pub fn read(root: &Path, path: &Path) -> io::Result<Note> {
     inside(root, path)?;
-    let rel = path.strip_prefix(root).map_err(io::Error::other)?;
-    let id = rel
-        .to_str()
-        .ok_or_else(|| io::Error::other("Non-UTF8 path"))?
-        .to_owned();
-    let folder = rel
-        .parent()
-        .unwrap_or(Path::new(""))
-        .to_string_lossy()
-        .into_owned();
-    let content = fs::read_to_string(path)?;
+    let at = path.strip_prefix(root).map_err(io::Error::other)?;
+    if at.to_str().is_none() {
+        return Err(io::Error::other("Non-UTF8 path"));
+    }
+    let id = rel(at);
+    let folder = rel(at.parent().unwrap_or(Path::new("")));
+    let content = plainly(fs::read_to_string(path)?);
     let meta = path.metadata()?;
     let modified = meta.modified()?;
     let mut n = Note {
         id,
         folder,
+        size: meta.len(),
         // Copying a file can make it look younger than its last edit.
         born: Some(meta.created().map_or(modified, |c| c.min(modified))),
         ..Default::default()
@@ -563,6 +632,8 @@ pub struct Library {
     pub notes: Vec<Note>,
     pub folders: Vec<String>,
     pub skipped: usize,
+    /// Files that aren't notes.
+    others: usize,
     /// Every picture in the vault by its file name, for links that give only that.
     pub pictures: HashMap<String, PathBuf>,
 }
@@ -595,16 +666,18 @@ impl Library {
             if ent.file_name().to_string_lossy().starts_with('.') || ft.is_symlink() {
                 continue;
             }
+            if !ft.is_dir() && !is_note(&path) {
+                self.others += 1
+            }
             if ft.is_dir() {
-                // Only folders that hold Markdown somewhere inside are listed.
-                let notes = self.notes.len();
+                // Folders with Markdown somewhere inside are listed, and those that hold nothing yet.
+                let (notes, others) = (self.notes.len(), self.others);
                 let at = self.folders.len();
-                self.folders
-                    .push(path.strip_prefix(root).unwrap().to_string_lossy().into());
+                self.folders.push(rel(path.strip_prefix(root).unwrap()));
                 if self.scan(root, &path, cache).is_err() {
                     self.skipped += 1
                 }
-                if self.notes.len() == notes {
+                if self.notes.len() == notes && self.others > others {
                     self.folders.truncate(at)
                 }
             } else if ft.is_file()
@@ -615,11 +688,11 @@ impl Library {
                         .insert(ent.file_name().to_string_lossy().to_lowercase(), rel.into());
                 }
             } else if ft.is_file() && is_note(&path) && !within_attachments(root, &path) {
-                if let Ok(rel) = path.strip_prefix(root)
-                    && let Some(old) = rel.to_str().and_then(|id| cache.remove(id))
+                if let Ok(at) = path.strip_prefix(root)
+                    && let Some(old) = cache.remove(&rel(at))
                     && let Ok(meta) = ent.metadata()
                     && old.modified == meta.modified().ok()
-                    && old.content.len() as u64 == meta.len()
+                    && old.size == meta.len()
                 {
                     self.notes.push(old);
                     continue;

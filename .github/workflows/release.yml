@@ -1,4 +1,5 @@
-# Puts the tested disk image on GitHub when a version is tagged, so GitHub can count its downloads.
+# Builds and tries the packages for Windows and Linux when a version is tagged, and puts them on GitHub with
+# the tested disk image for the Mac, so GitHub can count the downloads.
 # First deploy the site with the new image at web/release.dmg and its hash in web/Hush.dmg.sha256.
 # Put the new version in web/latest.json and deploy again only once this has run: installed copies of Hush
 # read it, and fetch the image from the release made here.
@@ -7,10 +8,15 @@ on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
+  build:
+    uses: ./.github/workflows/build.yml
   release:
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the image and check it is the one in this commit
@@ -19,10 +25,28 @@ jobs:
             curl -fsSL --retry 3 -o Hush.dmg "https://hush.srlgpta.xyz/$name" && sha256sum -c web/Hush.dmg.sha256 && exit 0
           done
           exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hush-*
+          path: out
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Hush.dmg web/Hush.dmg.sha256 --verify-tag \
-            --title "Hush ${GITHUB_REF_NAME#v}" \
-            --notes "For macOS 15 or later, on Apple silicon and Intel. With Homebrew: `brew tap saral-gupta7/hush https://github.com/saral-gupta7/hush` and `brew install --cask saral-gupta7/hush/hush`. Hush isn't notarized by Apple yet, so see [the install steps](https://hush.srlgpta.xyz/#install) for the first launch."
+          mv Hush.dmg out/
+          cd out
+          # Every file the site links to has to be here.
+          grep -o 'latest/download/[^"]*' ../web/vercel.json | sed 's|.*/||' | xargs ls -l
+          sha256sum * > SHA256SUMS
+          cp ../web/Hush.dmg.sha256 .
+          cat > ../notes.md <<'END'
+          | | |
+          | --- | --- |
+          | **Mac** | `Hush.dmg`, for macOS 15 or later on Apple silicon and Intel |
+          | **Windows** | `Hush-Setup.exe`, or `Hush-windows-x86_64.zip` to run without installing. 64-bit Windows 10 or 11 |
+          | **Linux** | An AppImage, a `.deb` or a `.tar.gz`, for x86_64 and ARM. Ubuntu 22.04, Debian 12, Fedora 36 or newer |
+
+          Hush isn't notarized by Apple or signed for Windows yet, so see [the install steps](https://hush.srlgpta.xyz/#install) for the first launch. `SHA256SUMS` has the hash of every file.
+          END
+          gh release create "$GITHUB_REF_NAME" * --verify-tag --title "Hush ${GITHUB_REF_NAME#v}" --notes-file ../notes.md

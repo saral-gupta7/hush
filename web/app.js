@@ -1,43 +1,41 @@
-// What each picture shows, and what is said under it.
+// What each film shows.
 const VIEWS = {
-  home: ["Home", "Hush at home: a painting, a search field, folders and a list of notes."],
-  page: ["Only the page", "A note with everything gone but the words."],
-  hush: ["Only the page", "The bars go and only the note is left. The paragraph the cursor is in stays bright, and the others are dim."],
-  write: ["Markdown, as it is typed", "A heading, a bold word and a list of tasks are typed, and the last task is ticked."],
-  table: ["Tables", "The cursor leaves a table written in Markdown, and it is set in columns."],
-  tidy: ["Putting a note in order", "A key is pressed. Lists, numbers, spacing and a table are put in order."],
-  code: ["Copying a block of code", "A press on the button in the corner of a block of code copies it."],
-  size: ["Sizing a picture, and choosing its side", "A picture is pulled by its corner, then dragged to the middle of the page."],
-  crop: ["Cropping", "A frame is drawn in and moved over a picture, and the rest of it goes."],
-  beside: ["Two in a row", "A picture is dropped beside another. The gap between them is dragged to change the split."],
-  turn: ["Rotating and flipping", "A picture is turned four times and flipped twice."],
-  mark: ["Marking up", "An arrow, a box and a blur are put on a picture, which is saved beside the original."],
-  words: ["Words and a pen", "Two words are typed on a picture, and a ring is drawn by hand around an island."],
-  large: ["Across the window", "A picture fills the window, and the arrow keys go to the next one."],
-  compact: ["Home, compact and back", "Home draws in to a narrow column of names, then opens out again."],
-  pick: ["Picking several", "Three notes are picked at home, and Hush asks before moving them to the Trash."],
-  find: ["A few letters of a name", "The letters ferry are typed in the search field, and the note opens."],
-  launch: ["Notes and commands", "A small list opens over the note. A few letters narrow it, and the chosen note opens."],
-  here: ["Another note, same tab", "A small search opens over the note. The chosen note takes its place in the tab."],
-  split: ["Three notes at once", "A second note opens beside the first, and a third below it."],
-  vim: ["Normal mode", "A word is changed, a line is cut and brought back, all with Vim’s keys."],
-  folders: ["Folders at the side", "The sidebar opens, and two folders are visited by their numbers."],
+  home: "Hush at home: a painting, a search field, folders and a list of notes.",
+  hush: "The bars go and only the note is left. The paragraph the cursor is in stays bright, and the others are dim.",
+  write: "A heading, a bold word and a list of tasks are typed, and the last task is ticked.",
+  table: "The cursor leaves a table written in Markdown, and it is set in columns.",
+  tidy: "A key is pressed. Lists, numbers, spacing and a table are put in order.",
+  code: "A press on the button in the corner of a block of code copies it.",
+  place: "A small sheet asks where a new note goes. Two letters and tab choose the Travel folder, and the note is named and begun.",
+  size: "A picture is pulled by its corner, then dragged to the middle of the page.",
+  crop: "A frame is drawn in and moved over a picture, and the rest of it goes.",
+  beside: "A picture is dropped beside another. The gap between them is dragged to change the split.",
+  turn: "A picture is turned four times and flipped twice.",
+  mark: "An arrow, a box and a blur are put on a picture, which is saved beside the original.",
+  words: "Two words are typed on a picture, and a ring is drawn by hand around an island.",
+  large: "A picture fills the window, and the arrow keys go to the next one.",
+  compact: "Home draws in to a narrow column of names, then opens out again.",
+  pick: "Three notes are picked at home, and Hush asks before moving them to the Trash.",
+  find: "The letters ferry are typed in the search field, and the note opens.",
+  launch: "A small list opens over the note. A few letters narrow it, and the chosen note opens.",
+  here: "A small search opens over the note. The chosen note takes its place in the tab.",
+  split: "A second note opens beside the first, and a third below it.",
+  folders: "The sidebar opens, and two folders are visited by their numbers.",
 };
-const $ = (q) => document.querySelector(q);
+const $ = (q, from = document) => from.querySelector(q);
+const $$ = (q, from = document) => [...from.querySelectorAll(q)];
+const make = (tag, props = {}, ...inside) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...inside);
+  return e;
+};
 const root = document.documentElement;
 root.classList.add("js");
-const frame = $(".window");
-const said = $("#said");
-const steps = [...document.querySelectorAll(".tour [data-view]")];
 // A new version is a new address, so an old copy isn’t shown.
-const V = "?v=270";
-const shot = (t, v) => `app/${t.id}-${v}.webp${V}`;
-const load = (src) => Object.assign(new Image(), { src }).decode().catch(() => {});
-let theme = THEMES[0];
-let view = "home";
-let step = steps[0];
-let hushed = false;
-
+const V = "?v=280";
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const narrow = matchMedia("(max-width: 820px)");
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const say = (el, words) => {
   if (el.textContent === words) return;
   el.textContent = words;
@@ -45,206 +43,342 @@ const say = (el, words) => {
   el.offsetWidth;
   el.classList.add("swap");
 };
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const typed = $("#typed");
-// A film of the real app. Without motion it waits to be played.
-function reelOf(name) {
-  const v = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, preload: "auto", controls: calm.matches });
+
+// The reader’s own system: its name, its file and its keys.
+const agent = navigator.userAgent;
+const phone = /Android|iPhone|iPad/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
+const system = phone ? "" : /Windows/.test(agent) ? "windows" : /Mac/.test(agent) ? "mac" : /Linux|X11/.test(agent) ? "linux" : "";
+const FILES = { mac: ["Mac", "/Hush.dmg"], windows: ["Windows", "/Hush-Setup.exe"], linux: ["Linux", "/Hush-x86_64.AppImage"] };
+const PC = { "⌘ D": "Alt D", "⇧ ⌘ D": "Alt Shift D", "⌘ O": "Alt O" };
+const keyed = (k) =>
+  system === "mac" || !system ? k : (PC[k] ?? k.replace("⇧ ⌘", "Ctrl Shift").replace("⌘", "Ctrl").replace("⇧", "Shift"));
+for (const k of $$("kbd")) k.textContent = keyed(k.textContent);
+
+// Films of the real app. Each fetches itself when it comes near, and runs only while it can be seen.
+const windows = $$("[data-film]");
+const seen = new Set();
+function put(win, name) {
+  const v = make("video", { muted: true, loop: true, playsInline: true, preload: "auto", controls: calm.matches });
+  v.width = 1800;
+  v.height = 1125;
   v.poster = `clips/${name}.webp${V}`;
   v.src = `clips/${name}.mp4${V}`;
-  v.setAttribute("aria-label", VIEWS[name][1]);
-  return v;
+  v.setAttribute("aria-label", VIEWS[name]);
+  win.dataset.film = name;
+  const old = $$("img, video", win);
+  win.insertBefore(v, win.typed);
+  if (seen.has(win) && !calm.matches) v.play().catch(() => {});
+  setTimeout(() => old.forEach((o) => o.remove()), 340);
 }
-// The next picture is ready before it fades in over the last one, so nothing blinks.
-let wanted;
-async function draw() {
-  const name = hushed ? "page" : view;
-  // Home is filmed in the first theme. The others have a picture of it.
-  const clip = CLIPS[name] && (name !== "home" || theme === THEMES[0]);
-  const next = (wanted = clip ? reelOf(name) : Object.assign(new Image(1800, 1125), { src: shot(theme, name), alt: VIEWS[name][1] }));
-  await (clip ? load(next.poster) : next.decode().catch(() => {}));
-  if (wanted !== next) return;
-  say(said, VIEWS[name][0]);
-  typed.textContent = "";
-  $("#next").hidden = !!clip && name !== "home";
-  frame.append(next);
-  if (clip && !calm.matches && onScreen) next.play().catch(() => {});
-  setTimeout(() => {
-    while (next.previousElementSibling) next.previousElementSibling.remove();
-  }, 340);
+const load = (name) => (new Image().src = `clips/${name}.webp${V}`);
+const near = new IntersectionObserver((all) => all.forEach((e) => e.isIntersecting && (near.unobserve(e.target), put(e.target, e.target.dataset.film))), { rootMargin: "60% 60%" });
+const watch = new IntersectionObserver((all) => all.forEach((e) => {
+  const v = $("video", e.target);
+  seen[e.isIntersecting ? "add" : "delete"](e.target);
+  if (v && !calm.matches) e.isIntersecting ? v.play().catch(() => {}) : v.pause();
+}), { threshold: 0.35 });
+for (const win of windows) {
+  win.typed = make("div", { className: "typed", ariaHidden: "true" });
+  win.append(win.typed);
+  near.observe(win);
+  watch.observe(win);
 }
-// The keys pressed in the film, under it as they are pressed.
-let last = "";
-function follow() {
-  const v = frame.lastElementChild;
-  if (v?.tagName !== "VIDEO") return;
-  const name = v.src.split("/").pop().split(".")[0];
-  const now = CLIPS[name].keys.filter(([t]) => v.currentTime >= t && v.currentTime < t + 0.9).slice(-4);
-  const id = name + now.map(([t]) => t);
-  if (id === last) return;
-  last = id;
-  typed.replaceChildren(...now.map(([, k]) => Object.assign(document.createElement("kbd"), { textContent: k })));
-}
-let onScreen = true;
-let beat;
-new IntersectionObserver(([e]) => {
-  onScreen = e.isIntersecting;
-  const v = frame.lastElementChild;
-  if (v?.tagName === "VIDEO" && !calm.matches) onScreen ? v.play().catch(() => {}) : v.pause();
-  clearInterval(beat);
-  if (onScreen) beat = setInterval(follow, 50);
-}).observe(frame);
-function show(name) {
-  for (const b of document.querySelectorAll("[data-show]")) b.classList.toggle("on", step.contains(b) && b.dataset.show === name);
-  if (name === view) return;
-  view = name;
-  draw();
-}
-// The paragraph in the middle of the page is the one being read. A word in another one takes over.
-function read(next) {
-  if (next === step || hushed) return;
-  step = next;
-  for (const s of steps) s.classList.toggle("now", s === step);
-  show(step.dataset.view);
-  for (const b of step.querySelectorAll("[data-show]")) load(`clips/${b.dataset.show}.webp${V}`);
-}
-const narrow = matchMedia("(max-width: 820px)");
-let eye;
-const watch = () => {
-  eye?.disconnect();
-  eye = new IntersectionObserver((seen) => seen.forEach((e) => e.isIntersecting && read(e.target)), {
-    rootMargin: narrow.matches ? "-62% 0px -37%" : "-50% 0px -49%",
-  });
-  steps.forEach((s) => eye.observe(s));
-};
-watch();
-narrow.onchange = watch;
-for (const b of document.querySelectorAll("[data-show]")) {
-  const go = () => (read(b.closest("[data-view]")), show(b.dataset.show));
+// The keys pressed in a film, over it as they are pressed.
+setInterval(() => {
+  for (const win of seen) {
+    const v = $("video:last-of-type", win);
+    const film = CLIPS[win.dataset.film];
+    if (!v || !film) continue;
+    const now = film.keys.filter(([t]) => v.currentTime >= t && v.currentTime < t + 0.9).slice(-4);
+    const id = win.dataset.film + now.map(([t]) => t);
+    if (id === win.last) continue;
+    win.last = id;
+    win.typed.replaceChildren(...now.map(([, k]) => make("kbd", { textContent: keyed(k) })));
+  }
+}, 50);
+for (const b of $$("[data-show]")) {
+  const panel = b.closest(".panel");
+  const win = $(".window", panel);
+  const mark = () => $$("[data-show]", panel).forEach((x) => x.classList.toggle("on", x.dataset.show === win.dataset.film));
+  const go = () => {
+    if (win.dataset.film !== b.dataset.show) (near.unobserve(win), put(win, b.dataset.show));
+    mark();
+  };
   b.onpointerenter = (e) => e.pointerType === "mouse" && go();
   b.onfocus = b.onclick = go;
+  mark();
 }
+near.observe($(".first .window"));
 
-const wear = (t) => {
-  theme = t;
-  say($("#next span"), t.name);
-  document.querySelector(`#tiles [value="${t.id}"]`).checked = true;
-  draw();
-  load(shot(t, "page"));
+// The room is loud at the top of the page, and goes quiet as you come to the app.
+const hum = $("#hum");
+const pen = hum.getContext("2d");
+let mouse = -9999;
+let stir = 0;
+let wide = 0;
+const fit = () => {
+  const k = Math.min(2, devicePixelRatio);
+  wide = hum.clientWidth;
+  hum.width = wide * k;
+  hum.height = hum.clientHeight * k;
+  pen.setTransform(k, 0, 0, k, 0, 0);
 };
-for (const t of THEMES) {
-  const label = Object.assign(document.createElement("label"), { title: t.name });
-  const radio = Object.assign(document.createElement("input"), { type: "radio", name: "theme", value: t.id, checked: t === theme });
-  radio.setAttribute("aria-label", t.name);
-  radio.onchange = () => wear(t);
-  label.onpointerenter = () => load(shot(t, "home"));
-  label.append(radio, Object.assign(new Image(240, 135), { src: `art/${t.id}.webp`, alt: "", loading: "lazy" }));
-  $("#tiles").append(label);
-}
-const after = () => THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-$("#next").onpointerenter = () => load(shot(after(), "home"));
-$("#next").onclick = () => (wear(after()), load(shot(after(), "home")));
-
-// The hush. The page takes the colour of the note, and all but the words goes.
-const back = Object.assign(document.createElement("button"), { type: "button", id: "back", textContent: "Bring it back", hidden: true });
-document.body.append(back);
-async function hush(on) {
-  if (on === hushed) return;
-  hushed = on;
-  await draw();
-  if (on !== hushed) return;
-  root.classList.toggle("hushed", on);
-  root.style.backgroundColor = on ? theme.page : "";
-  root.style.colorScheme = on ? (theme.light ? "light" : "dark") : "";
-  $("#hush").setAttribute("aria-pressed", on);
-  back.hidden = !on;
-  (on ? back : $("#hush")).focus({ preventScroll: true });
-}
-$("#hush").onclick = () => hush(true);
-back.onclick = () => hush(false);
-// Scrolling on brings everything back.
-let left = 0;
-addEventListener("scroll", () => {
-  if (!hushed) left = scrollY;
-  else if (Math.abs(scrollY - left) > 80) hush(false);
+hum.parentElement.addEventListener("pointermove", (e) => {
+  mouse = e.clientX;
+  const r = hum.getBoundingClientRect();
+  if (Math.abs(e.clientY - r.top - r.height / 2) < r.height) stir = Math.min(1, stir + Math.hypot(e.movementX, e.movementY) / 160);
 }, { passive: true });
-
-// Keys written on the page sink with the real ones.
-const NAMES = { Meta: "⌘", Shift: "⇧" };
-const sink = (e, on) => {
-  const name = NAMES[e.key] ?? e.key.toUpperCase();
-  for (const k of step.querySelectorAll("kbd")) if (k.textContent.toUpperCase().split(" ").includes(name)) k.classList.toggle("down", on);
-};
-addEventListener("keydown", (e) => {
-  sink(e, true);
-  if (e.key === "Escape") return hush(false);
-  if (!(e.metaKey || e.ctrlKey) || e.key !== "." || e.repeat) return;
-  e.preventDefault();
-  hush(!hushed);
-});
-addEventListener("keyup", (e) => {
-  // macOS never says a letter was let go while ⌘ is down.
-  if (e.key === "Meta") document.querySelectorAll("kbd.down").forEach((k) => k.classList.remove("down"));
-  sink(e, false);
-});
-addEventListener("blur", () => document.querySelectorAll("kbd.down").forEach((k) => k.classList.remove("down")));
-
-for (const a of document.querySelectorAll("[download]")) {
-  a.addEventListener("click", () => {
-    const get = $(".get");
-    get.classList.add("going");
-    say(get.firstElementChild, "On its way");
-    setTimeout(() => (get.classList.remove("going"), say(get.firstElementChild, "Download for Mac")), 3200);
-  });
+function sound(t) {
+  const h = hum.clientHeight;
+  const gap = 9;
+  const n = Math.floor(wide / gap);
+  const loud = clamp(1 - scrollY / Math.max(300, hum.offsetTop - innerHeight * 0.12), 0, 1);
+  pen.clearRect(0, 0, wide, h);
+  for (let i = 0; i <= n; i++) {
+    const x = (wide - n * gap) / 2 + i * gap;
+    const from = (x - wide / 2) / (wide / 2);
+    const swell = Math.exp(-from * from * 3.4);
+    const voice = Math.abs(Math.sin(i * 0.31 + t * 1.3) * Math.sin(i * 0.113 - t * 0.7) + 0.5 * Math.sin(i * 0.77 + t * 2.1));
+    const touch = stir * Math.exp(-(((x - mouse) / 90) ** 2)) * (0.5 + 0.5 * Math.sin(i * 1.7 + t * 9));
+    const tall = 3 + (h - 12) * clamp(loud * swell * (0.12 + 0.6 * voice) + touch * 0.6, 0, 1);
+    // One bar is Hush’s own, as in its emblem.
+    const own = i === Math.round(n / 2);
+    pen.globalAlpha = own ? 1 : 0.1 + 0.5 * swell * (0.35 + 0.65 * loud);
+    pen.fillStyle = own ? "#7e98e8" : "#a6a6ab";
+    pen.beginPath();
+    pen.roundRect(x - 1.5, (h - tall) / 2, 3, tall, 1.5);
+    pen.fill();
+  }
+  stir *= 0.95;
 }
 
-$("#copy").onclick = (e) => {
-  const b = e.currentTarget;
-  const done = (words) => (say(b, words), setTimeout(() => say(b, "Copy both"), 1800));
-  navigator.clipboard.writeText($("pre code").textContent).then(() => done("Copied"), () => done("Couldn’t copy"));
+// Words that light up as you come to them.
+const words = $(".say");
+words.replaceChildren(...words.textContent.trim().split(/\s+/).flatMap((w) => [make("span", { textContent: w }), " "]));
+const spans = $$("span", words);
+
+// Going down goes sideways.
+const walk = $(".walk");
+const track = $(".track");
+const panels = $$(".panel", track);
+const where = $(".where");
+const pinned = () => !narrow.matches && !calm.matches;
+let far = 0;
+let at = 0;
+const lay = () => {
+  fit();
+  far = track.scrollWidth - innerWidth;
+  walk.style.height = pinned() ? `${far + innerHeight}px` : "";
+  if (!pinned()) track.style.transform = "";
+};
+const middle = (p) => p.offsetLeft + p.offsetWidth / 2 - innerWidth / 2;
+const goTo = (p) =>
+  pinned() ? scrollTo({ top: walk.offsetTop + clamp(middle(p), 0, far) }) : track.scrollTo({ left: p.offsetLeft - 22, behavior: calm.matches ? "auto" : "smooth" });
+for (const p of panels) {
+  const b = make("button", { type: "button" }, make("i"));
+  b.setAttribute("aria-label", $("h2, h3", p).textContent);
+  b.title = $("h2, h3", p).textContent;
+  b.onclick = () => goTo(p);
+  where.append(b);
+}
+// A panel reached with the tab key is brought into view.
+track.addEventListener("focusin", (e) => {
+  const p = e.target.closest(".panel");
+  if (p && pinned() && e.target.matches(":focus-visible")) ($(".stage").scrollLeft = 0, goTo(p));
+});
+
+// Themes going by. A hurry pushes them along, and a hand on one holds them.
+const belt = $(".belt");
+const which = $(".which");
+const names = THEMES.map((t) => {
+  const b = make("button", { type: "button" }, make("img", { src: `app/${t.id}-home.webp${V}`, width: 1800, height: 1125, alt: "", loading: "lazy" }));
+  b.setAttribute("aria-label", t.name);
+  b.onpointerenter = b.onfocus = b.onclick = () => say(which, t.name);
+  return b;
+});
+belt.append(...names);
+if (!calm.matches && !narrow.matches) {
+  belt.append(...names.map((b, i) => {
+    const twin = b.cloneNode(true);
+    twin.tabIndex = -1;
+    twin.ariaHidden = "true";
+    twin.onpointerenter = () => say(which, THEMES[i].name);
+    return twin;
+  }));
+} else $(".strip").style.overflowX = "auto";
+let drift = 0;
+let hold = false;
+belt.onpointerenter = () => (hold = true);
+belt.onpointerleave = () => (hold = false);
+belt.addEventListener("focusin", (e) => {
+  if (!e.target.matches(":focus-visible")) return;
+  hold = true;
+  drift = clamp(e.target.offsetLeft - 80, 0, belt.scrollWidth / 2);
+  $(".strip").scrollLeft = 0;
+});
+belt.addEventListener("focusout", () => (hold = false));
+
+const first = $(".first");
+let was = scrollY;
+let pace = 0;
+let clock = 0;
+function tick(ms) {
+  const dt = Math.min(0.05, (ms - clock) / 1000 || 0.016);
+  clock = ms;
+  const y = scrollY;
+  const speed = (y - was) / dt;
+  was = y;
+  const box = hum.getBoundingClientRect();
+  if (box.bottom > 0 && box.top < innerHeight) sound(ms / 1000);
+  // The window comes forward to meet you.
+  const f = first.getBoundingClientRect();
+  if (f.top < innerHeight * 1.2 && f.bottom > -200) first.style.scale = 0.9 + 0.1 * clamp((innerHeight - f.top) / (innerHeight * 0.75), 0, 1);
+  const w = words.getBoundingClientRect();
+  if (w.top < innerHeight && w.bottom > 0) {
+    const lit = clamp((innerHeight * 0.82 - w.top) / (innerHeight * 0.36 + w.height), 0, 1) * spans.length;
+    spans.forEach((s, i) => s.classList.toggle("lit", i < lit));
+  }
+  const s = walk.getBoundingClientRect();
+  if (s.top < innerHeight && s.bottom > 0) {
+    if (pinned()) {
+      const to = clamp(-s.top, 0, far);
+      at += (to - at) * (1 - Math.exp(-dt * 11));
+      if (Math.abs(to - at) < 0.3) at = to;
+      track.style.transform = `translate3d(${-at}px,0,0)`;
+    } else at = track.scrollLeft;
+    let best = 0;
+    panels.forEach((p, i) => {
+      const off = (p.offsetLeft + p.offsetWidth / 2 - at - innerWidth / 2) / innerWidth;
+      if (Math.abs(off) < Math.abs((panels[best].offsetLeft + panels[best].offsetWidth / 2 - at - innerWidth / 2) / innerWidth)) best = i;
+      if (!pinned()) return;
+      // Far ones stand back and lean away. The words trail the film a little.
+      const win = $(".window", p);
+      if (!win) return;
+      win.style.transform = `perspective(1600px) rotateY(${clamp(off, -1, 1) * -11}deg) scale(${1 - Math.min(0.1, Math.abs(off) * 0.12)})`;
+      $(".words", p).style.transform = `translateX(${off * 90}px)`;
+    });
+    [...where.children].forEach((b, i) => {
+      b.classList.toggle("here", i === best);
+      b.classList.toggle("near", Math.abs(i - best) === 1);
+    });
+  }
+  const b = belt.getBoundingClientRect();
+  if (b.top < innerHeight && b.bottom > 0 && !narrow.matches) {
+    pace += ((hold ? 0 : 34) + clamp(speed * 0.22, -500, 500) - pace) * (1 - Math.exp(-dt * 5));
+    const half = (belt.scrollWidth + 18) / 2;
+    drift = (((drift + pace * dt) % half) + half) % half;
+    belt.style.transform = `translate3d(${-drift}px,0,0) skewX(${clamp(pace * -0.006, -3, 3)}deg)`;
+  }
+  requestAnimationFrame(tick);
+}
+new ResizeObserver(lay).observe(document.body);
+document.fonts?.ready.then(lay);
+narrow.onchange = lay;
+lay();
+if (calm.matches) {
+  sound(1.3);
+  spans.forEach((s) => s.classList.add("lit"));
+} else requestAnimationFrame(tick);
+
+// How a banner ends.
+const picks = $(".picks");
+const edges = $(".edges");
+for (const name of ["Fade", "Mist", "Halo", "Dots", "Blinds", "Straight"]) {
+  const b = make("button", { type: "button", textContent: name, ariaPressed: String(name === "Fade") });
+  const go = () => {
+    edges.dataset.edge = name.toLowerCase();
+    for (const x of picks.children) x.ariaPressed = String(x === b);
+  };
+  b.onpointerenter = (e) => e.pointerType === "mouse" && go();
+  b.onfocus = b.onclick = go;
+  picks.append(b);
+}
+
+// Two letters are enough for a folder.
+const FOLDERS = [["Journal", 14], ["Travel", 9], ["Reading", 21], ["Work", 32]];
+const box = $(".ask input");
+const chip = $(".chip");
+const list = $(".places");
+const found = () => {
+  const q = box.value.trim().toLowerCase();
+  return FOLDERS.filter(([f]) => f !== chip.textContent && f.toLowerCase().includes(q)).sort((a, b) => b[0].toLowerCase().startsWith(q) - a[0].toLowerCase().startsWith(q));
+};
+const offer = () => {
+  const q = box.value.trim();
+  list.replaceChildren(...found().map(([f, n]) => {
+    const i = f.toLowerCase().indexOf(q.toLowerCase());
+    return make("li", {}, make("div", {}, f.slice(0, i), make("mark", { textContent: f.slice(i, i + q.length) }), f.slice(i + q.length)), make("span", { textContent: n }));
+  }));
+  if (!list.children.length) list.append(make("li", {}, make("div", { textContent: q }), make("span", { textContent: chip.textContent ? `in ${chip.textContent}` : "new note" })));
+};
+box.oninput = offer;
+box.onkeydown = (e) => {
+  if (e.key === "Tab" && !e.shiftKey && box.value.trim() && found().length) {
+    e.preventDefault();
+    chip.textContent = found()[0][0];
+    chip.hidden = false;
+    box.value = "";
+    box.placeholder = "Name it";
+  } else if (e.key === "Enter" && box.value.trim()) {
+    const name = box.value.trim();
+    list.replaceChildren(make("li", {}, make("div", { textContent: `${name}.md` }), make("span", { textContent: chip.textContent || "Hush" })));
+    return;
+  } else if (e.key === "Backspace" && !box.value && !chip.hidden) {
+    chip.hidden = true;
+    chip.textContent = "";
+    box.placeholder = "Try tr, then tab";
+  } else return;
+  offer();
+};
+offer();
+
+const range = $(".glass input");
+range.oninput = () => $(".glass").style.setProperty("--clear", range.value / 100);
+
+$$(".lines li").forEach((li, i) => li.style.setProperty("--i", i));
+$$(".files li").forEach((li, i) => li.style.setProperty("--i", i));
+$(".cmd").onclick = (e) => {
+  const on = $(".lines").classList.toggle("on");
+  e.currentTarget.ariaPressed = String(on);
+  $(".cmd kbd").textContent = on ? ":set nonu" : ":set nu";
 };
 
-// How many times it has been downloaded, as GitHub counts it. Says nothing until there is something to say.
-fetch("https://api.github.com/repos/saral-gupta7/hush/releases?per_page=100")
-  .then((r) => (r.ok ? r.json() : []))
-  .then((all) => {
-    const n = all.flatMap((r) => r.assets).reduce((sum, a) => sum + (a.name.endsWith(".dmg") ? a.download_count : 0), 0);
-    if (!n) return;
-    const line = document.querySelector("[data-count]");
-    line.textContent = ` ${n.toLocaleString("en-US")} ${n === 1 ? "download" : "downloads"} so far.`;
-    line.hidden = false;
-  })
-  .catch(() => {});
-
-const film = $("#film");
-const reel = film.querySelector("video");
-$("#play").onclick = () => (film.showModal(), reel.play().catch(() => {}));
-film.onclose = () => reel.pause();
-film.onclick = (e) => e.target === film && film.close();
+// The capture sheet comes up as you do, and something is written on it.
+const jot = $(".jot");
+const THOUGHT = "Ask Mei about the ferry times";
+let typing;
+const jotting = (on) => {
+  clearInterval(typing);
+  jot.classList.toggle("up", on);
+  const line = $(".sheet span");
+  line.textContent = on && calm.matches ? THOUGHT : "";
+  let n = 0;
+  if (on && !calm.matches) typing = setInterval(() => ((line.textContent = THOUGHT.slice(0, ++n)), n >= THOUGHT.length && clearInterval(typing)), 62);
+};
+new IntersectionObserver(([e]) => jotting(e.isIntersecting), { threshold: 0.6 }).observe(jot);
 
 // A little of Normal mode.
 const line = $(".line");
 const keys = $(".keys");
 let text = "We crossed the river just as the lanterns came on.";
-let at = 11;
+let caret = 11;
 const undo = [];
 const starts = () => [...text.matchAll(/\w+|[^\w\s]+/g)].map((m) => m.index);
-const cut = (a, b) => (undo.push([text, at]), (text = text.slice(0, a) + text.slice(b)));
+const cut = (a, b) => (undo.push([text, caret]), (text = text.slice(0, a) + text.slice(b)));
 const NORMAL = {
-  h: () => at--,
-  l: () => at++,
-  w: () => (at = starts().find((i) => i > at) ?? text.length - 1),
-  b: () => (at = starts().findLast((i) => i < at) ?? 0),
-  0: () => (at = 0),
-  $: () => (at = text.length - 1),
-  x: () => text && cut(at, at + 1),
-  D: () => text && cut(at, text.length),
-  u: () => undo.length && ([text, at] = undo.pop()),
+  h: () => caret--,
+  l: () => caret++,
+  w: () => (caret = starts().find((i) => i > caret) ?? text.length - 1),
+  b: () => (caret = starts().findLast((i) => i < caret) ?? 0),
+  0: () => (caret = 0),
+  $: () => (caret = text.length - 1),
+  x: () => text && cut(caret, caret + 1),
+  D: () => text && cut(caret, text.length),
+  u: () => undo.length && ([text, caret] = undo.pop()),
 };
 const set = () => {
-  at = Math.max(0, Math.min(at, text.length - 1));
-  const mark = Object.assign(document.createElement("i"), { textContent: text[at] ?? "\u00a0" });
-  line.replaceChildren(text.slice(0, at), mark, text.slice(at + 1));
+  caret = Math.max(0, Math.min(caret, text.length - 1));
+  line.replaceChildren(text.slice(0, caret), make("i", { textContent: text[caret] ?? "\u00a0" }), text.slice(caret + 1));
 };
 const press = (k) => {
   NORMAL[k]();
@@ -254,7 +388,7 @@ const press = (k) => {
   setTimeout(() => b?.classList.remove("down"), 110);
 };
 for (const [k, does] of [["b", "Back a word"], ["w", "On a word"], ["x", "Cut a letter"], ["u", "Undo"]]) {
-  const b = Object.assign(document.createElement("button"), { type: "button", textContent: k, title: does });
+  const b = make("button", { type: "button", textContent: k, title: does });
   b.dataset.key = k;
   b.setAttribute("aria-label", `${k}: ${does}`);
   b.onclick = () => press(k);
@@ -266,4 +400,147 @@ line.onkeydown = (e) => {
   press(e.key);
 };
 set();
-draw();
+
+// The hush. All but the page goes.
+let hushed = false;
+let left = 0;
+const back = make("button", { type: "button", id: "back", textContent: "Bring it back", hidden: true });
+document.body.append(back);
+function hush(on) {
+  if (on === hushed) return;
+  hushed = on;
+  const win = $(".quiet .window");
+  if (on) {
+    const r = win.getBoundingClientRect();
+    left = scrollY + r.top + r.height / 2 - innerHeight / 2;
+    scrollTo({ top: left, behavior: "instant" });
+    left = scrollY;
+    const v = $("video", win);
+    if (v) v.currentTime = 0;
+  }
+  root.classList.toggle("hushed", on);
+  $("#hush").setAttribute("aria-pressed", on);
+  back.hidden = !on;
+  (on ? back : $("#hush")).focus({ preventScroll: true });
+}
+$("#hush").onclick = () => hush(true);
+back.onclick = () => hush(false);
+// Scrolling on brings everything back.
+addEventListener("scroll", () => hushed && Math.abs(scrollY - left) > 80 && hush(false), { passive: true });
+
+// Keys written on the page sink with the real ones.
+const NAMES = { Meta: "⌘", Shift: system === "mac" ? "⇧" : "SHIFT", Control: "CTRL", Alt: "ALT" };
+const sink = (e, on) => {
+  const name = NAMES[e.key] ?? e.key.toUpperCase();
+  for (const k of $$("main kbd")) if (k.textContent.toUpperCase().split(" ").includes(name)) k.classList.toggle("down", on);
+};
+const lift = () => $$("kbd.down").forEach((k) => k.classList.remove("down"));
+addEventListener("keydown", (e) => {
+  sink(e, true);
+  if (e.key === "Escape") return hush(false);
+  if (!(e.metaKey || e.ctrlKey) || e.key !== "." || e.repeat) return;
+  e.preventDefault();
+  hush(!hushed);
+});
+addEventListener("keyup", (e) => {
+  // macOS never says a letter was let go while ⌘ is down.
+  if (e.key === "Meta") lift();
+  sink(e, false);
+});
+addEventListener("blur", lift);
+
+// Install: the reader’s system first.
+const tabs = $$("[role=tab]");
+const choose = (tab, focus) => {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", on);
+    t.tabIndex = on ? 0 : -1;
+    $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
+  }
+  tab.parentElement.style.setProperty("--x", `${tab.offsetLeft}px`);
+  tab.parentElement.style.setProperty("--w", tab.offsetWidth);
+  if (focus) tab.focus();
+};
+tabs.forEach((t, i) => {
+  t.onclick = () => choose(t);
+  t.onkeydown = (e) => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (d) choose(tabs[(i + d + tabs.length) % tabs.length], true);
+  };
+});
+const mine = $(`#t-${system || "mac"}`);
+choose(mine);
+document.fonts?.ready.then(() => choose($("[role=tab][aria-selected=true]")));
+if (system) {
+  const get = $("[data-get]");
+  get.firstElementChild.textContent = `Download for ${FILES[system][0]}`;
+  get.href = FILES[system][1];
+  get.dataset.file = "";
+}
+for (const a of $$("[data-file]")) {
+  const words = a.firstElementChild.textContent;
+  a.addEventListener("click", () => {
+    a.classList.add("going");
+    say(a.firstElementChild, "On its way");
+    setTimeout(() => (a.classList.remove("going"), say(a.firstElementChild, words)), 3200);
+  });
+}
+$(".copy").onclick = (e) => {
+  const b = e.currentTarget;
+  const done = (words) => (say(b, words), setTimeout(() => say(b, "Copy both"), 1800));
+  navigator.clipboard.writeText($("#p-mac pre code").textContent).then(() => done("Copied"), () => done("Couldn’t copy"));
+};
+
+// Downloads and stars, as GitHub counts them. Says nothing until there is something to say.
+const API = "https://api.github.com/repos/saral-gupta7/hush";
+const ask = (path) => fetch(API + path).then((r) => (r.ok ? r.json() : Promise.reject()));
+ask("/releases?per_page=100").then((all) => {
+  const n = all.flatMap((r) => r.assets).reduce((sum, a) => sum + (/\.(dmg|exe|zip|deb|AppImage|gz)$/.test(a.name) ? a.download_count : 0), 0);
+  if (!n) return;
+  const line = $("[data-count]");
+  line.textContent = `${n.toLocaleString("en-US")} ${n === 1 ? "download" : "downloads"} so far`;
+  line.hidden = false;
+}).catch(() => {});
+ask("").then(({ stargazers_count: n }) => {
+  if (!n) return;
+  $("[data-stars]").textContent = n.toLocaleString("en-US");
+  $("[data-stars]").hidden = false;
+}).catch(() => {});
+// A few small stars fly off the one that is pressed.
+for (const a of $$(".starred, .big-star")) {
+  a.addEventListener("click", () => {
+    if (calm.matches) return;
+    const r = $(".star", a).getBoundingClientRect();
+    for (let i = 0; i < 7; i++) {
+      const bit = $(".star", a).cloneNode(true);
+      bit.setAttribute("class", "bit");
+      bit.firstElementChild.setAttribute("fill", "currentColor");
+      bit.style.cssText = `left:${r.left + r.width / 2 - 4}px;top:${r.top + r.height / 2 - 4}px`;
+      document.body.append(bit);
+      const way = (i / 7) * Math.PI * 2 - 1.2;
+      const d = 30 + (i % 3) * 12;
+      bit.animate([{ opacity: 1 }, { opacity: 0, transform: `translate(${Math.cos(way) * d}px, ${Math.sin(way) * d}px) rotate(140deg) scale(0.4)` }], { duration: 700, easing: "cubic-bezier(0.23,1,0.32,1)" }).onfinish = () => bit.remove();
+    }
+  });
+}
+
+// The cat wakes when you come close, and looks where you are.
+const cat = $(".cat");
+let nap;
+const wake = () => (cat.classList.add("up"), clearTimeout(nap), (nap = setTimeout(() => cat.classList.remove("up"), 2600)));
+cat.onclick = wake;
+cat.onfocus = wake;
+$("footer").addEventListener("pointermove", (e) => {
+  const r = cat.getBoundingClientRect();
+  const dx = e.clientX - r.left - 30;
+  if (Math.hypot(dx, e.clientY - r.top - 36) > 230) return;
+  cat.style.setProperty("--look", `${clamp(dx / 22, -7, 7)}deg`);
+  wake();
+}, { passive: true });
+
+const film = $("#film");
+const reel = $("video", film);
+$("#play").onclick = () => (film.showModal(), reel.play().catch(() => {}));
+film.onclose = () => reel.pause();
+film.onclick = (e) => e.target === film && film.close();

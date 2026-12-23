@@ -1,5 +1,8 @@
 // Written by Scripts/clips.py: how long each film is, and the keys pressed in it.
 const CLIPS = {
+  place: {"long": 9.81, "keys": [[0.8, "⌘ N"], [2.56, "tab"], [4.63, "↵"]]},
+  numbers: {"long": 8.4, "keys": [[0.7, ":"], [2.15, "↵"], [3.15, "j"], [3.55, "j"], [3.95, "j"], [4.35, "k"], [4.75, "k"], [5.65, ":"], [7.0, "↵"]]},
+  edge: {"long": 8.05, "keys": [[0.8, "⇧ ⌘ B"], [1.9, "e"], [2.85, "e"], [3.8, "e"], [4.75, "e"], [5.7, "e"], [6.65, "esc"]]},
   home: {"long": 7.5, "keys": [[1.6, "j"], [2.3, "j"], [3.0, "j"], [3.7, "j"], [4.9, "k"], [5.25, "k"], [5.6, "k"], [5.95, "k"]]},
   write: {"long": 9.75, "keys": [[7.5, "⌘ ↵"]]},
   code: {"long": 4.22, "keys": []},

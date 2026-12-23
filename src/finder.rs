@@ -245,7 +245,7 @@ fn results(s: &State, room: f32, p: Palette) -> El {
             )
     }
 }
-fn press(k: &str, what: &str, p: Palette) -> El {
+pub fn press(k: &str, what: &str, p: Palette) -> El {
     row()
         .gap(7.)
         .items_center()

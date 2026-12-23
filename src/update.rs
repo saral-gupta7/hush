@@ -7,6 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const FEED: &str = "https://hush.srlgpta.xyz/latest.json";
 const FILES: &str = "https://github.com/saral-gupta7/hush/releases/download";
+/// Where a new version is offered to people whose system has no app to put in place of another.
+const PAGE: &str = "https://hush.srlgpta.xyz/#install";
 const HOUR: u64 = 3600;
 /// Names beside the app while one version takes the place of another.
 const NEXT: &str = ".Hush-next.app";
@@ -60,7 +62,11 @@ impl Release {
 fn run(tool: &str, args: &[&std::ffi::OsStr]) -> Result<Vec<u8>, String> {
     let name = Path::new(tool).file_name().unwrap_or_default();
     let name = name.to_string_lossy();
-    let out = Command::new(tool)
+    let mut command = Command::new(tool);
+    // Or a black window flashes by.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    let out = command
         .args(args)
         .output()
         .map_err(|e| format!("{name}: {e}"))?;
@@ -80,9 +86,15 @@ macro_rules! run {
 }
 /// Fetch over HTTPS only, to a file or to memory (`-`).
 fn fetch(url: &str, to: &Path, seconds: &str, most: &str) -> Result<Vec<u8>, String> {
+    // Windows and every Linux desktop come with one too, each in its own place.
+    let curl = if cfg!(target_os = "macos") {
+        "/usr/bin/curl"
+    } else {
+        "curl"
+    };
     #[rustfmt::skip]
     let out = run!(
-        "/usr/bin/curl", "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent",
+        curl, "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent",
         "--show-error", "--location", "--user-agent", "Hush", "--connect-timeout", "15",
         "--max-time", seconds, "--max-filesize", most, "--output", to, url
     );
@@ -186,7 +198,9 @@ impl State {
         }
         std::thread::spawn(move || {
             // What the last update left behind. This version has started, so it isn't needed.
-            if let Some(app) = bundle() {
+            if cfg!(target_os = "macos")
+                && let Some(app) = bundle()
+            {
                 let _ = clear(&app.with_file_name(LAST));
             }
             std::thread::sleep(Duration::from_secs(20));
@@ -273,6 +287,13 @@ impl State {
                 let Some(handle) = self.handle.clone().filter(|_| !self.demo) else {
                     return;
                 };
+                if !cfg!(target_os = "macos") {
+                    self.update.card = false;
+                    if tx.open_url(PAGE).is_err() {
+                        self.error = "The new version is at hush.srlgpta.xyz.".into()
+                    }
+                    return;
+                }
                 let Some(app) = bundle() else {
                     self.update.card = false;
                     self.error = "Hush can’t replace itself where it is now. Move it to Applications, or get the new version from hush.srlgpta.xyz.".into();
@@ -326,6 +347,9 @@ impl State {
             (Stage::Looking, _) => ("Looking…".into(), "Check for updates"),
             (Stage::Getting, _) => ("on its way…".into(), "Update Hush"),
             (Stage::Ready, Some(v)) => (format!("{v} is ready"), "Restart Hush"),
+            (_, Some(v)) if !os::mac() => {
+                (format!("{v} is out, you have {MINE}"), "Get the new Hush")
+            }
             (_, Some(v)) => (format!("{v} is out, you have {MINE}"), "Update Hush"),
             _ => (format!("you have {MINE}"), "Check for updates"),
         }
@@ -348,7 +372,7 @@ pub fn card(s: &State, p: Palette, w: f32, h: f32) -> Option<El> {
         _ => (
             format!("Hush {} is out", r.version),
             "You won’t be asked about it again.",
-            Some("Update"),
+            Some(if os::mac() { "Update" } else { "Download" }),
         ),
     };
     let button = |id: &'static str, what: &str, keys: &str, main: bool| {

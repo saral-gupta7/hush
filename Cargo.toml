@@ -4,7 +4,7 @@ default-members = [".", "sky"]
 
 [package]
 name = "hush"
-version = "2.7.1"
+version = "2.8.0"
 edition = "2024"
 license = "MIT"
 
@@ -19,9 +19,33 @@ unicode-width = "0.2"
 regex = "1"
 trash = "5"
 notify = "8"
-plist = "1"
 sky = { path = "sky" }
 arboard = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+
+[target.'cfg(windows)'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", features = ["windows-system-material"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+# The installer inside the setup file.
+rune-update = { git = "https://github.com/anomalyco/rune", default-features = false, features = ["win-install"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+
+# The icon, the version and the manifest of Hush.exe.
+[build-dependencies]
+rune-update = { git = "https://github.com/anomalyco/rune", default-features = false, features = ["win-resources"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+
+# What `rune bundle` packs for Windows and Linux. `Scripts/bundle_app.sh` makes the Mac app.
+[package.metadata.rune.bundle]
+name = "Hush"
+id = "xyz.srlgpta.hush"
+icon = "Scripts/icons/hush.png"
+copyright = "Saral Gupta <saral-gupta7@users.noreply.github.com>"
+publisher = "CN=Saral Gupta"
+category = "Office;TextEditor"
+file_types = ["md:text/markdown::Editor", "markdown:text/markdown::Editor"]
 
 [profile.dev]
 debug = 0

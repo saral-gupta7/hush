@@ -1,11 +1,15 @@
 {
   "cleanUrls": true,
   "redirects": [
-    {
-      "source": "/Hush.dmg",
-      "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush.dmg",
-      "permanent": false
-    }
+    { "source": "/Hush.dmg", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush.dmg", "permanent": false },
+    { "source": "/Hush-Setup.exe", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush-Setup.exe", "permanent": false },
+    { "source": "/Hush-windows-x86_64.zip", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush-windows-x86_64.zip", "permanent": false },
+    { "source": "/Hush-x86_64.AppImage", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush-x86_64.AppImage", "permanent": false },
+    { "source": "/Hush-aarch64.AppImage", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush-aarch64.AppImage", "permanent": false },
+    { "source": "/Hush-linux-x86_64.tar.gz", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush-linux-x86_64.tar.gz", "permanent": false },
+    { "source": "/Hush-linux-aarch64.tar.gz", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/Hush-linux-aarch64.tar.gz", "permanent": false },
+    { "source": "/hush_amd64.deb", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/hush_amd64.deb", "permanent": false },
+    { "source": "/hush_arm64.deb", "destination": "https://github.com/saral-gupta7/hush/releases/latest/download/hush_arm64.deb", "permanent": false }
   ],
   "headers": [
     {

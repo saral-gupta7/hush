@@ -1060,6 +1060,11 @@ impl State {
             (Key::Down, _) | (_, "j") => self.reframe(|f| f.y += 0.03),
             (_, "+" | "=") => self.reframe(|f| f.zoom *= 1.08),
             (_, "-" | "_") => self.reframe(|f| f.zoom /= 1.08),
+            (_, "c") => {
+                self.end_framing(true);
+                self.act("banner-change")
+            }
+            (_, "d" | "x") => self.act("banner-remove"),
             _ => {}
         }
         true
@@ -1075,6 +1080,230 @@ pub fn crop(px: &Pixels, f: Frame, w: f32, h: f32) -> El {
             .size(big_w, big_h)
             .pixels_fit(px, rune::SurfaceFit::Fill),
     )
+}
+/// The ways a banner can end, and what they are called.
+pub const EDGES: &[(&str, &str)] = &[
+    ("fade", "Fade"),
+    ("mist", "Mist"),
+    ("halo", "Halo"),
+    ("dots", "Dots"),
+    ("blinds", "Blinds"),
+    ("straight", "Straight"),
+];
+pub fn edge_name(id: &str) -> &'static str {
+    EDGES.iter().find(|e| e.0 == id).unwrap_or(&EDGES[0]).1
+}
+/// Rows of dots that grow until nothing is left between them. White, to be drawn in the page's colour.
+static DOTS: LazyLock<Pixels> = LazyLock::new(|| {
+    // One dot wide, and staggered from row to row.
+    const CELL: usize = 32;
+    let data = (0..CELL * CELL * RANKS)
+        .flat_map(|i| {
+            let (x, y) = ((i % CELL) as f32 + 0.5, (i / CELL) as f32 + 0.5);
+            let cell = CELL as f32;
+            let mut seen = 0f32;
+            for r in 0..=RANKS as i32 {
+                let t = (r as f32 + 1.) / RANKS as f32;
+                let size = cell * 0.72 * t.powf(1.25);
+                for c in -1..=1 {
+                    let odd = if r % 2 == 0 { 0.5 } else { 0. };
+                    let (cx, cy) = ((c as f32 + 0.5 + odd) * cell, (r as f32 + 0.5) * cell);
+                    let far = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+                    seen = seen.max((size - far + 0.7).clamp(0., 1.))
+                }
+            }
+            [255, 255, 255, (seen * 255.) as u8]
+        })
+        .collect();
+    Pixels::from_rgba(CELL as u32, (CELL * RANKS) as u32, data)
+});
+const RANKS: usize = 9;
+/// A banner whose lower edge gives way to the page.
+pub fn edged(px: &Pixels, f: Frame, edge: &str, (w, h): (f32, f32), p: Palette) -> El {
+    use std::f32::consts::PI;
+    // Slow to begin and slow to end, so no line shows where it starts.
+    let ease = |from: f32| {
+        [1., 0.97, 0.86, 0.66, 0.42, 0.2, 0.06, 0.]
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (from + (1. - from) * i as f32 / 7., *a))
+            .collect::<Vec<_>>()
+    };
+    let whole = || el().size(w, h);
+    let picture = crop(px, f, w, h);
+    match edge {
+        "straight" => picture,
+        // The same picture out of focus comes in over the sharp one before both are gone.
+        "mist" => whole()
+            .child(picture)
+            .child(
+                el().absolute(0., 0.)
+                    .size(w, h)
+                    .inert()
+                    .child(crop(px, f, w, h).blur(16.))
+                    .mask_linear(PI, [(0.1, 0.), (0.35, 0.5), (0.6, 1.)]),
+            )
+            .mask_linear(PI, ease(0.4)),
+        "halo" => {
+            let side = (w * 0.24).min(260.) / w;
+            let half = ease(0.);
+            let sides: Vec<_> = half
+                .iter()
+                .rev()
+                .map(|(at, a)| ((1. - at) * side, *a))
+                .chain(half.iter().map(|(at, a)| (1. - side + at * side, *a)))
+                .collect();
+            whole()
+                .child(picture.mask_linear(PI * 0.5, sides))
+                .mask_linear(PI, ease(0.3))
+        }
+        "dots" => {
+            let cell = (h * 0.62 / RANKS as f32).clamp(6., 11.);
+            let tall = cell * RANKS as f32;
+            whole()
+                .child(picture)
+                .child(
+                    el().absolute(0., h - tall)
+                        .size(w, tall)
+                        .inert()
+                        .pixels_tile(&DOTS, [cell, tall])
+                        .pixels_tint(p.bg),
+                )
+                .mask_linear(PI, [(0., 1.), (1. - cell * 2.5 / h, 1.), (1., 0.)])
+        }
+        "blinds" => {
+            // The page shows between slats, a little more after each.
+            const SLATS: usize = 9;
+            let step = h * 0.6 / SLATS as f32;
+            let from = h - step * SLATS as f32;
+            whole()
+                .child(picture)
+                .children((0..SLATS).map(|i| {
+                    let open = step * (i + 1) as f32 / SLATS as f32;
+                    el().absolute(0., from + step * (i + 1) as f32 - open)
+                        .size(w, open + if i + 1 == SLATS { 1. } else { 0. })
+                        .inert()
+                        .fill(p.bg)
+                }))
+                .mask_linear(PI, [(0., 1.), (1. - step * 1.6 / h, 1.), (1., 0.)])
+        }
+        _ => picture.mask_linear(PI, ease(0.3)),
+    }
+}
+/// The small round button on a banner that brings up its menu.
+pub fn handle(p: Palette) -> El {
+    row()
+        .key("banner-menu")
+        .role("button")
+        .label("Banner options")
+        .help(airy("Banner options  ⇧⌘B"))
+        .size(28., 28.)
+        .radius(14.)
+        .center()
+        .backdrop_blur(BackdropBlur::new(14.))
+        .fill(p.bg.alpha(0.5))
+        .press_scale(0.94)
+        .motion(tok::motion::SNAPPY)
+        .on_press(|s: &mut State| s.act("banner-menu"))
+        .child(icon(&PHOTO, 14.).color(p.ink))
+}
+/// What the menu offers, by its key.
+const CHOICES: [(&str, &str, &str); 4] = [
+    ("c", "Change picture", "banner-change"),
+    ("r", "Move and resize", "frame"),
+    ("e", "Lower edge", "edge"),
+    ("d", "Remove", "banner-remove"),
+];
+impl State {
+    /// Whether the page has a banner of its own, in sight or not.
+    pub fn own_banner_here(&self) -> bool {
+        match self.base() {
+            "editor" => self.note_banner().is_some(),
+            _ => self.home_banner().is_some(),
+        }
+    }
+    pub fn banner_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
+        let n = CHOICES.len() as isize;
+        if let Some(d) = workspace::vertical(e, true) {
+            self.cursor = (self.cursor as isize + d).rem_euclid(n) as usize;
+            tx.instant();
+            return true;
+        }
+        let on = CHOICES[self.cursor.min(CHOICES.len() - 1)].2;
+        let letter = workspace::text_key(e);
+        match (&e.key, letter) {
+            (Key::Escape, _) | (_, Some("q")) => self.act("close"),
+            (Key::Left, _) | (_, Some("h")) if on == "edge" => self.act("edge:-1"),
+            (Key::Right, _) | (_, Some("l")) if on == "edge" => self.act("edge:1"),
+            (Key::Enter, _) | (_, Some(" " | "o")) => self.act(on),
+            (Key::Backspace | Key::Delete, _) | (_, Some("x")) => self.act("banner-remove"),
+            (_, Some("m")) => self.act("frame"),
+            _ if e.is_command('b') && e.mods.shift => self.act("close"),
+            (_, Some(k)) => {
+                let Some(i) = CHOICES.iter().position(|c| c.0 == k) else {
+                    return true;
+                };
+                self.cursor = i;
+                self.act(CHOICES[i].2)
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+/// The banner's menu: under its button, out of the way of the picture.
+pub fn menu(s: &State, root: El, p: Palette, w: f32, _h: f32) -> El {
+    const WIDE: f32 = 248.;
+    let mut list = col()
+        .key("dialog-banner")
+        .absolute(w - WIDE - 14., 44. / s.settings.zoom + 44.)
+        .w(WIDE)
+        .padding(5.)
+        .radius(10.)
+        .modal_tx(true, |s: &mut State, _| s.act("close"))
+        .backdrop_blur(BackdropBlur::new(26.).saturate(1.5))
+        .fill(p.pop.alpha(if p.glass { 0.84 } else { 0.96 }))
+        .border(1., p.ink.alpha(0.1));
+    for (i, (key, name, act)) in CHOICES.into_iter().enumerate() {
+        let sign = [&PHOTO, &GEAR, &ROWS, &TRASH][i];
+        let on = s.cursor == i;
+        let mut r = row()
+            .key(format!("choice-{act}"))
+            .role("button")
+            .label(name)
+            .h(30.)
+            .w_full()
+            .px(9.)
+            .gap(9.)
+            .radius(6.)
+            .items_center()
+            .hover_fill(p.hover)
+            .on_press(move |s: &mut State| {
+                s.cursor = i;
+                s.act(act)
+            })
+            .child(icon(sign, 13.).color(if on { p.accent } else { p.soft }))
+            .child(
+                label(name, 13., 460., if on { p.ink } else { p.body })
+                    .grow(1.)
+                    .min_w(0.),
+            );
+        if act == "edge" {
+            r = r.child(label(edge_name(&s.settings.edge), 12.5, 400., p.soft))
+        }
+        if on {
+            r = r.fill(p.ink.alpha(0.07))
+        }
+        list = list.child(r.child(chord(key, 11.5, p.soft)))
+    }
+    // The picture stays as it is, so a change to its edge can be seen.
+    let clear = el()
+        .key("scrim")
+        .absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .on_press(|s: &mut State| s.act("close"));
+    root.child(clear).child(appear(lift(list, p)))
 }
 /// What lies over a banner while it is moved: the drag, the zoom, and a handle for its height.
 pub fn framing(s: &State, px: &Pixels, w: f32, h: f32, p: Palette) -> El {
@@ -1152,7 +1381,25 @@ pub fn framing(s: &State, px: &Pixels, w: f32, h: f32, p: Palette) -> El {
             .child(label("Drag to move", 13., 480., p.ink))
             .child(label("Zoom", 13., 440., p.soft))
     }
-    pill = pill.child(track).child(
+    let small = |act: &'static str, sign, name: &'static str| {
+        row()
+            .key(act)
+            .role("button")
+            .label(name)
+            .help(airy(name))
+            .size(26., 26.)
+            .radius(6.)
+            .center()
+            .hover_fill(p.hover)
+            .press_scale(0.94)
+            .on_press(move |s: &mut State| s.act(act))
+            .child(icon(sign, 14.).color(p.body))
+    };
+    pill = pill
+        .child(track)
+        .child(small("banner-change", &PHOTO, "Change picture  c"))
+        .child(small("banner-remove", &TRASH, "Remove banner  d"));
+    pill = pill.child(
         row()
             .key("frame-done")
             .role("button")

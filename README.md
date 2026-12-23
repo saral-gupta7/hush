@@ -1,7 +1,7 @@
 <p align="center"><img src="web/apple-touch-icon.png" width="80" alt="" /></p>
 <h1 align="center">Hush</h1>
-<p align="center">A quiet place to write.<br />A keyboard-first Markdown notebook for Mac.</p>
-<p align="center"><a href="https://hush.srlgpta.xyz/Hush.dmg"><b>Download for Mac</b></a> &nbsp;·&nbsp; <a href="https://hush.srlgpta.xyz">Website</a> &nbsp;·&nbsp; <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp; <a href="#build-from-source">Build</a></p>
+<p align="center">A quiet place to write.<br />A keyboard-first Markdown notebook for Mac, Windows and Linux.</p>
+<p align="center"><b>Download for <a href="https://hush.srlgpta.xyz/Hush.dmg">Mac</a>, <a href="https://hush.srlgpta.xyz/Hush-Setup.exe">Windows</a> or <a href="#linux">Linux</a></b> &nbsp;·&nbsp; <a href="https://hush.srlgpta.xyz">Website</a> &nbsp;·&nbsp; <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp; <a href="#build-from-source">Build</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="web/app/flowers-home.webp" />
@@ -11,16 +11,19 @@
 Your notes stay as plain files in a folder you choose. There is no account, and everything works offline. The only thing Hush asks the internet for is whether there is a newer version, and you can turn that off.
 
 - **Find.** ⌘K and a few letters open any note. ⇧⌘K looks inside all of them. If nothing matches, Return creates the note.
+- **Start.** ⌘N asks where the note goes. Two letters and Tab are enough for a folder.
 - **Write.** Markdown is drawn as you type, tables included, and the file stays plain Markdown. ⇧⌘I puts an untidy note in order.
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
 - **Pictures.** Size, crop, turn, write and draw on them, set them side by side, or see one across the window. Your file is never changed.
 - **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six.
 - **Capture.** A small sheet over any app takes a thought and puts it away.
-- **Vim, built in.** Counts, macros, text objects and the Mac clipboard, plus your `jk`, `cw` and `cp` mappings from Neovim. Or turn it off and just type.
+- **Vim, built in.** Counts, macros, text objects and the system clipboard, plus your `jk`, `cw` and `cp` mappings from Neovim. Or turn it off and just type.
 
 <img src="web/clips/large.webp" alt="A note open in Hush with two pictures side by side" />
 
 ## Install
+
+### Mac
 
 Hush runs on Apple silicon and Intel, on macOS 15 or later.
 
@@ -37,7 +40,7 @@ xattr -dr com.apple.quarantine /Applications/Hush.app
 
 </details>
 
-### With Homebrew
+#### With Homebrew
 
 ```sh
 brew tap saral-gupta7/hush https://github.com/saral-gupta7/hush
@@ -46,7 +49,25 @@ brew install --cask saral-gupta7/hush/hush
 
 Use the full name, since another app is also called hush there. Steps 2 and 3 above still apply. Hush updates itself; `brew upgrade --greedy` does it too.
 
-On a new Mac, Hush asks where your notes live, which theme you like, which keys open quick capture, and whether you want Vim. Every step can be skipped. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A new folder gets one `Welcome.md`; a folder you already have is left as it is.
+### Windows
+
+Open [Hush-Setup.exe](https://hush.srlgpta.xyz/Hush-Setup.exe), on 64-bit Windows 10 or 11. It installs for you alone, with no administrator needed. Windows may say it protected your PC, because Hush isn’t signed yet: choose **More info**, then **Run anyway**. To run it without installing, take [the zip](https://hush.srlgpta.xyz/Hush-windows-x86_64.zip).
+
+### Linux
+
+Ubuntu 22.04, Debian 12, Fedora 36 or anything newer, on Wayland or X11.
+
+| | x86_64 | ARM |
+| --- | --- | --- |
+| Any distribution | [AppImage](https://hush.srlgpta.xyz/Hush-x86_64.AppImage) | [AppImage](https://hush.srlgpta.xyz/Hush-aarch64.AppImage) |
+| Debian and Ubuntu | [deb](https://hush.srlgpta.xyz/hush_amd64.deb) | [deb](https://hush.srlgpta.xyz/hush_arm64.deb) |
+| To unpack yourself | [tar.gz](https://hush.srlgpta.xyz/Hush-linux-x86_64.tar.gz) | [tar.gz](https://hush.srlgpta.xyz/Hush-linux-aarch64.tar.gz) |
+
+An AppImage has to be allowed to run first (`chmod +x`). Install a deb with `sudo apt install ./hush_amd64.deb`.
+
+### The first time
+
+Hush asks where your notes live, which theme you like, which keys open quick capture, and whether you want Vim. Every step can be skipped. It suggests `~/Documents/Hush` and any Obsidian vaults it finds. A new folder gets one `Welcome.md`; a folder you already have is left as it is.
 
 ## Themes
 
@@ -58,7 +79,9 @@ Every painting is original and drawn by the scripts in `Scripts/art`.
 
 ## Shortcuts
 
-Press ⌘/ in the app for the full list.
+Press ⌘/ in the app for the full list, written with your system’s keys.
+
+On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ctrl keys Vim already uses, such as Ctrl+D and Ctrl+O, stay Vim’s, so Alt does these instead: Alt+D and Alt+Shift+D split, Alt+O opens a note in this tab, Alt+B is bold, Alt with an arrow moves between panes, and Alt with `=`, `−` or `0` sizes the text.
 
 | Notes | |
 | --- | --- |
@@ -66,7 +89,7 @@ Press ⌘/ in the app for the full list.
 | ⇧⌘K | Search the text inside notes |
 | ⌘0 | A small list of notes and commands |
 | ⌘O | Open a note in this tab |
-| ⌘N | New note |
+| ⌘N / ⇧⌘N | New note / folder, after asking where |
 | ⌘P | Pin or unpin |
 | ⇧⌘H | Home |
 | ⇧⌘Space | Capture a thought from any app; ⌘Return saves it |
@@ -79,7 +102,7 @@ Press ⌘/ in the app for the full list.
 | Tab / ⇧Tab | Nest a list item in or out |
 | ⇧⌘I | Format the note |
 | ⇧⌘R | Reading mode |
-| ⇧⌘B | Picture over this note |
+| ⇧⌘B | Change, size or remove this note’s banner |
 | ⇧⌘L | Headings in this note |
 | ⇧⌘C | Copy the block of code |
 | ⌘Y | Enlarge the picture |
@@ -100,7 +123,7 @@ Press ⌘/ in the app for the full list.
 | ⇧⌘O | Open a folder |
 | ⇧⌘U | Look for a new version, or install it |
 
-On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` creates, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` asks where a new note goes, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
 
 ## Guide
 
@@ -114,13 +137,15 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 **The compact page.** The *Compact* button at the top right, or `c`, turns home into a tight column of names with the groups at the side, and draws in the search field, the painting and the sidebar with it.
 
+**A new note.** ⌘N opens a small sheet that starts in the folder you are in. Type a name and press Return. To put the note somewhere else, type a few letters of the folder and press Tab, and again for a folder inside it. `travel/ferry` works too. Backspace goes back up. ⇧⌘N makes a folder in the same way.
+
 **In the same tab.** ⌘O opens a small search over the note, with the ones you were in last at the top. Return puts the chosen note in this tab, and ⌘Return opens it in a new one.
 
 **Signs.** The small sign before a note says what is in it: a page, a picture, code, or a ring that fills as its checkboxes are ticked.
 
 **Splits.** Drag a tab onto the page and the place it would take lights up: a side for half the window, then the top or bottom of a pane for a quarter. Drop it on the middle of a pane to swap the two. ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
 
-**Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running.
+**Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running. On Windows and Linux the default is shown in the same place, and on Linux it depends on the desktop: Hush says so if yours doesn’t allow it.
 
 **Pictures.** `![](photo.png)` and `![[photo.png|400]]` show only the picture. Everything below is written into the note beside its name, so the file is never changed. With the cursor on a picture in Normal mode:
 
@@ -147,13 +172,17 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **Code.** The button in the corner of a code block copies what is in it, as does ⇧⌘C with the cursor inside.
 
-**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note. Hush keeps its own copy, away from your notes.
+**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note, and so does the small button on its banner: `c` changes the picture, `r` moves and sizes it, `e` picks how its lower edge ends, `d` removes it. The edges are Fade, Mist, Halo, Dots, Blinds and Straight. Hush keeps its own copy of the picture, away from your notes.
+
+**Glass.** *Translucency* in Settings → Appearance says how much of your desktop shows through.
+
+**Line numbers** are off to begin with. `:set nu` and `:set nonu`, or the switch in Settings → Writing, turn them on and off.
 
 **The hush.** ⌘. leaves only the page, until you press it again. Nothing hides by itself. The paragraphs you aren’t in are dimmed meanwhile; *Soft paragraphs* in Settings → Writing turns that off.
 
 **Reading.** ⇧⌘R sets the note for reading, with nothing to edit by mistake. Scroll past its heading and it stays in the middle of the bar; click it to go back to the top. It does the same in the hush (⌘.), where the rest of the bar is gone.
 
-**Fonts.** ⇧⌘F lists nine sans-serif faces that come with Hush, then the ones on your Mac. Moving through the list tries each one on. Code always keeps a fixed-width face, so its columns line up.
+**Fonts.** ⇧⌘F lists nine sans-serif faces that come with Hush, then the ones on your computer. Moving through the list tries each one on. Code always keeps a fixed-width face, so its columns line up.
 
 **The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
 
@@ -165,9 +194,9 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
 
-**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, Updates, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush/preferences.json`.
+**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, Updates, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush` on a Mac, `%APPDATA%\Hush` on Windows and `~/.config/hush` on Linux.
 
-**Updates.** About once a day Hush reads the number of the latest version from hush.srlgpta.xyz. It sends nothing about you or your notes. When there is a new one a small card says so, once. ⇧⌘U downloads it, checks that it is the file that was published, and puts it in place of the old one; it starts the next time you open Hush, or right away if you choose Restart. If you leave the card, Hush doesn’t bring that version up again, and the update waits in Settings → Updates. The same place turns the check off.
+**Updates.** About once a day Hush reads the number of the latest version from hush.srlgpta.xyz. It sends nothing about you or your notes. When there is a new one a small card says so, once. ⇧⌘U downloads it, checks that it is the file that was published, and puts it in place of the old one; it starts the next time you open Hush, or right away if you choose Restart. On Windows and Linux it opens the download page instead. If you leave the card, Hush doesn’t bring that version up again, and the update waits in Settings → Updates. The same place turns the check off.
 
 If your notes folder goes missing, for example because a drive isn’t connected, Hush says so and lets you look again, choose another folder, or start a new one.
 
@@ -183,7 +212,7 @@ Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front mat
 
 Existing notes open in Normal mode and new ones in Insert mode. A block cursor, a thin bar and a coloured word at the foot of the page show the mode.
 
-Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `space t` makes a checkbox and `space x` ticks it. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the Mac clipboard. Visual block mode, folds and Vimscript are not included.
+Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `space t` makes a checkbox and `space x` ticks it. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the system clipboard. Visual block mode, folds and Vimscript are not included.
 
 Hush can also pick up a few simple mappings from your Neovim config: `jk` for Escape, `cw` to yank the inner word, and `cp` to replace the text inside double quotes. It never runs your Lua or loads plugins.
 
@@ -191,16 +220,18 @@ Hush can also pick up a few simple mappings from your Neovim config: `jk` for Es
 
 ## Build from source
 
-You need the Xcode Command Line Tools and stable Rust. The first build also compiles Rune.
+You need stable Rust, and on a Mac the Xcode Command Line Tools, on Windows the Visual Studio C++ build tools, or on Linux `libxkbcommon-dev` and `libwayland-dev`. The first build also compiles Rune.
 
 ```sh
 cargo run --locked               # run a development build
-./Scripts/bundle_app.sh          # dist/Hush.app
+./Scripts/bundle_app.sh          # dist/Hush.app, on a Mac
 ./Scripts/bundle_app.sh --dmg    # and dist/Hush.dmg
 ./Scripts/bundle_app.sh --preview  # dist/Hush Preview.app, with its own preferences
 ```
 
 The script builds for both Apple Silicon and Intel once you have run `rustup target add x86_64-apple-darwin`.
+
+The packages for Windows and Linux are made, installed and started by `.github/workflows/build.yml`. `HUSH_SCENE_OS=windows` or `linux` draws a scene with that system’s keys.
 
 ### Try it without touching your settings
 
@@ -233,6 +264,7 @@ Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `edi
 | --- | --- |
 | `src/lib.rs` | App state, palette and shared controls |
 | `src/workspace.rs` | Keys, actions, tabs and saving |
+| `src/os.rs` | What differs between Mac, Windows and Linux |
 | `src/meter.rs` | The mark, the meter of days and the position track |
 | `src/worlds.rs`, `src/weather.wgsl` | Theme paintings, emblems and weather |
 | `src/quiet.rs` | The hush |

@@ -68,6 +68,10 @@ impl Grid {
             _ => (r + 1 < self.cols[c].len()).then_some((c, r + 1)),
         }
     }
+    /// Is there one on that side?
+    pub fn leads(&self, side: &str) -> bool {
+        self.beside(side).is_some()
+    }
     /// Drop panes that fail the test. One pane left is a page again.
     fn keep(&mut self, mut test: impl FnMut(&Pane) -> bool) {
         let live = self.live().map(|p| p.uid);
@@ -180,7 +184,14 @@ impl State {
             self.settings.hints += 1;
             self.persist();
             let due = tx.clock() + 4.;
-            self.toast = Some(("Move between panes   ⌃ H  J  K  L".into(), due));
+            self.toast = Some((
+                airy(if os::mac() {
+                    "Move between panes   ⌃ H  J  K  L"
+                } else {
+                    "Move between panes   Ctrl  H  J  K  L"
+                }),
+                due,
+            ));
             tx.wake_at(due)
         }
     }

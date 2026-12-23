@@ -130,6 +130,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
     let Some(look) = &j.look else { return el() };
     let [bg, pop, ink, body, soft, accent] = look.colors;
     let p = Palette {
+        veil: 1.,
         bg,
         pop,
         chrome: pop,
@@ -204,7 +205,7 @@ pub fn glyphs(keys: &str) -> String {
         (["ctrl", "control"], '⌃'),
         (["alt", "option"], '⌥'),
         (["shift", "shift"], '⇧'),
-        (["cmd", "super"], '⌘'),
+        (["cmd", "super"], if os::mac() { '⌘' } else { '⊞' }),
     ] {
         if parts.iter().any(|p| names.contains(p)) {
             out.push(glyph)
@@ -229,7 +230,12 @@ pub fn glyphs(keys: &str) -> String {
 /// Space: ⌘C alone would take copying away everywhere.
 pub fn recorded(e: &KeyEvent) -> Option<String> {
     let mut out = String::new();
-    let cmd = e.mods.cmd || matches!(e.key, Key::Command(_));
+    // Off macOS `cmd` says Ctrl once more.
+    let cmd = if os::mac() {
+        e.mods.cmd || matches!(e.key, Key::Command(_))
+    } else {
+        e.mods.logo
+    };
     if !(cmd || e.mods.ctrl || e.mods.alt) {
         return None;
     }
@@ -347,7 +353,7 @@ impl State {
             let name = vault::clean(first.as_deref().unwrap_or(""));
             let text = format!("{body}\n");
             match folder.strip_prefix(&root) {
-                Ok(rel) => vault::create(&root, &rel.to_string_lossy(), &name, &text)?,
+                Ok(at) => vault::create(&root, &vault::rel(at), &name, &text)?,
                 // Another place altogether. It isn't one of the notes on show.
                 Err(_) => {
                     vault::create(&folder, "", &name, &text)?;
@@ -397,7 +403,14 @@ impl State {
         } else if e.key == Key::Escape {
             self.recording = false
         } else if matches!(e.key, Key::Text(_) | Key::Command(_)) {
-            self.notify("Hold two of  ⌃ ⌥ ⇧ ⌘  with it", tx)
+            self.notify(
+                match os::os() {
+                    os::Os::Mac => "Hold two of  ⌃ ⌥ ⇧ ⌘  with it",
+                    os::Os::Windows => "Hold two of Ctrl, Alt, Shift and Win with it",
+                    os::Os::Linux => "Hold two of Ctrl, Alt, Shift and Super with it",
+                },
+                tx,
+            )
         }
         true
     }
@@ -426,15 +439,44 @@ impl State {
             let _ = main.unregister_shortcut(id);
         }
         self.bound.0 = want.to_owned();
-        if let Ok(keys) = want.parse::<Shortcut>() {
-            match main.register_shortcut(keys, |s, tx| s.quick_capture(tx)) {
-                Ok(id) => self.bound.1 = Some(id),
-                Err(_) => {
-                    self.error = format!(
-                        "{} is taken by another app. Set a different shortcut for quick capture in Settings.",
-                        airy(&glyphs(want))
-                    )
-                }
+        let Ok(keys) = want.parse::<Shortcut>() else {
+            return;
+        };
+        let want = want.to_owned();
+        let bind = move |main: &AppHandle<State>| {
+            main.register_shortcut_named(keys, "quick-capture", "Quick capture", |s, tx| {
+                s.quick_capture(tx)
+            })
+        };
+        if cfg!(target_os = "linux") {
+            // On Wayland the desktop asks the person first, and this waits for the answer.
+            std::thread::spawn(move || {
+                let done = bind(&main);
+                main.update(move |s, _| s.bound_to(want, done))
+            });
+        } else {
+            let done = bind(&main);
+            self.bound_to(want, done)
+        }
+    }
+    fn bound_to(&mut self, want: String, done: Result<rune::ShortcutId, rune::ShortcutError>) {
+        if self.bound.0 != want {
+            // Another one was set in the meantime.
+            if let (Ok(id), Some(main)) = (done, &self.handle) {
+                let _ = main.unregister_shortcut(id);
+            }
+            return;
+        }
+        self.uncaught = done.is_err();
+        match done {
+            Ok(id) => self.bound.1 = Some(id),
+            // Not every Linux desktop has shortcuts for apps. Settings says so.
+            Err(e) if cfg!(target_os = "linux") && e != rune::ShortcutError::Conflict => {}
+            Err(_) => {
+                self.error = format!(
+                    "{} is taken by another app. Set a different shortcut for quick capture in Settings.",
+                    airy(&glyphs(&want))
+                )
             }
         }
     }

@@ -209,7 +209,7 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
         .key("side-panel")
         .size(WIDE, h)
         .fill(if p.glass {
-            p.chrome.alpha(0.5)
+            p.chrome.alpha(p.veil * 0.6)
         } else {
             p.chrome
         })

@@ -99,6 +99,7 @@ fn headless_modal_focus_and_themes() {
     win.send(Key::Escape);
     assert!(win.0.state.panel.is_empty());
     win.send(Key::Command('n'));
+    win.send(Key::Enter);
     win.type_keys("Title\nBody");
     assert!(win.0.state.edit.text.starts_with("# Title\nBody"))
 }
@@ -160,6 +161,7 @@ fn vault_paths_duplicates_and_metadata() {
     fs::write(root.join(".private.md"), "hidden").unwrap();
     fs::write(root.join("invalid.md"), [255]).unwrap();
     fs::write(root.join("test.MARKDOWN"), "valid").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(root, root.join("recursive")).unwrap();
     let lib = Library::load(root).unwrap();
     assert_eq!(lib.notes.len(), 3);
@@ -321,6 +323,7 @@ fn headless_commands_and_reading_mode() {
     assert_eq!(win.0.state.panel, "theme");
     win.send(Key::Escape);
     win.send(Key::Command('n'));
+    win.send(Key::Enter);
     win.type_keys("Hush\x1b mr");
     assert!(win.0.state.reading);
     assert!(win.0.find("editor").is_none());
@@ -369,6 +372,7 @@ fn headless_all_palettes_and_long_vault() {
 }
 
 #[test]
+#[cfg(unix)]
 fn unicode_attachments_and_symlinks_cannot_escape_the_vault() {
     let d = tempdir().unwrap();
     let outside = tempdir().unwrap();
@@ -450,7 +454,7 @@ fn headless_library_keys_and_new_note_location() {
     win.type_keys("?");
     assert_eq!(win.0.state.panel, "keys");
     win.send(Key::Escape);
-    win.type_keys("n");
+    win.type_keys("n\n");
     assert_eq!(win.0.state.model.page, "editor");
     let toast = &win.0.state.toast.as_ref().unwrap().0;
     assert_eq!(toast, "New note in Journal");
@@ -463,7 +467,7 @@ fn headless_settings_keyboard_and_glass() {
     assert_eq!(win.0.state.panel, "more");
     assert!(!win.0.state.settings.glass);
     // The theme and the grid, then Glass at the end of Appearance.
-    win.type_keys("jjjjjjjjjj");
+    win.type_keys("jjjjjjjjjjj");
     win.send(Key::Enter);
     assert!(win.0.state.settings.glass);
     // Let the sheet finish scrolling to the highlighted row.
@@ -472,7 +476,7 @@ fn headless_settings_keyboard_and_glass() {
     }
     win.click("sheet-more/glass");
     assert!(!win.0.state.settings.glass);
-    win.type_keys("kkkkkkkk");
+    win.type_keys("kkkkkkkkk");
     win.send(Key::Right);
     assert_eq!(win.0.state.settings.font, "Inter", "h/l steps the font");
     win.type_keys("k");
@@ -539,7 +543,7 @@ fn new_notes_take_their_title_as_file_name() {
         s.demo = false;
         s.settings.root = r;
         s.library = Library::load(&s.settings.root).unwrap();
-        s.dispatch("new", tx).unwrap()
+        s.dispatch("create", tx).unwrap()
     });
     win.step();
     assert_eq!(win.0.state.current.as_ref().unwrap().id, "Untitled.md");
@@ -560,7 +564,7 @@ fn new_notes_take_their_title_as_file_name() {
             .contains("First light")
     );
     // An empty note leaving the editor stays Untitled.
-    win.0.update(|s, tx| s.dispatch("new", tx).unwrap());
+    win.0.update(|s, tx| s.dispatch("create", tx).unwrap());
     win.step();
     win.0.update(|s, tx| s.dispatch("all", tx).unwrap());
     win.step();
@@ -578,7 +582,8 @@ fn folders_without_markdown_are_hidden() {
     fs::write(root.join("Notes/Deep/a.md"), "# A").unwrap();
     fs::write(root.join("Notes/b.txt"), "not a note").unwrap();
     let lib = Library::load(root).unwrap();
-    assert_eq!(lib.folders, vec!["Notes", "Notes/Deep"]);
+    // One that holds nothing is new, or waiting for its first note.
+    assert_eq!(lib.folders, vec!["Empty", "Notes", "Notes/Deep"]);
     assert_eq!(lib.notes.len(), 1);
 }
 #[test]
@@ -640,10 +645,10 @@ fn headless_shortcuts_for_commands_home_size_and_trash() {
     assert_eq!(win.0.state.target, Some((false, id)));
     win.send(Key::Escape);
     assert!(win.0.state.panel.is_empty());
-    // The folder picker moves with j and k and filters on Enter.
+    // The folder picker moves with the arrows and filters on Enter.
     win.type_keys("f");
     assert_eq!(win.0.state.panel, "folder");
-    win.type_keys("j");
+    win.send(Key::Down);
     win.send(Key::Enter);
     assert_eq!(win.0.state.model.folder, win.0.state.library.folders[0]);
 }
@@ -1467,8 +1472,12 @@ fn the_page_stands_alone_until_asked_not_to() {
     assert!(win.0.find("status").is_some());
 }
 #[test]
+#[cfg(any(target_os = "macos", windows))]
 fn saving_keeps_the_day_a_note_was_first_written() {
+    #[cfg(target_os = "macos")]
     use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
     let d = tempdir().unwrap();
     let r = d.path().canonicalize().unwrap();
     let path = r.join("old.md");
@@ -1924,11 +1933,20 @@ fn your_own_banner_can_be_moved_zoomed_and_made_shorter() {
     win.send(Key::Escape);
     assert_eq!(frame(&win), kept);
     assert_eq!(win.focused().as_deref(), Some("editor"));
-    // ⇧⌘B moves the picture a note has, and it can be taken away again.
+    // ⇧⌘B offers what can be done with a banner, by the arrows or by letter.
     win.press(Key::Command('b'), "cmd shift");
+    assert_eq!(win.state().panel, "banner");
+    win.type_keys("e");
+    assert_eq!(win.state().settings.edge, "mist");
+    win.type_keys("h");
+    assert_eq!(win.state().settings.edge, "fade");
+    win.type_keys("k\n");
     assert!(win.0.find("framing").is_some());
     win.send(Key::Escape);
-    win.act("no-note-banner");
+    win.click("banner-menu");
+    assert_eq!(win.state().panel, "banner");
+    win.type_keys("d");
+    assert!(win.state().panel.is_empty());
     assert!(win.state().note_banner().is_none() && win.0.find("banner").is_none());
     let _ = fs::remove_file(vault::banners().join(&id));
 }
@@ -2091,6 +2109,7 @@ fn the_top_bar_leads_everywhere() {
     win.click("tab-0");
     assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
     win.click("bar-new");
+    win.send(Key::Enter);
     assert_eq!(win.state().library.notes.len(), 4);
     assert_eq!(win.focused().as_deref(), Some("editor"));
 }
@@ -3410,6 +3429,7 @@ fn a_new_version_is_told_about_once() {
     assert!(win.state().error.contains("nothing was changed"));
 }
 #[test]
+#[cfg(target_os = "macos")]
 fn an_update_replaces_the_app_only_when_everything_fits() {
     use crate::update::{Release, install};
     let d = tempdir().unwrap();
@@ -3879,4 +3899,272 @@ fn the_heading_waits_in_the_bar_while_reading() {
     win.click("pinned");
     win.step();
     assert_eq!(win.focused().as_deref(), Some("editor"));
+}
+
+#[test]
+fn a_new_note_asks_for_its_folder_and_a_few_letters_are_enough() {
+    let d = tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    for dir in ["Travel/Japan", "Journal", "Work"] {
+        fs::create_dir_all(root.join(dir)).unwrap()
+    }
+    let mut win = three(&root);
+    let ask = |win: &mut Window, shift: bool| {
+        win.press(Key::Command('n'), if shift { "cmd shift" } else { "cmd" })
+    };
+    // From a note it starts in that note's folder. Letters find a folder, Tab goes there.
+    ask(&mut win, false);
+    assert_eq!(
+        (win.state().panel.as_str(), &*win.state().place),
+        ("new-note", "")
+    );
+    win.type_keys("jap");
+    assert_eq!(
+        win.state().spots()[0],
+        place::Spot::Folder("Travel/Japan".into(), vec![[7, 8], [8, 9], [9, 10]])
+    );
+    win.send(Key::Tab);
+    assert_eq!(win.state().place, "Travel/Japan");
+    win.type_keys("Ferry times\n");
+    assert!(root.join("Travel/Japan/Ferry times.md").is_file());
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.send(Key::Escape);
+    // The next one starts beside it. Backspace in the empty line goes up.
+    ask(&mut win, false);
+    assert_eq!(win.state().place, "Travel/Japan");
+    win.send(Key::Backspace);
+    assert_eq!(win.state().place, "Travel");
+    // A slash settles the folder as well, and one that isn't there yet is made.
+    win.type_keys("work/Ideas/Lamp\n");
+    assert!(root.join("Work/Ideas/Lamp.md").is_file());
+    win.send(Key::Escape);
+    // The start of a folder's name is enough by itself.
+    ask(&mut win, false);
+    win.type_keys("jour\n");
+    assert_eq!(win.state().current.as_ref().unwrap().folder, "Journal");
+    win.send(Key::Escape);
+    // A folder, without leaving the note.
+    ask(&mut win, true);
+    assert_eq!(win.state().panel, "new-folder");
+    win.type_keys("\n");
+    assert_eq!(win.state().panel, "new-folder", "a folder needs a name");
+    win.send(Key::Escape);
+    ask(&mut win, true);
+    win.type_keys("trav/Korea\n");
+    assert!(root.join("Travel/Korea").is_dir());
+    assert_eq!(win.state().model.page, "editor");
+    // From home it starts at the top.
+    win.act("home");
+    win.type_keys("n");
+    assert_eq!(
+        (win.state().panel.as_str(), &*win.state().place),
+        ("new-note", "")
+    );
+    win.send(Key::Escape);
+    assert!(win.state().panel.is_empty());
+}
+#[test]
+fn a_place_never_leaves_the_folder_of_notes() {
+    let d = tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let mut win = three(&root);
+    win.press(Key::Command('n'), "cmd");
+    win.type_keys("../../../Out\n");
+    assert!(root.join("Out.md").is_file());
+}
+#[test]
+fn folders_are_found_by_typing() {
+    let d = tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    for dir in ["Travel/Japan", "Journal", "Work"] {
+        fs::create_dir_all(root.join(dir)).unwrap()
+    }
+    let mut win = three(&root);
+    win.act("home");
+    win.type_keys("f");
+    win.type_keys("japan");
+    assert_eq!(win.state().folder_rows()[0].0, "Travel/Japan");
+    win.send(Key::Enter);
+    assert_eq!(win.state().model.folder, "Travel/Japan");
+    // `jk` leaves the line, and then single letters work.
+    win.act("home");
+    win.type_keys("fjkjd");
+    assert_eq!(win.state().panel, "delete");
+    assert!(matches!(&win.state().target, Some((true, f)) if f == "Journal"));
+    win.send(Key::Escape);
+    // One that isn't there can be made on the spot.
+    win.type_keys("fGarden\n");
+    assert_eq!(win.state().panel, "new-folder");
+    win.send(Key::Enter);
+    assert!(root.join("Garden").is_dir());
+}
+#[test]
+fn line_numbers_come_and_go_from_the_command_line() {
+    let mut win = editing("# One\n\ntwo\n", 0);
+    for (cmd, on) in [
+        ("set nu", true),
+        ("set nonu", false),
+        ("set number", true),
+        ("set nu!", false),
+        ("set nu!", true),
+    ] {
+        win.type_keys(&format!(":{cmd}\n"));
+        assert_eq!(win.state().settings.lines, on, "{cmd}");
+        assert_eq!(win.state().edit.text, "# One\n\ntwo\n")
+    }
+}
+#[test]
+fn glass_lets_through_as_much_as_it_is_told_to() {
+    let mut s = State::demo();
+    s.settings.glass = true;
+    let veils = [0., 45., 100.].map(|c| {
+        s.settings.clear = c;
+        s.palette().veil
+    });
+    assert!(
+        veils[0] > 0.95 && veils[1] < 0.7 && veils[2] < 0.25,
+        "{veils:?}"
+    );
+}
+
+#[test]
+#[ignore = "measures time; run by hand in release"]
+fn line_numbers_cost_little() {
+    for lines in [300, 1000, 3000] {
+        for on in [false, true] {
+            let text = "A line of words that is long enough to look like one.\n".repeat(lines);
+            let mut win = editing(&text, 0);
+            win.0.state.settings.lines = on;
+            win.type_keys("i");
+            let t = std::time::Instant::now();
+            for _ in 0..30 {
+                win.0.key(KeyEvent {
+                    mods: Mods::default(),
+                    key: Key::Text("a".into()),
+                });
+                win.step()
+            }
+            println!("{lines} lines, numbers {on}: {:?} a key", t.elapsed() / 30)
+        }
+    }
+}
+/// A key as Windows and Linux send it: Ctrl counts as the shortcut key and as itself.
+fn ctrl(win: &mut Window, c: char, shift: bool) {
+    win.0.key(KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            ctrl: true,
+            shift,
+            ..Default::default()
+        },
+    });
+    win.step();
+    win.step()
+}
+fn alt(win: &mut Window, key: Key) {
+    win.0.key(KeyEvent {
+        key,
+        mods: Mods {
+            alt: true,
+            ..Default::default()
+        },
+    });
+    win.step();
+    win.step()
+}
+#[test]
+fn ctrl_is_both_the_shortcut_key_and_vims_off_a_mac() {
+    os::play(os::Os::Linux);
+    let mut win = Window::new();
+    // Shortcuts, on home and in a note.
+    ctrl(&mut win, 'k', false);
+    assert!(win.0.find("home-query").is_some());
+    win.type_keys("kyo");
+    // In a list, Ctrl J and K move.
+    let at = win.0.state.selected;
+    ctrl(&mut win, 'j', false);
+    assert_ne!(win.0.state.selected, at);
+    ctrl(&mut win, 'k', false);
+    assert_eq!(win.0.state.selected, at);
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.model.page, "editor");
+    // Vim's own in Normal mode: half a page down and up, undo and redo, and numbers.
+    win.0.state.edit = TextEdit::new("line\n".repeat(60));
+    win.0.state.edit.set_caret(0);
+    win.step();
+    ctrl(&mut win, 'd', false);
+    let down = win.0.state.edit.focus;
+    assert!(down > 0 && !win.0.state.panes.split(), "Ctrl D scrolls");
+    ctrl(&mut win, 'u', false);
+    assert!(win.0.state.edit.focus < down);
+    win.type_keys("x");
+    let cut = win.0.state.edit.text.clone();
+    win.type_keys("u");
+    ctrl(&mut win, 'r', false);
+    assert_eq!(win.0.state.edit.text, cut, "Ctrl R does it over");
+    // Alt stands in for what Vim has taken.
+    let size = win.0.state.settings.size;
+    alt(&mut win, Key::Text("=".into()));
+    assert!(win.0.state.settings.size > size);
+    alt(&mut win, Key::Text("d".into()));
+    assert!(win.0.state.panes.split() || win.0.state.splitting.is_some());
+    win.send(Key::Escape);
+    // With Shift it is always a shortcut, and typing leaves all but Escape's stand-in alone.
+    win.type_keys("i");
+    ctrl(&mut win, 'r', true);
+    assert!(win.0.state.reading);
+    ctrl(&mut win, 'r', true);
+    assert!(!win.0.state.reading);
+    os::play(os::Os::Mac)
+}
+#[test]
+fn keys_are_called_what_each_system_calls_them() {
+    assert_eq!(os::airy("Find  ⇧⌘K"), "Find  ⇧\u{2009}⌘\u{2009}K");
+    os::play(os::Os::Windows);
+    assert_eq!(os::airy("Find  ⇧⌘K"), "Find  Ctrl+Shift+K");
+    assert_eq!(os::airy("⌘⌫ deletes"), "Ctrl+Backspace deletes");
+    assert_eq!(os::airy("⌥⇧D"), "Alt+Shift+D");
+    assert_eq!(os::bin(), "Recycle Bin");
+    let all = crate::jot::glyphs("ctrl+alt+super+j");
+    assert_eq!(os::airy(&all), "Ctrl+Win+Alt+J");
+    let held = |key: Key, mods: Mods| crate::jot::recorded(&KeyEvent { key, mods });
+    let both = Mods {
+        cmd: true,
+        ctrl: true,
+        ..Default::default()
+    };
+    // Ctrl alone would take a key every app needs, though it arrives as two.
+    assert_eq!(held(Key::Command('j'), both), None);
+    let three = Mods {
+        shift: true,
+        ..both
+    };
+    let keys = held(Key::Command('j'), three);
+    assert_eq!(keys.as_deref(), Some("ctrl+shift+j"));
+    os::play(os::Os::Mac)
+}
+#[test]
+fn windows_line_ends_and_names_are_kept() {
+    let d = tempdir().unwrap();
+    let file = d.path().join("a.md");
+    fs::write(&file, "# A\r\n\r\none\r\n").unwrap();
+    let n = vault::read(d.path(), &file).unwrap();
+    assert_eq!(&*n.content, "# A\n\none\n");
+    vault::write(d.path(), "a.md", &n.content, "# A\n\none\ntwo\n").unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "# A\r\n\r\none\r\ntwo\r\n"
+    );
+    // An edit made elsewhere still isn't written over.
+    assert!(vault::write(d.path(), "a.md", "# A\n\none\n", "x").is_err());
+    for (name, safe) in [
+        ("Why? \"so\"", "Why so"),
+        ("con", "_con"),
+        ("COM3.notes", "_COM3.notes"),
+        ("Company", "Company"),
+        ("Ends. ", "Ends"),
+    ] {
+        assert_eq!(vault::portable(name), safe)
+    }
 }

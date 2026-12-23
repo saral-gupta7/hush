@@ -6,9 +6,12 @@ mod jot;
 mod library;
 mod lists;
 mod meter;
+mod os;
+pub use os::see_through;
 mod panels;
 mod panes;
 mod pictures;
+mod place;
 mod quiet;
 mod rows;
 mod shots;
@@ -23,6 +26,7 @@ mod welcome;
 mod workspace;
 mod worlds;
 pub use jot::Jot;
+use os::{airy, bin};
 use rune::{Key, KeyEvent, TextEdit, Tx, text_input};
 use std::{
     sync::{Arc, LazyLock},
@@ -103,6 +107,9 @@ struct Note {
     kind: Kind,
     #[serde(skip)]
     modified: Option<SystemTime>,
+    /// Of its file, which may end its lines another way than `content` does.
+    #[serde(skip)]
+    size: u64,
     #[serde(skip)]
     born: Option<SystemTime>,
     /// The day it was begun.
@@ -164,6 +171,8 @@ struct Palette {
     match_color: Color,
     light: bool,
     glass: bool,
+    /// How solid the page is over the desktop, with glass on.
+    veil: f32,
     /// Drawing on the card beside the sidebar.
     framed: bool,
 }
@@ -203,6 +212,7 @@ impl Model {
             match_color: c(6, "#e6b566", "#a35a00"),
             light: self.light,
             glass,
+            veil: 1.,
             framed: false,
         }
     }
@@ -230,6 +240,8 @@ pub struct State {
     passed: bool,
     search: TextEdit,
     prompt: TextEdit,
+    /// The folder a new note or folder will be in, while that is being asked.
+    place: String,
     capture: TextEdit,
     /// Query and highlighted row of the theme and font pickers.
     pick_query: TextEdit,
@@ -310,6 +322,10 @@ pub struct State {
     bare: bool,
     /// The window as it was last drawn.
     size: std::cell::Cell<(f32, f32)>,
+    /// The desktop didn't give quick capture its keys.
+    uncaught: bool,
+    /// What the window's own buttons and the air beside them take at both ends of the bar.
+    ends: std::cell::Cell<(f32, f32)>,
     sizing: Option<pictures::Sizing>,
     cropping: Option<pictures::Cropping>,
     /// The widths of a row of pictures while one of them changes, and what they were.
@@ -365,7 +381,14 @@ impl State {
         }
     }
     fn palette(&self) -> Palette {
-        self.model.palette(self.settings.glass)
+        let p = self.model.palette(self.settings.glass);
+        let clear = self.settings.clear.clamp(0., 100.) * 0.01;
+        // Paper needs a little more of itself than ink does, for words to stay easy to read.
+        let least = if p.light { 0.24 } else { 0.14 };
+        Palette {
+            veil: 0.97 - (0.97 - least) * clear,
+            ..p
+        }
     }
     /// The page drawn under the finder.
     fn base(&self) -> &str {
@@ -397,6 +420,7 @@ impl State {
         };
     }
     pub fn demo() -> Self {
+        os::play_env();
         let mut s = Self {
             demo: true,
             model: serde_json::from_str(include_str!("demo.json")).unwrap(),
@@ -517,6 +541,26 @@ impl State {
         key
     }
 }
+impl State {
+    /// The sample note under a photograph that ends in one of the banner's edges.
+    fn edge(edge: &str) -> Self {
+        let mut s = Self::demo();
+        s.demo_editor();
+        let key = s.sample_banner();
+        if let Some(px) = worlds::photo("comet") {
+            s.pics.put(&vault::banners().join("sample.png"), true, px)
+        }
+        s.settings.frames.insert(
+            key,
+            pictures::Frame {
+                height: 220.,
+                ..Default::default()
+            },
+        );
+        s.settings.edge = edge.into();
+        s
+    }
+}
 fn font(size: f32, weight: f32) -> tok::TextStyle {
     tok::TextStyle {
         size,
@@ -558,33 +602,20 @@ fn code(v: impl Into<String>, size: f32, c: Color) -> El {
 fn eyebrow(v: &str, p: Palette) -> El {
     label(v, 12., 500., p.soft)
 }
-fn modifier(c: char) -> bool {
-    matches!(c, '⌘' | '⇧' | '⌃' | '⌥')
-}
 /// A shortcut with air between its keys.
 fn chord(keys: &str, size: f32, c: Color) -> El {
     let key = |k: &str| text(k.to_owned()).font(font(size, 500.)).color(c);
-    let rest = keys.trim_start_matches(modifier);
-    let mut r = row().items_center().gap((size * 0.32).round());
-    for m in keys[..keys.len() - rest.len()].chars() {
-        r = r.child(key(&m.to_string()))
+    let rest = keys.trim_start_matches(os::sign);
+    let air = if os::mac() { 0.32 } else { 0.42 };
+    let mut r = row().items_center().gap((size * air).round());
+    for m in os::held(&keys[..keys.len() - rest.len()]) {
+        r = r.child(key(&m))
     }
     if rest.is_empty() {
         r
     } else {
         r.child(key(rest))
     }
-}
-/// The same air inside a line of text.
-fn airy(v: &str) -> String {
-    let mut out = String::new();
-    for c in v.chars() {
-        out.push(c);
-        if modifier(c) {
-            out.push('\u{2009}')
-        }
-    }
-    out
 }
 fn space() -> El {
     el().grow(1.)
@@ -630,7 +661,7 @@ fn backdrop(e: El, p: Palette) -> El {
         // The native view replaces its own element's fill, so the tint is a layer above it.
         let layer = |key| el().key(key).absolute(0., 0.).w_full().h_full();
         e.child(layer("glass").system_material(rune::SystemMaterial::Popover))
-            .child(layer("tint").fill(p.bg.alpha(if p.light { 0.88 } else { 0.84 })))
+            .child(layer("tint").fill(p.bg.alpha(p.veil)))
     } else {
         e.fill(p.bg)
     }
@@ -897,8 +928,8 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let editor = s.base() == "editor";
     let rail = Rail::new(h, p);
     let k = rail.k;
-    // Room for the window's buttons, which keep their size when the app zooms.
-    let lights = if p.framed { 8. } else { 90. / s.settings.zoom };
+    let (lights, right_end) = s.ends.get();
+    let lights = if p.framed { 8. } else { lights };
     let mut left = row()
         .key("bar-left")
         .min_w(0.)
@@ -937,12 +968,16 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     // What stands at the right end, by how much room there is.
     let field = editor && w >= 700.;
     let named = !editor && w >= 640.;
-    let tail = k * match (editor, field, named) {
-        (true, true, _) => 142.,
-        (true, ..) => 76.,
-        (_, _, true) => 232.,
-        _ => 146.,
-    };
+    let far = right_end - 8.;
+    // Keys in words take more room than signs.
+    let words = if os::mac() { 0. } else { 34. * k };
+    let tail =
+        far + k * match (editor, field, named) {
+            (true, true, _) => 142.,
+            (true, ..) => 76.,
+            (_, _, true) => 232.,
+            _ => 146.,
+        } + if field || named { words } else { 0. };
     let reading = editor && s.reading && w >= 860. * k;
     let count = s.tabs.len();
     let mut ends = used;
@@ -1020,7 +1055,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         .absolute(0., 0.)
         .size(w, h)
         .pl(lights)
-        .pr(8. * k)
+        .pr(8. * k + far)
         .gap(8. * k)
         .items_center()
         .child(left)
@@ -1106,6 +1141,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (w, h) = cx.window_size();
     s.size.set((w, h));
+    s.ends.set(match os::os() {
+        // They keep their size when the app zooms.
+        os::Os::Mac => (90. / zoom, 8.),
+        // A render of another system leaves the room its window would.
+        _ if cfg!(target_os = "macos") => (8., 8. + 138. / zoom),
+        _ => {
+            let own = cx.chrome_insets();
+            (8. + own.leading, 8. + own.trailing)
+        }
+    });
     s.easel.front.set(cx.window_focused());
     s.easel.dense.set(cx.env().scale >= 1.5);
     let bar = 44. / zoom;
@@ -1649,6 +1694,62 @@ pub fn spec() -> AppSpec<State> {
                 s.refresh();
                 s.panel = "folder".into();
                 s.cursor = 2
+            }),
+            // Asking where a new note goes, before anything is typed and after.
+            ("ask", |s| {
+                *s = State::demo();
+                s.library.folders.push("Travel/Japan".into());
+                s.demo_editor();
+                s.place = "Travel".into();
+                s.panel = "new-note".into()
+            }),
+            ("ask-typed", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.prompt = TextEdit::new("jo");
+                s.prompt.set_caret(2);
+                s.panel = "new-note".into()
+            }),
+            ("ask-folder", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.place = "Travel".into();
+                s.prompt = TextEdit::new("Kyoto");
+                s.prompt.set_caret(5);
+                s.panel = "new-folder".into()
+            }),
+            ("folders-find", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.prompt = TextEdit::new("r");
+                s.prompt.set_caret(1);
+                s.panel = "folder".into()
+            }),
+            // Line numbers, and a banner with each of its lower edges.
+            ("numbers", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.settings.lines = true
+            }),
+            ("numbers-table", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.settings.lines = true;
+                s.edit = TextEdit::new(TABLES);
+                s.edit.set_caret(TABLES.len() - 4)
+            }),
+            ("edge-fade", |s| *s = State::edge("fade")),
+            ("edge-mist", |s| *s = State::edge("mist")),
+            ("edge-halo", |s| *s = State::edge("halo")),
+            ("edge-dots", |s| *s = State::edge("dots")),
+            ("edge-blinds", |s| *s = State::edge("blinds")),
+            ("edge-menu", |s| {
+                *s = State::edge("fade");
+                s.panel = "banner".into();
+                s.cursor = 1
             }),
             ("trash", |s| {
                 *s = State::demo();
