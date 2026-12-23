@@ -225,11 +225,21 @@
     </footer>
 
     <dialog id="film" aria-label="The Hush film">
-      <video width="1600" height="900" preload="none" playsinline controls poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
-      <form method="dialog"><button class="link">Close</button></form>
+      <div class="reel">
+        <video width="1920" height="1080" preload="none" playsinline poster="film.jpg?v=290" src="film.mp4?v=290" aria-label="The Hush film. Words on screen, music and typing."></video>
+        <div class="deck">
+          <button type="button" id="go" aria-label="Pause"><svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path/></svg></button>
+          <div class="sound"><canvas aria-hidden="true"></canvas><input type="range" min="0" max="88" step="0.1" value="0" aria-label="Place in the film" /><span class="part" aria-hidden="true"></span></div>
+          <time></time>
+          <button type="button" id="mute" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.500v3M6 4v8"/><path class="on" d="M9 2.500v11M12 5.500v5"/><path class="off" d="M9.500 6l3.500 4M13 6l-3.500 4"/></svg></button>
+          <button type="button" id="wide" aria-label="Full screen"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 6V2.500H6M10 2.500h3.500V6M13.500 10v3.500H10M6 13.500H2.500V10"/></svg></button>
+          <button type="button" id="shut" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
     </dialog>
     <script src="themes.js?v=290"></script>
     <script src="clips.js?v=290"></script>
+    <script src="film.js?v=290"></script>
     <script src="app.js?v=290"></script>
   </body>
 </html>

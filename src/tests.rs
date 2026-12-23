@@ -4454,3 +4454,27 @@ fn the_functions_in_the_guide_work() {
     let date = chrono::Local::now().format("%A, %d %B");
     assert_eq!(win.0.state.edit.text, format!("one\n\n## {date}\n\n"));
 }
+/// A save in another editor reaches the app, also when the editor swaps the file for a new one.
+#[test]
+fn a_save_of_the_keymap_file_is_noticed() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (notes, d) = (tempdir().unwrap(), tempdir().unwrap());
+    let file = d.path().join("keymaps.lua");
+    let mut m = vault::Monitor::start(notes.path().to_owned(), Arc::new(|| {}));
+    m.also(&file);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    m.keymaps.store(false, Relaxed);
+    let told = |m: &vault::Monitor| {
+        (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            m.keymaps.swap(false, Relaxed)
+        })
+    };
+    fs::write(&file, "-- one").unwrap();
+    assert!(told(&m), "a new file");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    m.keymaps.store(false, Relaxed);
+    fs::write(d.path().join("k~"), "-- two").unwrap();
+    fs::rename(d.path().join("k~"), &file).unwrap();
+    assert!(told(&m), "a file put in its place");
+}
