@@ -10,7 +10,10 @@ struct Place {
     act: String,
 }
 /// A path the way people write it, with `~` for home.
-fn short(path: &Path) -> String {
+pub fn short(path: &Path) -> String {
+    if cfg!(windows) {
+        return path.display().to_string();
+    }
     match std::env::home_dir().and_then(|h| path.strip_prefix(h).ok().map(Path::to_owned)) {
         Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),
@@ -351,7 +354,7 @@ const FOOT: f32 = 46.;
 /// The shortcut as large keys.
 fn keys_now(s: &State, p: Palette) -> El {
     let shown = crate::jot::glyphs(&s.settings.shortcut);
-    let rest = shown.trim_start_matches(modifier);
+    let rest = shown.trim_start_matches(os::sign);
     let mut r = row().gap(8.).items_center().px(INSET);
     let cap = |k: &str| {
         row()
@@ -363,8 +366,8 @@ fn keys_now(s: &State, p: Palette) -> El {
             .border(1., p.ink.alpha(0.16))
             .child(label(k, 15., 480., p.ink))
     };
-    for m in shown[..shown.len() - rest.len()].chars() {
-        r = r.child(cap(&m.to_string()))
+    for m in os::held(&shown[..shown.len() - rest.len()]) {
+        r = r.child(cap(&m))
     }
     r.child(cap(rest)).child(
         label("Press new keys to change it", 13., 420., p.soft)
@@ -455,7 +458,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             ),
             VIEW => (
                 "Choose a theme",
-                "Move through them to see each one. ⇧⌘T has many more.".into(),
+                airy("Move through them to see each one. ⇧⌘T has many more."),
             ),
             CAPTURE => (
                 "Catch a thought anywhere",

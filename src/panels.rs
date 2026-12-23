@@ -329,13 +329,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         .iter()
         .find(|t| t.id == set.theme)
         .map_or("", |t| t.name.as_str());
-    let root = match set
-        .root
-        .strip_prefix(std::env::home_dir().unwrap_or_default())
-    {
-        Ok(inside) => format!("~/{}", inside.display()),
-        _ => set.root.display().to_string(),
-    };
+    let root = welcome::short(&set.root);
     let shortcut = crate::jot::glyphs(&set.shortcut);
     let place = s.jot_place();
     let (state, step) = s.update_words();
@@ -433,7 +427,15 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "beside the finder’s results",
                 switch(set.preview, p),
             ),
-            "sidebar" => ("Sidebar", "⌘\\  or  ⌃⌘S", switch(set.sidebar, p)),
+            "sidebar" => (
+                "Sidebar",
+                if os::mac() {
+                    "⌘\\  or  ⌃⌘S"
+                } else {
+                    "⌘\\"
+                },
+                switch(set.sidebar, p),
+            ),
             "update" => (step, state.as_str(), key("⇧⌘U")),
             "updates" => (
                 "Look for new versions",
@@ -446,7 +448,11 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             "jot-to" => ("Saves to", "↵ for any folder", stepper(&place, "jot-to", p)),
             "record" => (
                 "Shortcut",
-                "works in every app",
+                if s.uncaught {
+                    "this desktop doesn’t offer it"
+                } else {
+                    "works in every app"
+                },
                 if s.recording {
                     label("Press new keys", 12.5, 500., p.accent)
                 } else {
@@ -471,9 +477,17 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             "no-note-banner" => ("Remove the banner", "from this note", el()),
             "reading" => ("Reading mode", "", key("⇧⌘R")),
             "rename" => ("Rename file", "", el()),
-            _ => ("Move to Trash…", "", el()),
+            _ => (
+                if bin() == "Trash" {
+                    "Move to Trash…"
+                } else {
+                    "Move to Recycle Bin…"
+                },
+                "",
+                el(),
+            ),
         };
-        c = c.child(setting(s, id, title, detail, right, p))
+        c = c.child(setting(s, id, title, &airy(detail), right, p))
     }
     c
 }
@@ -574,6 +588,8 @@ fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
 }
 fn keymap(s: &State, p: Palette) -> El {
     let capture = crate::jot::glyphs(&s.settings.shortcut);
+    let mac = os::mac();
+    let trash = format!("Move to {}", bin());
     let group = |title: &str, items: &[(&[&str], &str)]| {
         let mut c = col().w_full().gap(2.).child(section(title, p));
         for (keys, what) in items {
@@ -602,7 +618,7 @@ fn keymap(s: &State, p: Palette) -> El {
             &[
                 (&["⌘K"], "Find a note"),
                 (&["⌘0"], "Open anything"),
-                (&["⌘O"], "Open in this tab"),
+                (if mac { &["⌘O"] } else { &["⌥O"] }, "Open in this tab"),
                 (&["⇧⌘K"], "Search inside notes"),
                 (&["⇧⌘P"], "Commands"),
                 (&["⌘N"], "New note"),
@@ -612,8 +628,22 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["⇧⌘T"], "Themes"),
                 (&["⇧⌘F"], "Fonts"),
                 (&["⌘=", "⌘−", "⇧⌘0"], "Zoom in, out, not at all"),
-                (&["⌃=", "⌃−"], "Note text size"),
-                (&["⌘\\", "⌃⌘S"], "Sidebar"),
+                (
+                    if mac {
+                        &["⌃=", "⌃−"]
+                    } else {
+                        &["⌥=", "⌥−"]
+                    },
+                    "Note text size",
+                ),
+                (
+                    if mac {
+                        &["⌘\\", "⌃⌘S"]
+                    } else {
+                        &["⌘\\"]
+                    },
+                    "Sidebar",
+                ),
                 (&["⌘,"], "Settings"),
                 (&["⇧⌘U"], "Update Hush"),
                 (&["⌘/"], "This sheet"),
@@ -623,10 +653,17 @@ fn keymap(s: &State, p: Palette) -> El {
         .child(group(
             "Panes",
             &[
-                (&["⌘D"], "Open on the right"),
-                (&["⇧⌘D"], "Open below"),
+                (if mac { &["⌘D"] } else { &["⌥D"] }, "Open on the right"),
+                (if mac { &["⇧⌘D"] } else { &["⌥⇧D"] }, "Open below"),
                 (&["⌃H", "⌃J", "⌃K", "⌃L"], "Move between"),
-                (&["⌥⌘←", "⌥⌘→"], "While typing"),
+                (
+                    if mac {
+                        &["⌥⌘←", "⌥⌘→"]
+                    } else {
+                        &["⌥←", "⌥→"]
+                    },
+                    "While typing",
+                ),
                 (&["⌘W"], "Close"),
             ],
         ))
@@ -663,7 +700,7 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["/"], "Find"),
                 (&["n"], "New note"),
                 (&["p"], "Pin"),
-                (&["d"], "Move to Trash"),
+                (&["d"], &trash),
                 (&["v"], "Pick several"),
                 (&["space"], "Pick, then d"),
                 (&["c"], "Compact page"),
@@ -688,7 +725,14 @@ fn keymap(s: &State, p: Palette) -> El {
                 (&["/", ":"], "Search, command"),
                 (&["ZZ", ":q"], "Save and close"),
                 (&["gd"], "Open link"),
-                (&["⌘B", "⌘I"], "Bold, italic"),
+                (
+                    if mac {
+                        &["⌘B", "⌘I"]
+                    } else {
+                        &["⌥B", "⌘I"]
+                    },
+                    "Bold, italic",
+                ),
                 (&["⌘L"], "Checkbox"),
                 (&["⌘↵"], "Tick it"),
                 (&["space t", "space x"], "The same in Normal"),
@@ -803,11 +847,11 @@ fn slip(s: &State, kind: &str, p: Palette, w: f32, h: f32) -> El {
             }
             foot = foot
                 .child(small("Cancel", "close", "esc", false))
-                .child(small("Move to Trash", "confirm", "↵", true));
+                .child(small(&format!("Move to {}", bin()), "confirm", "↵", true));
             let title = match doomed.len() {
-                _ if folder => "Move this folder to the Trash?".into(),
-                0 | 1 => "Move to the Trash?".into(),
-                n => format!("Move {n} notes to the Trash?"),
+                _ if folder => format!("Move this folder to the {}?", bin()),
+                0 | 1 => format!("Move to the {}?", bin()),
+                n => format!("Move {n} notes to the {}?", bin()),
             };
             (&TRASH, title)
         }

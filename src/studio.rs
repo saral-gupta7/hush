@@ -1287,8 +1287,8 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
     let mut head = row()
         .absolute(0., 0.)
         .size(w, 44. / s.settings.zoom)
-        .pl(92. / s.settings.zoom)
-        .pr(12.)
+        .pl(s.ends.get().0 + 2.)
+        .pr(s.ends.get().1 + 4.)
         .gap(12.)
         .items_center()
         .child(label(alt, 13., 520., white.alpha(0.92)).min_w(0.));

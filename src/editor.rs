@@ -1744,7 +1744,14 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         .child(quiet::quiet(toolbar(s, p, w, bar), s))
         .children(
             s.hushed()
-                .then(|| heading(s, p, (w, bar, Rail::new(bar, p).k), 90. / s.settings.zoom))
+                .then(|| {
+                    heading(
+                        s,
+                        p,
+                        (w, bar, Rail::new(bar, p).k),
+                        s.ends.get().0.max(s.ends.get().1),
+                    )
+                })
                 .flatten(),
         )
         .child(statusline(s, p, w, h));

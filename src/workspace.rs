@@ -451,6 +451,12 @@ impl State {
             Err(e) => self.error = e.to_string(),
         }
     }
+    /// Bring the window up again, for a later launch.
+    pub fn come_back(&self) {
+        if let Some(h) = &self.handle {
+            h.open()
+        }
+    }
     pub fn connect(&mut self, h: rune::AppHandle<State>) {
         self.handle = Some(h);
         self.watch_updates()
@@ -659,7 +665,7 @@ impl State {
     }
     pub fn notify(&mut self, msg: impl Into<String>, tx: &mut Tx) {
         let due = tx.clock() + 2.2;
-        self.toast = Some((msg.into(), due));
+        self.toast = Some((airy(&msg.into()), due));
         tx.wake_at(due)
     }
     /// Normal mode's block is drawn by the page and not by the system, so it blinks here: solid while
@@ -2035,9 +2041,9 @@ impl State {
                         failed?;
                         self.notify(
                             match count {
-                                _ if folder => "Folder moved to Trash".to_owned(),
-                                1 => "Moved to Trash".to_owned(),
-                                n => format!("{n} notes moved to Trash"),
+                                _ if folder => format!("Folder moved to {}", bin()),
+                                1 => format!("Moved to {}", bin()),
+                                n => format!("{n} notes moved to {}", bin()),
                             },
                             tx,
                         )
@@ -2105,6 +2111,7 @@ impl State {
 }
 /// Keys in the header: Return keeps the new name, Escape drops it, and both go to the text.
 pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let e = &os::settle(s, e);
     let held = e.mods.cmd || matches!(e.key, Key::Command(_));
     match e.key {
         Key::Escape => s.reset_title(),
@@ -2125,6 +2132,7 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let e = &os::settle(s, e);
     let busy = s.cropping.is_some() || s.viewing.is_some();
     if !busy && pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
         return true;
@@ -2351,6 +2359,7 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let e = &os::settle(s, e);
     let key = &e.key;
     // Letters typed on a picture are words, not shortcuts.
     if s.marking.as_ref().is_some_and(|m| m.writing.is_some()) {
@@ -2367,6 +2376,19 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let shift = e.mods.shift;
+    // A menu does these on a Mac.
+    if !os::mac() && !shift && !e.mods.alt {
+        if e.is_command('q') {
+            if let Some(h) = &s.handle {
+                h.request_quit()
+            }
+            return true;
+        }
+        if e.is_command('w') {
+            s.close(tx);
+            return true;
+        }
+    }
     if !s.error.is_empty() {
         match key {
             Key::Escape => s.act("dismiss"),

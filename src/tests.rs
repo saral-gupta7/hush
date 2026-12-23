@@ -161,6 +161,7 @@ fn vault_paths_duplicates_and_metadata() {
     fs::write(root.join(".private.md"), "hidden").unwrap();
     fs::write(root.join("invalid.md"), [255]).unwrap();
     fs::write(root.join("test.MARKDOWN"), "valid").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(root, root.join("recursive")).unwrap();
     let lib = Library::load(root).unwrap();
     assert_eq!(lib.notes.len(), 3);
@@ -371,6 +372,7 @@ fn headless_all_palettes_and_long_vault() {
 }
 
 #[test]
+#[cfg(unix)]
 fn unicode_attachments_and_symlinks_cannot_escape_the_vault() {
     let d = tempdir().unwrap();
     let outside = tempdir().unwrap();
@@ -1470,8 +1472,12 @@ fn the_page_stands_alone_until_asked_not_to() {
     assert!(win.0.find("status").is_some());
 }
 #[test]
+#[cfg(any(target_os = "macos", windows))]
 fn saving_keeps_the_day_a_note_was_first_written() {
+    #[cfg(target_os = "macos")]
     use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
     let d = tempdir().unwrap();
     let r = d.path().canonicalize().unwrap();
     let path = r.join("old.md");
@@ -3423,6 +3429,7 @@ fn a_new_version_is_told_about_once() {
     assert!(win.state().error.contains("nothing was changed"));
 }
 #[test]
+#[cfg(target_os = "macos")]
 fn an_update_replaces_the_app_only_when_everything_fits() {
     use crate::update::{Release, install};
     let d = tempdir().unwrap();
@@ -4039,5 +4046,125 @@ fn line_numbers_cost_little() {
             }
             println!("{lines} lines, numbers {on}: {:?} a key", t.elapsed() / 30)
         }
+    }
+}
+/// A key as Windows and Linux send it: Ctrl counts as the shortcut key and as itself.
+fn ctrl(win: &mut Window, c: char, shift: bool) {
+    win.0.key(KeyEvent {
+        key: Key::Command(c),
+        mods: Mods {
+            cmd: true,
+            ctrl: true,
+            shift,
+            ..Default::default()
+        },
+    });
+    win.step();
+    win.step()
+}
+fn alt(win: &mut Window, key: Key) {
+    win.0.key(KeyEvent {
+        key,
+        mods: Mods {
+            alt: true,
+            ..Default::default()
+        },
+    });
+    win.step();
+    win.step()
+}
+#[test]
+fn ctrl_is_both_the_shortcut_key_and_vims_off_a_mac() {
+    os::play(os::Os::Linux);
+    let mut win = Window::new();
+    // Shortcuts, on home and in a note.
+    ctrl(&mut win, 'k', false);
+    assert!(win.0.find("home-query").is_some());
+    win.type_keys("kyo");
+    // In a list, Ctrl J and K move.
+    let at = win.0.state.selected;
+    ctrl(&mut win, 'j', false);
+    assert_ne!(win.0.state.selected, at);
+    ctrl(&mut win, 'k', false);
+    assert_eq!(win.0.state.selected, at);
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.model.page, "editor");
+    // Vim's own in Normal mode: half a page down and up, undo and redo, and numbers.
+    win.0.state.edit = TextEdit::new("line\n".repeat(60));
+    win.0.state.edit.set_caret(0);
+    win.step();
+    ctrl(&mut win, 'd', false);
+    let down = win.0.state.edit.focus;
+    assert!(down > 0 && !win.0.state.panes.split(), "Ctrl D scrolls");
+    ctrl(&mut win, 'u', false);
+    assert!(win.0.state.edit.focus < down);
+    win.type_keys("x");
+    let cut = win.0.state.edit.text.clone();
+    win.type_keys("u");
+    ctrl(&mut win, 'r', false);
+    assert_eq!(win.0.state.edit.text, cut, "Ctrl R does it over");
+    // Alt stands in for what Vim has taken.
+    let size = win.0.state.settings.size;
+    alt(&mut win, Key::Text("=".into()));
+    assert!(win.0.state.settings.size > size);
+    alt(&mut win, Key::Text("d".into()));
+    assert!(win.0.state.panes.split() || win.0.state.splitting.is_some());
+    win.send(Key::Escape);
+    // With Shift it is always a shortcut, and typing leaves all but Escape's stand-in alone.
+    win.type_keys("i");
+    ctrl(&mut win, 'r', true);
+    assert!(win.0.state.reading);
+    ctrl(&mut win, 'r', true);
+    assert!(!win.0.state.reading);
+    os::play(os::Os::Mac)
+}
+#[test]
+fn keys_are_called_what_each_system_calls_them() {
+    assert_eq!(os::airy("Find  ⇧⌘K"), "Find  ⇧\u{2009}⌘\u{2009}K");
+    os::play(os::Os::Windows);
+    assert_eq!(os::airy("Find  ⇧⌘K"), "Find  Ctrl+Shift+K");
+    assert_eq!(os::airy("⌘⌫ deletes"), "Ctrl+Backspace deletes");
+    assert_eq!(os::airy("⌥⇧D"), "Alt+Shift+D");
+    assert_eq!(os::bin(), "Recycle Bin");
+    let all = crate::jot::glyphs("ctrl+alt+super+j");
+    assert_eq!(os::airy(&all), "Ctrl+Win+Alt+J");
+    let held = |key: Key, mods: Mods| crate::jot::recorded(&KeyEvent { key, mods });
+    let both = Mods {
+        cmd: true,
+        ctrl: true,
+        ..Default::default()
+    };
+    // Ctrl alone would take a key every app needs, though it arrives as two.
+    assert_eq!(held(Key::Command('j'), both), None);
+    let three = Mods {
+        shift: true,
+        ..both
+    };
+    let keys = held(Key::Command('j'), three);
+    assert_eq!(keys.as_deref(), Some("ctrl+shift+j"));
+    os::play(os::Os::Mac)
+}
+#[test]
+fn windows_line_ends_and_names_are_kept() {
+    let d = tempdir().unwrap();
+    let file = d.path().join("a.md");
+    fs::write(&file, "# A\r\n\r\none\r\n").unwrap();
+    let n = vault::read(d.path(), &file).unwrap();
+    assert_eq!(&*n.content, "# A\n\none\n");
+    vault::write(d.path(), "a.md", &n.content, "# A\n\none\ntwo\n").unwrap();
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "# A\r\n\r\none\r\ntwo\r\n"
+    );
+    // An edit made elsewhere still isn't written over.
+    assert!(vault::write(d.path(), "a.md", "# A\n\none\n", "x").is_err());
+    for (name, safe) in [
+        ("Why? \"so\"", "Why so"),
+        ("con", "_con"),
+        ("COM3.notes", "_COM3.notes"),
+        ("Company", "Company"),
+        ("Ends. ", "Ends"),
+    ] {
+        assert_eq!(vault::portable(name), safe)
     }
 }

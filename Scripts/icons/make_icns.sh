@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build Scripts/Hush.icns from meter.svg.
+# Build Scripts/Hush.icns from meter.svg. hush.png and hush.ico, for Linux and Windows, are the same tile
+# without the margin a Mac icon has around it.
 set -eu
 cd "$(dirname "$0")"
 set_dir="$(mktemp -d)/Hush.iconset"

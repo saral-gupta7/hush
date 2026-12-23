@@ -6,6 +6,7 @@ mod jot;
 mod library;
 mod lists;
 mod meter;
+mod os;
 mod panels;
 mod panes;
 mod pictures;
@@ -24,6 +25,7 @@ mod welcome;
 mod workspace;
 mod worlds;
 pub use jot::Jot;
+use os::{airy, bin};
 use rune::{Key, KeyEvent, TextEdit, Tx, text_input};
 use std::{
     sync::{Arc, LazyLock},
@@ -104,6 +106,9 @@ struct Note {
     kind: Kind,
     #[serde(skip)]
     modified: Option<SystemTime>,
+    /// Of its file, which may end its lines another way than `content` does.
+    #[serde(skip)]
+    size: u64,
     #[serde(skip)]
     born: Option<SystemTime>,
     /// The day it was begun.
@@ -316,6 +321,10 @@ pub struct State {
     bare: bool,
     /// The window as it was last drawn.
     size: std::cell::Cell<(f32, f32)>,
+    /// The desktop didn't give quick capture its keys.
+    uncaught: bool,
+    /// What the window's own buttons and the air beside them take at both ends of the bar.
+    ends: std::cell::Cell<(f32, f32)>,
     sizing: Option<pictures::Sizing>,
     cropping: Option<pictures::Cropping>,
     /// The widths of a row of pictures while one of them changes, and what they were.
@@ -410,6 +419,7 @@ impl State {
         };
     }
     pub fn demo() -> Self {
+        os::play_env();
         let mut s = Self {
             demo: true,
             model: serde_json::from_str(include_str!("demo.json")).unwrap(),
@@ -591,33 +601,20 @@ fn code(v: impl Into<String>, size: f32, c: Color) -> El {
 fn eyebrow(v: &str, p: Palette) -> El {
     label(v, 12., 500., p.soft)
 }
-fn modifier(c: char) -> bool {
-    matches!(c, '⌘' | '⇧' | '⌃' | '⌥')
-}
 /// A shortcut with air between its keys.
 fn chord(keys: &str, size: f32, c: Color) -> El {
     let key = |k: &str| text(k.to_owned()).font(font(size, 500.)).color(c);
-    let rest = keys.trim_start_matches(modifier);
-    let mut r = row().items_center().gap((size * 0.32).round());
-    for m in keys[..keys.len() - rest.len()].chars() {
-        r = r.child(key(&m.to_string()))
+    let rest = keys.trim_start_matches(os::sign);
+    let air = if os::mac() { 0.32 } else { 0.42 };
+    let mut r = row().items_center().gap((size * air).round());
+    for m in os::held(&keys[..keys.len() - rest.len()]) {
+        r = r.child(key(&m))
     }
     if rest.is_empty() {
         r
     } else {
         r.child(key(rest))
     }
-}
-/// The same air inside a line of text.
-fn airy(v: &str) -> String {
-    let mut out = String::new();
-    for c in v.chars() {
-        out.push(c);
-        if modifier(c) {
-            out.push('\u{2009}')
-        }
-    }
-    out
 }
 fn space() -> El {
     el().grow(1.)
@@ -930,8 +927,8 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let editor = s.base() == "editor";
     let rail = Rail::new(h, p);
     let k = rail.k;
-    // Room for the window's buttons, which keep their size when the app zooms.
-    let lights = if p.framed { 8. } else { 90. / s.settings.zoom };
+    let (lights, right_end) = s.ends.get();
+    let lights = if p.framed { 8. } else { lights };
     let mut left = row()
         .key("bar-left")
         .min_w(0.)
@@ -970,12 +967,16 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     // What stands at the right end, by how much room there is.
     let field = editor && w >= 700.;
     let named = !editor && w >= 640.;
-    let tail = k * match (editor, field, named) {
-        (true, true, _) => 142.,
-        (true, ..) => 76.,
-        (_, _, true) => 232.,
-        _ => 146.,
-    };
+    let far = right_end - 8.;
+    // Keys in words take more room than signs.
+    let words = if os::mac() { 0. } else { 34. * k };
+    let tail =
+        far + k * match (editor, field, named) {
+            (true, true, _) => 142.,
+            (true, ..) => 76.,
+            (_, _, true) => 232.,
+            _ => 146.,
+        } + if field || named { words } else { 0. };
     let reading = editor && s.reading && w >= 860. * k;
     let count = s.tabs.len();
     let mut ends = used;
@@ -1053,7 +1054,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         .absolute(0., 0.)
         .size(w, h)
         .pl(lights)
-        .pr(8. * k)
+        .pr(8. * k + far)
         .gap(8. * k)
         .items_center()
         .child(left)
@@ -1139,6 +1140,16 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (w, h) = cx.window_size();
     s.size.set((w, h));
+    s.ends.set(match os::os() {
+        // They keep their size when the app zooms.
+        os::Os::Mac => (90. / zoom, 8.),
+        // A render of another system leaves the room its window would.
+        _ if cfg!(target_os = "macos") => (8., 8. + 138. / zoom),
+        _ => {
+            let own = cx.chrome_insets();
+            (8. + own.leading, 8. + own.trailing)
+        }
+    });
     s.easel.front.set(cx.window_focused());
     s.easel.dense.set(cx.env().scale >= 1.5);
     let bar = 44. / zoom;
