@@ -211,26 +211,36 @@ fn headless_markdown_and_visual_operators() {
     win.type_keys("ggwciw川\x1b");
     assert!(win.0.state.edit.text.starts_with("   川"));
 }
+/// A window with the keymaps of a file, in a note.
+fn mapped(lua: &str, text: &str) -> Window {
+    let mut win = Window::new();
+    win.0.update(|s, tx| {
+        s.keymaps.take(lua);
+        assert_eq!(s.keymaps.problem, None);
+        s.demo_editor();
+        s.edit = TextEdit::new(text);
+        s.edit.set_caret(0);
+        tx.focus("editor", false)
+    });
+    win.step();
+    win
+}
 #[test]
-fn headless_neovim_literal_mappings() {
+fn keymaps_replace_the_built_in_ones() {
     let d = tempdir().unwrap();
     fs::write(
         d.path().join("init.lua"),
         r#"keymap.set("i","jk","<Esc>")
+-- keymap.set("n","x","y")
 keymap.set("n","cw","yiw")
 keymap.set("n","cp",'"_ci"<C-r>"<Esc>')"#,
     )
     .unwrap();
-    let mut win = Window::new();
-    win.0.update(|s, tx| {
-        s.settings.nvim = d.path().into();
-        s.vim = vim::Vim::load(&s.settings);
-        s.demo_editor();
-        s.edit = TextEdit::new("hush \"old\"");
-        s.edit.set_caret(1);
-        tx.focus("editor", false)
-    });
-    win.step();
+    // What older versions read from Neovim is written down as keymaps and works the same.
+    let lua = keymap::from_neovim(d.path());
+    assert_eq!(lua.lines().count(), 3);
+    assert!(lua.lines().all(keymap::plain));
+    let mut win = mapped(&lua, "hush \"old\"");
     win.type_keys("cw/old\ncp");
     assert_eq!(win.0.state.edit.text, "hush \"hush\"");
     win.type_keys("A!jk");
@@ -241,6 +251,237 @@ keymap.set("n","cp",'"_ci"<C-r>"<Esc>')"#,
     win.step();
     win.type_keys("k");
     assert!(win.0.state.edit.text.ends_with("jk"));
+    // Without keymaps they are Vim's own.
+    let mut win = mapped("", "one two");
+    win.type_keys("cwsix\x1b");
+    assert_eq!(win.0.state.edit.text, "six two");
+    win.type_keys("Ajk");
+    assert!(win.0.state.edit.text.ends_with("jk"));
+}
+#[test]
+fn keymaps_wait_and_give_keys_back() {
+    let lua = r#"
+hush.g.mapleader = ","
+hush.keymap.set("n", "gz", "dd")
+hush.keymap.set("n", "<leader>x", "x")
+hush.keymap.set("n", "Q", "x")
+hush.keymap.set("n", "Qq", "dd")
+hush.keymap.set({ "n", "v" }, "H", "^")
+hush.keymap.set("n", "s", "<Nop>")
+hush.keymap.set("i", "teh", "the")
+hush.keymap.set("i", "<C-l>", "<Right>")
+"#;
+    let mut win = mapped(lua, "one\ntwo\nthree\nfour");
+    win.type_keys("g");
+    assert_eq!(win.0.state.keymaps.pending(), "g");
+    win.type_keys("z");
+    assert_eq!(win.0.state.edit.text, "two\nthree\nfour");
+    // `gg` isn't one, so it still goes to the top, and an operator keeps its own keys.
+    win.type_keys("Ggg,x");
+    assert_eq!(win.0.state.edit.text, "wo\nthree\nfour");
+    win.type_keys("dgg");
+    assert_eq!(win.0.state.keymaps.pending(), "");
+    // The short one runs when nothing follows it.
+    let mut win = mapped(lua, "one\ntwo\nthree");
+    win.type_keys("Q");
+    assert_eq!(win.0.state.edit.text, "one\ntwo\nthree");
+    win.1 += 1.2;
+    win.step();
+    win.step();
+    assert_eq!(win.0.state.edit.text, "ne\ntwo\nthree");
+    win.type_keys("Qq");
+    assert_eq!(win.0.state.edit.text, "two\nthree");
+    win.type_keys("Qj");
+    assert_eq!(
+        win.0.state.edit.text, "wo\nthree",
+        "then the next key as usual"
+    );
+    win.type_keys("sA teh");
+    assert_eq!(win.0.state.edit.text, "wo\nthree the");
+    // A macro types what the keymap left.
+    let mut win = mapped(lua, "a\nb");
+    win.type_keys("qqA teh\x1bjq@q");
+    assert_eq!(win.0.state.edit.text, "a the\nb the");
+    win.type_keys("vH");
+    assert_eq!(win.0.state.vim.mode(), vim::Mode::Visual);
+}
+#[test]
+fn keymaps_run_commands_and_functions() {
+    let lua = r#"
+hush.keymap.set("*", "<D-S-j>", "<Cmd>today<CR>", { desc = "Today" })
+hush.keymap.set("h", "gs", "<Cmd>settings<CR>")
+hush.keymap.set("n", "<leader>v", ":theme vague<CR>")
+for i = 1, 3 do
+  hush.keymap.set("n", "<leader>" .. i, i .. "x", { desc = "Cut " .. i })
+end
+hush.keymap.set("n", "<leader>d", function()
+  hush.keys("ggO")
+  hush.insert("<b> " .. hush.date("%Y"))
+  hush.keys("<Esc>")
+  hush.cmd("line-numbers")
+end, { desc = "Date" })
+"#;
+    let mut win = mapped(lua, "abcdef");
+    assert_eq!(win.0.state.keymaps.maps.len(), 7);
+    win.type_keys(" 3");
+    assert_eq!(win.0.state.edit.text, "def");
+    win.type_keys(" v");
+    assert_eq!(win.0.state.settings.theme, "vague");
+    let year = chrono::Local::now().format("%Y").to_string();
+    win.type_keys(" d");
+    assert_eq!(win.0.state.edit.text, format!("<b> {year}\ndef"));
+    assert!(win.0.state.settings.lines && !win.0.state.vim.insert);
+    win.0.update(|s, tx| s.goto("all", tx));
+    win.step();
+    win.type_keys("gs");
+    assert_eq!(win.0.state.panel, "more");
+}
+#[test]
+fn a_keymap_file_reaches_nothing_and_always_ends() {
+    let mut k = keymap::Keymaps::default();
+    k.take("hush.keymap.set('i', 'jk', '<Esc>')");
+    for (lua, line, words) in [
+        ("\nlocal x = = 2", 2, "unexpected"),
+        ("io.open('/etc/passwd')", 1, "nil"),
+        ("os.execute('ls')", 1, "nil"),
+        ("require('plugins')", 1, "only keymaps.lua"),
+        ("while true do end", 1, "never comes"),
+        ("local t = 'x'\nwhile true do t = t .. t end", 2, "memory"),
+        ("hush.keymap.set('n', 'x', '<Cmd>fly<CR>')", 1, "no command"),
+        ("hush.keymap.set('q', 'x', 'y')", 1, "isn’t one of"),
+        ("hush.keymap.set('*', 'x', '<Cmd>new<CR>')", 1, "typing"),
+        ("hush.keymap.set('h', 'x', 'dd')", 1, "command"),
+        ("hush.keymap.set('n', '<Foo>', 'dd')", 1, "isn’t a key"),
+    ] {
+        k.take(lua);
+        let (at, said) = k.problem.clone().unwrap_or_else(|| panic!("{lua}"));
+        assert!(said.contains(words), "{lua}: {said}");
+        assert!(at == line || words == "memory", "{lua}: line {at}");
+    }
+    // One bad line doesn't take the others with it.
+    k.take("hush.keymap.set('n', 'x', '<Cmd>fly<CR>')\nhush.keymap.set('n', 'X', 'dd')");
+    assert_eq!((k.maps.len(), k.problem.unwrap().0), (1, 1));
+}
+#[test]
+fn settings_and_the_file_are_one() {
+    let d = tempdir().unwrap();
+    let path = d.path().join("hush/keymaps.lua");
+    let mut win = Window::new();
+    win.0.update(|s, _| s.keymaps.path = Some(path.clone()));
+    let read = || fs::read_to_string(&path).unwrap();
+    // Press the keys, say what they do.
+    win.0.update(|s, _| s.act("keymap-new"));
+    win.step();
+    win.step();
+    assert!(win.0.state.catching());
+    let chord = |k: &str, shift| KeyEvent {
+        key: Key::Command(k.chars().next().unwrap()),
+        mods: Mods {
+            cmd: true,
+            shift,
+            ..Default::default()
+        },
+    };
+    win.0.key(chord("j", true));
+    win.step();
+    win.step();
+    assert!(!win.0.state.catching());
+    win.type_keys("today");
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.panel, "");
+    let line = r#"hush.keymap.set("*", "<S-D-j>", "<Cmd>today<CR>", { desc = "Today’s note" })"#;
+    assert!(read().starts_with("-- Keymaps for Hush"));
+    assert_eq!(read().lines().last(), Some(line));
+    assert_eq!(win.0.state.keymaps.maps.len(), 1);
+    // A line written by hand is there as soon as the file is looked at.
+    let by_hand = read() + "for _, k in ipairs({ 'K' }) do\n  hush.keymap.set('n', k, '5k')\nend\n";
+    fs::write(&path, by_hand).unwrap();
+    win.0.update(|s, tx| s.check_keymaps(tx));
+    assert_eq!(win.0.state.keymaps.maps.len(), 2);
+    // Change the first from the list.
+    win.0.update(|s, _| s.act("keymaps"));
+    win.step();
+    win.step();
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.panel, "keymap");
+    win.type_keys("settings");
+    win.send(Key::Enter);
+    assert_eq!(win.0.state.panel, "keymaps");
+    assert!(read().contains("\"<Cmd>settings<CR>\", { desc = \"Settings\" }"));
+    assert!(!read().contains("today") && read().contains("'5k'"));
+    // Remove both: a plain line goes, and the loop is answered by a line of its own.
+    win.press(Key::Backspace, "cmd");
+    assert!(!read().contains("settings<CR>"));
+    win.press(Key::Backspace, "cmd");
+    assert!(win.0.state.keymaps.maps.is_empty());
+    assert_eq!(read().lines().last(), Some("hush.keymap.del(\"n\", \"K\")"));
+    // While the file is broken the last keymaps stay, and nothing is written over it.
+    win.0.update(|s, _| {
+        s.keymaps
+            .write(None, Some("hush.keymap.set(\"n\", \"X\", \"dd\")"))
+            .unwrap()
+    });
+    let broken = read() + "oops(";
+    fs::write(&path, &broken).unwrap();
+    win.0.update(|s, tx| s.check_keymaps(tx));
+    assert_eq!(win.0.state.keymaps.maps.len(), 1);
+    assert!(win.0.state.keymaps.problem.is_some());
+    win.0
+        .update(|s, _| assert!(s.keymaps.write(None, Some("oops()")).is_err()));
+    assert_eq!(read(), broken);
+}
+#[cfg(unix)]
+#[test]
+fn a_linked_keymap_file_stays_a_link() {
+    let d = tempdir().unwrap();
+    let (real, link) = (d.path().join("dotfiles.lua"), d.path().join("keymaps.lua"));
+    fs::write(&real, "-- mine\n").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let mut k = keymap::Keymaps::default();
+    k.path = Some(link.clone());
+    k.write(None, Some(&keymap::sentence('i', "jj", "<Esc>", "")))
+        .unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(
+        fs::read_to_string(&real)
+            .unwrap()
+            .starts_with("-- mine\nhush")
+    );
+    assert!(k.escapes("aj", "j") && !k.escapes("a", "j"));
+}
+#[test]
+fn keys_are_written_and_read_alike() {
+    for (text, sign) in [
+        ("<C-S-j>", "⌃⇧J"),
+        ("<S-D-j>", "⇧⌘J"),
+        ("<A-Left>", "⌥←"),
+        ("<Space>", "space"),
+        ("<lt>", "<"),
+        ("J", "J"),
+        ("<F5>", "F5"),
+        ("é", "é"),
+        ("<C-,>", "⌃,"),
+    ] {
+        let k = keymap::strokes(text, " ").unwrap();
+        assert_eq!(k.len(), 1, "{text}");
+        assert_eq!(k[0].sign(), sign);
+        assert_eq!(keymap::strokes(&k[0].write(), " ").unwrap(), k, "{text}");
+    }
+    assert_eq!(keymap::strokes("<leader>ww", ",").unwrap().len(), 3);
+    assert_eq!(keymap::strokes("<C-J>", " "), keymap::strokes("<c-j>", " "));
+    // On a PC, ⌘ in a shared file is Ctrl.
+    os::play(os::Os::Linux);
+    assert_eq!(keymap::strokes("<D-j>", " "), keymap::strokes("<C-j>", " "));
+    os::play(os::Os::Mac);
+    // Every command has one name in the file, and it leads back to the command.
+    let all: Vec<_> = keymap::commands().map(|c| c.0).collect();
+    let one: std::collections::HashSet<_> = all.iter().collect();
+    assert_eq!(all.len(), one.len());
+    let mut k = keymap::Keymaps::default();
+    for name in all {
+        k.take(&keymap::sentence('n', "x", &format!("<Cmd>{name}<CR>"), ""));
+        assert_eq!(k.problem, None, "{name}");
+    }
 }
 #[test]
 fn headless_unicode_and_empty_documents() {
@@ -2278,6 +2519,8 @@ fn r_renames_the_note_under_the_cursor_at_home() {
 #[test]
 fn jk_leaves_the_search_field_for_the_results() {
     let mut win = Window::new();
+    win.0
+        .update(|s, _| s.keymaps.take("hush.keymap.set('i', 'jk', '<Esc>')"));
     for from in ["home", "note", "pane"] {
         if from != "home" {
             win.0.update(|s, _| s.demo_editor());
@@ -3980,6 +4223,8 @@ fn folders_are_found_by_typing() {
         fs::create_dir_all(root.join(dir)).unwrap()
     }
     let mut win = three(&root);
+    win.0
+        .update(|s, _| s.keymaps.take("hush.keymap.set('i', 'jk', '<Esc>')"));
     win.act("home");
     win.type_keys("f");
     win.type_keys("japan");

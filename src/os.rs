@@ -66,6 +66,17 @@ pub fn data(app: &str) -> PathBuf {
             .join(app.to_lowercase().replace(' ', "-")),
     }
 }
+/// Where a file people write themselves goes: with the rest of a Mac's dotfiles, and beside the app's own
+/// elsewhere.
+pub fn config(app: &str) -> PathBuf {
+    if HERE != Os::Mac {
+        return data(app);
+    }
+    std::env::home_dir()
+        .unwrap_or_default()
+        .join(".config")
+        .join(app.to_lowercase().replace(' ', "-"))
+}
 /// Whether a window can be see-through. Without a graphics card Linux draws in software, and on X11 Mesa
 /// 22 and older leaves such a window blank.
 pub fn see_through() -> bool {

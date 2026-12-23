@@ -25,8 +25,10 @@ pub struct Settings {
     pub counts: bool,
     /// Saving a note, and leaving one that was edited, also formats it.
     pub tidy: bool,
-    pub sync: bool,
-    pub nvim: PathBuf,
+    /// Older versions looked in a Neovim config for three mappings. Until they have been written down as
+    /// keymaps, whether that was on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sync: Option<bool>,
     pub glass: bool,
     /// How much of the desktop comes through it, from 0 to 100.
     pub clear: f32,
@@ -91,8 +93,7 @@ impl Default for Settings {
             width: 680.,
             counts: true,
             tidy: false,
-            sync: true,
-            nvim: os::nvim(),
+            sync: None,
             glass: false,
             clear: 45.,
             lines: false,
@@ -212,16 +213,13 @@ impl Settings {
             if let Some(path) = old["vaultPath"].as_str() {
                 settings.root = path.into()
             }
-            if let Some(path) = old["neovimConfigPath"].as_str() {
-                settings.nvim = path.into()
-            }
             if old["followSystemAppearance"] == false
                 && let Some(id) = old["themeID"].as_str()
             {
                 settings.theme = id.into()
             }
             settings.vim = old["vimEnabled"].as_bool().unwrap_or(true);
-            settings.sync = old["syncNeovimConfig"].as_bool().unwrap_or(true);
+            settings.sync = Some(old["syncNeovimConfig"].as_bool().unwrap_or(true));
             settings.counts = old["showWordCount"].as_bool().unwrap_or(true);
             if let Some(ids) = old["pinnedNoteIDs"].as_array() {
                 settings.pins.insert(
@@ -275,7 +273,7 @@ pub fn known(settings: &Settings) -> Vec<PathBuf> {
     }
     out
 }
-fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
+pub fn atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     replace(path, data, None)
 }
 fn replace(path: &Path, data: &[u8], expected: Option<&str>) -> io::Result<()> {
@@ -717,14 +715,25 @@ pub fn is_note(path: &Path) -> bool {
         .is_some_and(|x| x.eq_ignore_ascii_case("md") || x.eq_ignore_ascii_case("markdown"))
 }
 pub struct Monitor {
-    _watcher: Option<RecommendedWatcher>,
+    watcher: Option<RecommendedWatcher>,
+    /// `keymaps.lua` was written by something.
+    pub keymaps: Arc<std::sync::atomic::AtomicBool>,
     pub rx: mpsc::Receiver<(Instant, io::Result<Library>)>,
 }
 impl Monitor {
     pub fn start(root: PathBuf, wake: rune::Waker) -> Self {
         let (tx, rx) = mpsc::sync_channel(1);
         let (changes, events) = mpsc::sync_channel(1);
+        let keymaps = Arc::<std::sync::atomic::AtomicBool>::default();
+        let (told, awake) = (keymaps.clone(), wake.clone());
         let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+            if let Ok(ev) = &ev
+                && !ev.kind.is_access()
+                && ev.paths.iter().any(|p| p.ends_with("keymaps.lua"))
+            {
+                told.store(true, std::sync::atomic::Ordering::Relaxed);
+                return awake();
+            }
             if let Ok(ev) = ev
                 && !ev.kind.is_access()
                 && (ev.kind.is_remove()
@@ -758,8 +767,19 @@ impl Monitor {
             }
         });
         Self {
-            _watcher: watcher,
+            watcher,
+            keymaps,
             rx,
+        }
+    }
+    /// Watch `keymaps.lua` as well, where it is and where a link to it leads.
+    pub fn also(&mut self, file: &Path) {
+        let Some(w) = &mut self.watcher else { return };
+        let real = file.canonicalize().unwrap_or_else(|_| file.into());
+        for f in [file, &real] {
+            if let Some(dir) = f.parent().filter(|d| d.is_dir()) {
+                let _ = w.watch(dir, RecursiveMode::NonRecursive);
+            }
         }
     }
 }

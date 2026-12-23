@@ -1,0 +1,6 @@
+hush.keymap.set("i", "jk", "<Esc>")
+hush.keymap.set("n", "<leader>w", "<Cmd>save<CR>", { desc = "Save" })
+hush.keymap.set("*", "<D-S-j>", "<Cmd>today<CR>")
+hush.keymap.set("n", "cw", "yiw", { desc = "Copy the word" })
+hush.keymap.set("h", "gt", "<Cmd>theme vague<CR>")
+hush.keymap.set("i", "addr", "12 Harbour Lane")

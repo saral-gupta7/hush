@@ -77,14 +77,6 @@ pub struct Vim {
     macros: HashMap<char, String>,
     last_macro: Option<char>,
     ctrl_r: bool,
-    last_j: Option<(f64, usize)>,
-    maps: Mappings,
-}
-#[derive(Default)]
-struct Mappings {
-    jk: bool,
-    cw: bool,
-    cp: bool,
 }
 /// The system clipboard, or a private one in tests and headless renders.
 #[derive(Default)]
@@ -549,25 +541,21 @@ fn put(ed: &mut TextEdit, a: usize, b: usize, s: &str) {
     ed.set_caret(a)
 }
 impl Vim {
-    pub fn load(set: &Settings) -> Self {
-        let mut v = Self::default();
-        if set.sync {
-            // Only inspect known literal mappings. User Lua never executes in Hush.
-            for file in ["init.lua", "lua/config/keymaps.lua", "lua/keymaps.lua"] {
-                if let Ok(src) = std::fs::read_to_string(set.nvim.join(file)) {
-                    for line in src
-                        .lines()
-                        .filter(|x| !x.trim_start().starts_with("--") && x.contains("keymap.set("))
-                    {
-                        let text = line.replace([' ', '\'', '"'], "");
-                        v.maps.jk |= text.contains("set(i,jk,<Esc>");
-                        v.maps.cw |= text.contains("set(n,cw,yiw");
-                        v.maps.cp |= text.contains("set(n,cp,_ci<C-r><Esc>");
-                    }
-                }
+    /// Nothing is half typed, except perhaps a count.
+    pub fn ready(&self) -> bool {
+        self.command.is_empty() && self.pending.chars().all(|c| c.is_ascii_digit())
+    }
+    /// The next key names a register.
+    pub fn quoting(&self) -> bool {
+        self.ctrl_r
+    }
+    /// The last letters typed were a keymap, so a macro being recorded shouldn't type them.
+    pub fn forget(&mut self, n: usize) {
+        if let Some((_, keys)) = &mut self.recording {
+            for _ in 0..n {
+                keys.pop();
             }
         }
-        v
     }
     pub fn reset(&mut self, normal: bool) {
         self.insert = !normal;
@@ -577,8 +565,7 @@ impl Vim {
         self.command.clear();
         self.session = None;
         self.ctrl_r = false;
-        self.goal = None;
-        self.last_j = None
+        self.goal = None
     }
     /// Marks, jumps and a recording belong to one note.
     pub fn leave_note(&mut self) {
@@ -1492,6 +1479,13 @@ impl Vim {
                 '\x08' => (Key::Backspace, false),
                 '\x7f' => (Key::Delete, false),
                 '\t' => (Key::Tab, false),
+                c if crate::keymap::ARROWS.iter().any(|a| a.1 == c) => (
+                    crate::keymap::ARROWS
+                        .iter()
+                        .find(|a| a.1 == c)
+                        .map_or(Key::Left, |a| a.2.clone()),
+                    false,
+                ),
                 c if c.is_control() => (Key::Text(((c as u8 + 96) as char).into()), true),
                 c => (Key::Text(c.to_string()), false),
             };
@@ -1502,7 +1496,7 @@ impl Vim {
                     ..Default::default()
                 },
             };
-            if !self.handle(ed, &ev, 0., act) && self.insert {
+            if !self.handle(ed, &ev, act) && self.insert {
                 type_into(ed, &ev)
             }
         }
@@ -1680,6 +1674,7 @@ impl Vim {
                     "read" => "reading",
                     "format" | "fmt" | "tidy" => "format",
                     "h" | "help" => "keys",
+                    "map" | "nmap" | "imap" | "vmap" => "keymaps",
                     "" => "",
                     other => {
                         *act = format!("say:Not a command: {other}");
@@ -1762,9 +1757,8 @@ impl Vim {
         }
     }
     /// Insert-mode keys that Vim adds to ordinary typing.
-    fn insert_key(&mut self, ed: &mut TextEdit, event: &KeyEvent, now: f64) -> bool {
+    fn insert_key(&mut self, ed: &mut TextEdit, event: &KeyEvent) -> bool {
         let i = ed.focus;
-        let before = self.last_j.take();
         let Key::Text(k) = &event.key else {
             return false;
         };
@@ -1801,20 +1795,6 @@ impl Vim {
             ed.insert(&reg.text);
             return true;
         }
-        if self.maps.jk {
-            if k == "k"
-                && before.is_some_and(|(time, at)| now - time <= 0.35 && i == at + 1)
-                && ed.text[..i].ends_with('j')
-            {
-                ed.set_selection(i - 1, i);
-                ed.insert("");
-                self.finish(ed);
-                return true;
-            }
-            if k == "j" {
-                self.last_j = Some((now, i))
-            }
-        }
         if self.replace {
             let to = next(&ed.text, i).min(end(&ed.text, i).max(i));
             ed.set_selection(i, to);
@@ -1823,7 +1803,7 @@ impl Vim {
         }
         false
     }
-    fn handle(&mut self, ed: &mut TextEdit, event: &KeyEvent, now: f64, act: &mut String) -> bool {
+    fn handle(&mut self, ed: &mut TextEdit, event: &KeyEvent, act: &mut String) -> bool {
         if event.mods.cmd || matches!(event.key, Key::Command(_)) {
             return false;
         }
@@ -1871,7 +1851,7 @@ impl Vim {
             return true;
         }
         if self.insert {
-            return self.insert_key(ed, event, now);
+            return self.insert_key(ed, event);
         }
         // A selection made with the mouse, or moved by it, becomes a Visual one.
         let (lo, hi) = ed.range();
@@ -1891,21 +1871,6 @@ impl Vim {
             }
         }
         self.pending.push_str(&code);
-        // The user's own mappings come before the built-in meaning.
-        if self.visual.is_none() {
-            if self.maps.cw && self.pending == "cw" {
-                self.pending = "yiw".into()
-            } else if self.maps.cp && self.pending == "cp" {
-                self.pending.clear();
-                if let Some((a, b, _)) = object(&ed.text, ed.focus, '"', false) {
-                    let text = self.fetch(None).text;
-                    ed.set_selection(a, b);
-                    ed.insert(&text);
-                    ed.set_caret(prev(&ed.text, ed.focus).max(a))
-                }
-                return true;
-            }
-        }
         if self.pending == "q"
             && let Some((r, mut keys)) = self.recording.take()
         {
@@ -2033,13 +1998,58 @@ pub fn type_into(ed: &mut TextEdit, ev: &KeyEvent) {
             ed.set_selection(a, b);
             ed.insert("")
         }
+        Key::Delete => {
+            let (a, b) = ed.range();
+            let b = if a == b { next(&ed.text, b) } else { b };
+            ed.set_selection(a, b);
+            ed.insert("")
+        }
+        Key::Left => ed.set_caret(prev(&ed.text, ed.focus)),
+        Key::Right => ed.set_caret(next(&ed.text, ed.focus)),
+        Key::Home => ed.set_caret(start(&ed.text, ed.focus)),
+        Key::End => ed.set_caret(end(&ed.text, ed.focus)),
+        Key::Up => {
+            if let Some(i) = up(&ed.text, ed.focus) {
+                ed.set_caret(i)
+            }
+        }
+        Key::Down => {
+            if let Some(i) = down(&ed.text, ed.focus) {
+                ed.set_caret(i)
+            }
+        }
         _ => {}
     }
+}
+/// Press keys for a keymap. Returns whether the note changed.
+pub fn press(s: &mut State, keys: &str) -> bool {
+    let old = s.edit.text.clone();
+    if s.settings.vim {
+        s.vim.play(&mut s.edit, keys, &mut s.action)
+    } else {
+        // Without Vim there is only typing.
+        for c in keys.chars().filter(|c| *c != '\x1b') {
+            let key = match c {
+                '\n' => Key::Enter,
+                '\t' => Key::Tab,
+                '\x08' => Key::Backspace,
+                '\x7f' => Key::Delete,
+                c if c.is_control() => continue,
+                c => match crate::keymap::ARROWS.iter().find(|a| a.1 == c) {
+                    Some(a) => a.2.clone(),
+                    None => Key::Text(c.into()),
+                },
+            };
+            let mods = rune::Mods::NONE;
+            type_into(&mut s.edit, &KeyEvent { key, mods })
+        }
+    }
+    s.edit.text != old
 }
 pub fn key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     let before = (s.edit.text.len(), s.vim.insert);
     let old = (!s.vim.insert).then(|| s.edit.text.clone());
-    let handled = s.vim.handle(&mut s.edit, event, tx.clock(), &mut s.action);
+    let handled = s.vim.handle(&mut s.edit, event, &mut s.action);
     if handled
         && s.current.is_some()
         && (before.0 != s.edit.text.len()

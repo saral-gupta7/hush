@@ -1,8 +1,10 @@
 //! Hush. Shared by the desktop app and Rune's headless renderer.
 #![forbid(unsafe_code)]
+mod binds;
 mod editor;
 mod finder;
 mod jot;
+mod keymap;
 mod library;
 mod lists;
 mod meter;
@@ -256,6 +258,9 @@ pub struct State {
     touched: bool,
     error: String,
     vim: vim::Vim,
+    /// Keymaps from `keymaps.lua`, and the one being made in Settings.
+    keymaps: keymap::Keymaps,
+    binding: Option<binds::Draft>,
     reading: bool,
     demo: bool,
     loading: bool,
@@ -1151,7 +1156,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             (8. + own.leading, 8. + own.trailing)
         }
     });
-    s.easel.front.set(cx.window_focused());
+    let front = cx.window_focused();
+    if front && !s.easel.front.replace(front) {
+        // The keymap file may have been edited meanwhile, somewhere the watcher doesn't reach.
+        if let Some(m) = &s.monitor {
+            m.keymaps.store(true, std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+    s.easel.front.set(front);
     s.easel.dense.set(cx.env().scale >= 1.5);
     let bar = 44. / zoom;
     let mut root = if s.setting_up() {
@@ -1719,6 +1731,44 @@ pub fn spec() -> AppSpec<State> {
                 s.prompt = TextEdit::new("Kyoto");
                 s.prompt.set_caret(5);
                 s.panel = "new-folder".into()
+            }),
+            // Keymaps: pressing the keys, saying what they do, the list, and the sheet with them in it.
+            ("keymap-press", |s| {
+                s.with_keymaps();
+                s.binding = Some(binds::Draft::shown("", '*'));
+                s.panel = "keymap".into()
+            }),
+            ("keymap-does", |s| {
+                s.with_keymaps();
+                s.binding = Some(binds::Draft::shown("<D-S-j>", '*'));
+                s.prompt = TextEdit::new("today");
+                s.prompt.set_caret(5);
+                s.panel = "keymap".into()
+            }),
+            ("keymap-type", |s| {
+                s.with_keymaps();
+                s.binding = Some(binds::Draft::shown("addr", 'i'));
+                s.prompt = TextEdit::new("12 Harbour Lane");
+                s.prompt.set_caret(15);
+                s.panel = "keymap".into()
+            }),
+            ("keymaps", |s| {
+                s.with_keymaps();
+                s.panel = "keymaps".into()
+            }),
+            ("keymaps-none", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.panel = "keymaps".into()
+            }),
+            ("keymaps-keys", |s| {
+                s.with_keymaps();
+                s.panel = "keys".into()
+            }),
+            ("keymaps-settings", |s| {
+                s.with_keymaps();
+                s.panel = "more".into();
+                s.cursor = panels::section_start(s, 5)
             }),
             ("folders-find", |s| {
                 *s = State::demo();
