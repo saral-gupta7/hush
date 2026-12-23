@@ -58,7 +58,7 @@ fn main() {
     }
     // Transparent so glass can show the desktop through the window. Solid themes fill it.
     let app = App::new(spec())
-        .transparent(true)
+        .transparent(hush::see_through())
         .titlebar(Titlebar::new(44.).own_frame(true))
         .chrome(rune::Chrome {
             full_size_content: true,

@@ -66,6 +66,15 @@ pub fn data(app: &str) -> PathBuf {
             .join(app.to_lowercase().replace(' ', "-")),
     }
 }
+/// Whether a window can be see-through. Without a graphics card Linux draws in software, and on X11 Mesa
+/// 22 and older leaves such a window blank.
+pub fn see_through() -> bool {
+    HERE != Os::Linux
+        || std::fs::read_dir("/dev/dri").is_ok_and(|all| {
+            all.flatten()
+                .any(|f| f.file_name().to_string_lossy().starts_with("renderD"))
+        })
+}
 /// Where Neovim looks for its config.
 pub fn nvim() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();

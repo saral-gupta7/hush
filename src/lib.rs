@@ -7,6 +7,7 @@ mod library;
 mod lists;
 mod meter;
 mod os;
+pub use os::see_through;
 mod panels;
 mod panes;
 mod pictures;

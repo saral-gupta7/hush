@@ -16,24 +16,29 @@ cat > "$work/session.sh" <<'IN'
 set -eu
 openbox & sleep 1
 title() { xdotool search --onlyvisible --name '' getwindowname %@ 2>/dev/null | grep -i hush | head -1; }
+# Its window is translucent, which a picture of the whole screen leaves out.
+shot() { import -window "$(xdotool search --onlyvisible --name Hush | tail -1)" "shots/$1.png"; }
 hush "$1/notes/one note.md" & app=$!
 for _ in $(seq 40); do sleep 0.5; [ -n "$(title)" ] && break; done
 sleep 4
 kill -0 $app || { echo "Hush stopped by itself"; exit 1; }
-import -window root shots/one.png
+shot one
 # What the desktop does for a file: a second launch with its address, which hands it over and ends.
 timeout 10 hush "file://$1/notes/two.md"
 sleep 2
-import -window root shots/two.png
+shot two
 [ "$(pgrep -xc hush)" = 1 ] || { echo "two of them are running"; exit 1; }
+# Opened for a file, it asks nothing and saves nothing until a setting is changed: here, the zoom.
+xdotool key ctrl+equal; sleep 2
+[ -s "$XDG_CONFIG_HOME/hush/preferences.json" ] || { echo "no preferences"; find "$1"; exit 1; }
+shot large
 xdotool key ctrl+q; sleep 3
 if kill -0 $app 2>/dev/null; then echo "Ctrl Q did nothing"; exit 1; fi
-[ -s "$XDG_CONFIG_HOME/hush/preferences.json" ] || { echo "no preferences"; find "$1"; exit 1; }
 chmod +x "$2"
 APPIMAGE_EXTRACT_AND_RUN=1 "$2" & app=$!
 sleep 8
 kill -0 $app || { echo "The AppImage stopped by itself"; exit 1; }
-import -window root shots/image.png
+shot image
 xdotool key ctrl+q; sleep 2
 IN
 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x860x24' bash "$work/session.sh" "$work" "$image"

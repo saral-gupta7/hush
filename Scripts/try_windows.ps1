@@ -42,7 +42,14 @@ Must 'a second launch hands over and ends' ($next.WaitForExit(10000))
 Start-Sleep 2
 Shot 'two'
 Must 'the pictures differ' ((Get-FileHash shots\one.png).Hash -ne (Get-FileHash shots\two.png).Hash)
-Must 'preferences are in AppData' (Test-Path "$env:APPDATA\Hush\preferences.json")
+# Opened for a file, it asks nothing and saves nothing until a setting is changed: here, the zoom.
+$shell = New-Object -ComObject WScript.Shell
+Must 'it comes to the front' ($shell.AppActivate($app.Id))
+Start-Sleep 1
+$shell.SendKeys('^=')
+Start-Sleep 3
+Shot 'large'
+Must 'Ctrl = made it larger, and that is kept in AppData' (Test-Path "$env:APPDATA\Hush\preferences.json")
 Stop-Process $app -Force; Start-Sleep 1
 
 'Remove'

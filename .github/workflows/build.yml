@@ -100,3 +100,10 @@ jobs:
           name: hush-${{ matrix.name }}
           path: out/
           if-no-files-found: error
+      # What Hush looked like there.
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.name != 'mac'
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots/
+          if-no-files-found: ignore
