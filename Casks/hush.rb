@@ -1,6 +1,6 @@
 cask "hush" do
-  version "2.7.1"
-  sha256 "68e6ec173b182d6c8a89495599ef0156bf5b3b8bf03243316d317e3d51235cc9"
+  version "2.8.0"
+  sha256 "4cbde3982c8130687c261ee30cdd05e31a3b68ef857311291c279e6c5607804f"
 
   url "https://github.com/saral-gupta7/hush/releases/download/v#{version}/Hush.dmg"
   name "Hush"

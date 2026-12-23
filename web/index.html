@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Hush, a quiet Markdown notebook for Mac</title>
-    <meta name="description" content="Hush is a keyboard-first Markdown notebook for Mac, with native Vim keys and Neovim mappings. Your notes stay plain files in your own folder. Free and open source." />
+    <title>Hush, a quiet Markdown notebook for Mac, Windows and Linux</title>
+    <meta name="description" content="Hush is a keyboard-first Markdown notebook for Mac, Windows and Linux, with native Vim keys and Neovim mappings. Your notes stay plain files in your own folder. Free and open source." />
     <meta property="og:site_name" content="Hush" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content="Hush, a quiet Markdown notebook for Mac" />
+    <meta property="og:title" content="Hush, a quiet Markdown notebook" />
     <meta property="og:description" content="Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source." />
     <meta property="og:url" content="https://hush.srlgpta.xyz/" />
     <meta property="og:image" content="https://hush.srlgpta.xyz/og.jpg" />
@@ -17,124 +17,204 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Hush. A quiet place to write. A painted black hole over a dark sea." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Hush, a quiet Markdown notebook for Mac" />
+    <meta name="twitter:title" content="Hush, a quiet Markdown notebook" />
     <meta name="twitter:description" content="Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source." />
     <meta name="twitter:image" content="https://hush.srlgpta.xyz/og.jpg" />
     <meta name="twitter:image:alt" content="Hush. A quiet place to write. A painted black hole over a dark sea." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://hush.srlgpta.xyz/" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/Hush.dmg", "softwareVersion": "2.7.1", "operatingSystem": "macOS", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/#install", "softwareVersion": "2.8.0", "operatingSystem": "macOS, Windows, Linux", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="styles.css?v=270" />
+    <link rel="stylesheet" href="styles.css?v=280" />
     <meta name="color-scheme" content="dark" />
     <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body>
+    <a class="news" href="#install"><span class="marks"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="currentColor"><path d="M1.5 3.4 7 2.6v5H1.5zM7.8 2.5l6.7-1v6.1H7.8zM1.5 8.4H7v5l-5.5-.8zM7.8 8.4h6.7v6.1l-6.7-1z"/></svg><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 4.4a2.4 2.6 0 0 1 4.8 0c0 2.2 2.3 3.6 2.3 6.4 0 2.2-1.9 3.6-4.7 3.6s-4.7-1.4-4.7-3.6c0-2.8 2.3-4.2 2.3-6.4z"/><path d="M6.9 4.6v.1M9.1 4.6v.1M7.1 6.2l.9.6.9-.6M6 13.1c-.6-1.8-.3-3.6 2-5 2.3 1.4 2.6 3.2 2 5"/></svg></span><span>Now for Windows and Linux too</span><svg class="go" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.500M8.5 4l4 4-4 4"/></svg></a>
     <nav aria-label="Main">
-      <a class="name" href="/"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 10v4M8 7.5v9M12 4v16M16 7.5v9M20 10v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Hush</a>
+      <a class="name" href="/"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 10v4M8 7.5v9M12 4v16M16 7.5v9M20 10v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Hush</a>
+      <a href="#tour">Tour</a>
       <a href="#install">Install</a>
       <a href="#faq">Questions</a>
-      <a href="https://github.com/saral-gupta7/hush">Source</a>
+      <a class="starred" href="https://github.com/saral-gupta7/hush" target="_blank" rel="noopener" aria-label="Star Hush on GitHub"><svg class="star" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.7l1.9 4 4.4.6-3.2 3 .8 4.4L8 11.6l-3.9 2.1.8-4.4-3.2-3 4.4-.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>Star</span><span data-stars hidden></span></a>
     </nav>
 
     <main>
-      <div class="tour">
-        <header data-view="home">
-          <h1>A quiet place to write.</h1>
-          <p>Hush is a Markdown notebook for Mac, with Vim built in. Your notes are plain files in a folder you choose, and they never leave your Mac.</p>
-          <div class="do">
-            <a class="get" href="Hush.dmg" download><span>Download for Mac</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="drop" d="M8 2v7.5M4.8 6.6 8 9.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg></a>
-            <button type="button" class="link" id="play">Watch the film</button>
-          </div>
-          <small>Free and open source, for macOS 15 or later.<span data-count hidden></span></small>
-        </header>
-
-        <figure>
-          <div class="window"><img src="clips/home.webp?v=270" width="1800" height="1125" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
-          <figcaption><span id="said" aria-live="polite">Home</span><span id="typed" aria-hidden="true"></span><button type="button" id="next" aria-label="Try another theme"><span>Vague</span><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3"/></svg></button></figcaption>
-        </figure>
-
-        <div class="steps">
-          <section data-view="write">
-            <h2>Write</h2>
-            <p>Markdown is drawn <button type="button" data-show="write">as you type</button>, and the marks come back when your cursor does. <button type="button" data-show="table">Tables</button> are set in columns, and a block of code has a button that <button type="button" data-show="code">copies it</button>. <kbd>⇧ ⌘ I</kbd> puts an untidy note <button type="button" data-show="tidy">in order</button>, or have it done each time you save.</p>
-          </section>
-          <section data-view="beside">
-            <h2>Pictures</h2>
-            <p>Paste one in. <button type="button" data-show="size">Pull a corner</button>, <button type="button" data-show="crop">crop it</button>, <button type="button" data-show="turn">turn it</button>, or drag it <button type="button" data-show="beside">beside another</button>. <button type="button" data-show="mark">Mark it up</button> with an arrow or a blur, <button type="button" data-show="words">write on it</button> or draw with a pen, and press <kbd>space</kbd> to see it <button type="button" data-show="large">large</button>. The file you added is never changed.</p>
-          </section>
-          <section data-view="compact">
-            <h2>Look over</h2>
-            <p>Home is every note under a painting. Press <kbd>c</kbd> and it draws in to <button type="button" data-show="compact">a compact page</button>. Press <kbd>v</kbd> to <button type="button" data-show="pick">pick a few</button> and clear them out together.</p>
-          </section>
-          <section data-view="find">
-            <h2>Find</h2>
-            <p><kbd>⌘ K</kbd> and a few letters open <button type="button" data-show="find">any note</button>, or start one that isn’t there yet. <kbd>⌘ O</kbd> opens one in <button type="button" data-show="here">the tab you’re in</button>. <kbd>⌘ 0</kbd> is <button type="button" data-show="launch">a small list</button> of notes and commands together. <kbd>⇧ ⌘ K</kbd> looks for a word inside them all.</p>
-          </section>
-          <section data-view="split">
-            <h2>Side by side</h2>
-            <p><kbd>⌘ D</kbd> opens a note beside this one, and <kbd>⇧ ⌘ D</kbd> below it. Or drag a tab to where you want it. There is room for six.</p>
-          </section>
-          <section data-view="vim">
-            <h2>Vim, or not</h2>
-            <p>Text objects, registers, macros and dot repeat, and your <code>jk</code>, <code>cw</code> and <code>cp</code> mappings from Neovim. Leave it off and just type. Here is a line to try it on.</p>
-            <div class="try">
-              <p class="line" tabindex="0" role="application" aria-label="A line of text in Vim’s Normal mode. Press w, b, x or u."></p>
-              <div class="keys"></div>
-            </div>
-          </section>
-          <section data-view="home">
-            <h2>Change the weather</h2>
-            <p>Forty-three themes, each with a painting of its own. Some have rain.</p>
-            <fieldset id="tiles"><legend>Theme</legend></fieldset>
-          </section>
-          <section data-view="folders">
-            <h2>Keep</h2>
-            <p>Your folders are the folders on your disk, and an Obsidian vault opens as it is. Notes save by themselves. If a file changes elsewhere while you write, your words are kept.</p>
-          </section>
-          <section data-view="hush">
-            <h2>Hush</h2>
-            <p>One key, and everything but the page goes. The paragraph you’re in stays bright and the others step back. Press it again and it all returns. It works here too.</p>
-            <button type="button" id="hush" aria-pressed="false"><kbd>⌘</kbd><kbd>.</kbd><span>Hush this page</span></button>
-          </section>
+      <header>
+        <h1><span>A quiet</span> <span>place</span> <span>to write.</span></h1>
+        <p>A Markdown notebook with Vim built in, for Mac, Windows and Linux. Free and open source.</p>
+        <div class="do">
+          <a class="get" href="#install" data-get><span>Download</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="drop" d="M8 2v7.5M4.8 6.6 8 9.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg></a>
+          <button type="button" class="link" id="play">Watch the film</button>
         </div>
-      </div>
+        <small data-count hidden></small>
+      </header>
+      <canvas id="hum" aria-hidden="true"></canvas>
+      <figure class="first">
+        <div class="window" data-film="home"><img src="clips/home.webp?v=280" width="1800" height="1125" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
+      </figure>
 
-      <div class="rest">
-        <section id="install">
-          <h2>Install</h2>
+      <p class="say">Your notes are plain files in a folder you choose. Nothing is uploaded, and there is no account to make. When you want to think, one key hides everything but the page.</p>
+
+      <section class="walk" id="tour" aria-label="A tour of Hush">
+        <div class="stage">
+          <div class="track">
+          <div class="panel intro"><h2>A walk through it</h2><p>Every film here is the app itself. The keys appear as they are pressed, and the underlined words show you more.</p><svg class="go" viewBox="0 0 40 16" width="40" height="16" fill="none" stroke="currentColor" stroke-width="1.300" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8h35M31 2l6 6-6 6"/></svg></div>
+          <article class="panel" data-first="write">
+            <div class="window" data-film="write"></div>
+            <div class="words"><h3>Write</h3><p>Markdown is drawn <button type="button" data-show="write">as you type</button>, and the marks come back when your cursor does. <button type="button" data-show="table">Tables</button> are set in columns, a block of code <button type="button" data-show="code">copies itself</button>, and <kbd>⇧ ⌘ I</kbd> puts an untidy note <button type="button" data-show="tidy">in order</button>.</p></div>
+          </article>
+          <article class="panel" data-first="place">
+            <div class="window" data-film="place"></div>
+            <div class="words"><h3>Start</h3><p><kbd>⌘ N</kbd> asks <button type="button" data-show="place">where the note goes</button>. Type two letters of a folder, press <kbd>tab</kbd>, and give it a name. <kbd>⇧ ⌘ N</kbd> does the same for a folder.</p></div>
+          </article>
+          <article class="panel" data-first="beside">
+            <div class="window" data-film="beside"></div>
+            <div class="words"><h3>Pictures</h3><p>Paste one in. <button type="button" data-show="size">Pull a corner</button>, <button type="button" data-show="crop">crop it</button>, <button type="button" data-show="turn">turn it</button>, or drag it <button type="button" data-show="beside">beside another</button>. <button type="button" data-show="mark">Mark it up</button>, <button type="button" data-show="words">write on it</button>, or see it <button type="button" data-show="large">large</button>. The file you added is never changed.</p></div>
+          </article>
+          <article class="panel" data-first="find">
+            <div class="window" data-film="find"></div>
+            <div class="words"><h3>Find</h3><p><kbd>⌘ K</kbd> and a few letters open <button type="button" data-show="find">any note</button>, or start one that isn’t there yet. <kbd>⌘ O</kbd> opens one in <button type="button" data-show="here">the tab you’re in</button>. <kbd>⌘ 0</kbd> is <button type="button" data-show="launch">a small list</button> of notes and commands together.</p></div>
+          </article>
+          <article class="panel" data-first="split">
+            <div class="window" data-film="split"></div>
+            <div class="words"><h3>Side by side</h3><p><kbd>⌘ D</kbd> opens a note <button type="button" data-show="split">beside this one</button>, and <kbd>⇧ ⌘ D</kbd> below it. Or drag a tab to where you want it. There is room for six.</p></div>
+          </article>
+          <article class="panel" data-first="compact">
+            <div class="window" data-film="compact"></div>
+            <div class="words"><h3>Look over</h3><p>Home is every note under a painting. <kbd>c</kbd> draws it in to <button type="button" data-show="compact">a compact page</button>, <kbd>v</kbd> <button type="button" data-show="pick">picks a few</button> to clear out together, and <button type="button" data-show="folders">your folders</button> stay a key away.</p></div>
+          </article>
+          </div>
+          <div class="where" role="group" aria-label="Parts of the tour"></div>
+        </div>
+      </section>
+
+      <section class="bento" aria-labelledby="small">
+        <h2 id="small">Small things, looked after</h2>
+        <div class="grid">
+          <article class="tile edges">
+            <div class="art"><img src="art/wide-comet.webp?v=280" width="1400" height="350" loading="lazy" alt="A comet over a town at dusk, as the banner of a note." /></div>
+            <h3>Banners that melt into the page</h3>
+            <p>Give a note a picture of its own and choose how it ends.</p>
+            <div class="picks" role="group" aria-label="How the picture ends"></div>
+          </article>
+          <article class="tile vim">
+            <div class="try"><p class="line" tabindex="0" role="application" aria-label="A line of text in Vim’s Normal mode. Press w, b, x or u."></p><div class="keys"></div></div>
+            <h3>Vim, or not</h3>
+            <p>Text objects, registers, macros, and your own <code>jk</code> from Neovim. Try the line above. Or leave it off and just type.</p>
+          </article>
+          <article class="tile ask">
+            <label class="asker"><span class="chip" hidden></span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Try tr, then tab" aria-label="Name a note or type a folder" /></label>
+            <ul class="places" aria-hidden="true"></ul>
+            <h3>It asks where, once</h3>
+            <p>Two letters are enough for a folder.</p>
+          </article>
+          <article class="tile glass">
+            <div class="desk"><img src="art/wide-wisteria.webp?v=280" width="900" height="225" loading="lazy" alt="" /><div class="pane"><i></i><i></i><i></i></div></div>
+            <h3>Glass, as clear as you like</h3>
+            <label><span class="hide">Translucency</span><input type="range" min="0" max="100" value="45" /></label>
+          </article>
+          <article class="tile lines">
+            <ol><li>Things to pack</li><li></li><li>The small camera</li><li>Two peaches</li><li>Nothing else</li></ol>
+            <h3>Line numbers, if you miss them</h3>
+            <button type="button" class="cmd" aria-pressed="false"><kbd>:set nu</kbd></button>
+          </article>
+          <article class="tile jot">
+            <div class="desk2"><div class="sheet"><span></span></div></div>
+            <h3>Catch a thought from any app</h3>
+            <p>One shortcut brings up a small sheet. Write, press <kbd>⌘ ↵</kbd>, and you’re back where you were.</p>
+          </article>
+          <article class="tile files">
+            <ul><li>Kyoto after dark.md</li><li>The first ferry.md</li><li>Books to come back to.md</li><li>Morning pages.md</li></ul>
+            <h3>They were always just files</h3>
+            <p>Open an Obsidian vault as it is. Edit a note anywhere else and Hush follows. Stop using Hush and nothing is lost.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="themes" aria-labelledby="skies">
+        <h2 id="skies">Forty-three themes, each with its own sky</h2>
+        <p>Some have rain.</p>
+        <div class="strip" tabindex="0" role="group" aria-label="Themes"><div class="belt"></div></div>
+        <span class="which" aria-live="polite">Vague</span>
+      </section>
+
+      <section class="quiet" aria-labelledby="hushed">
+        <div class="window" data-film="hush"></div>
+        <h2 id="hushed">And then, hush</h2>
+        <p>One key, and all but the page goes. The paragraph you’re in stays bright and the others step back. It works on this site too.</p>
+        <button type="button" id="hush" aria-pressed="false"><kbd>⌘</kbd><kbd>.</kbd><span>Hush this page</span></button>
+      </section>
+
+      <section id="install">
+        <h2>Install</h2>
+        <div class="tabs" role="tablist" aria-label="Your system"><button type="button" role="tab" id="t-mac" aria-controls="p-mac">Mac</button><button type="button" role="tab" id="t-windows" aria-controls="p-windows">Windows</button><button type="button" role="tab" id="t-linux" aria-controls="p-linux">Linux</button></div>
+        <div role="tabpanel" id="p-mac" aria-labelledby="t-mac">
+          <a class="get" href="/Hush.dmg" data-file><span>Download for Mac</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="drop" d="M8 2v7.5M4.8 6.6 8 9.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg></a>
           <ol>
-            <li><a href="Hush.dmg" download>Download Hush</a>, open the file and drag the app to Applications.</li>
+            <li>Open the file and drag Hush to Applications.</li>
             <li>Open it once. macOS will say it can’t check the app, because Hush isn’t notarized by Apple yet. Close that message.</li>
-            <li>In System Settings, under Privacy &amp; Security, choose Open Anyway.</li>
+            <li>In System Settings, under Privacy &amp; Security, choose Open Anyway. You do this only once.</li>
           </ol>
-          <p>You allow it only the first time. Hush tells you once when there is a new version, and puts it in place if you say so.</p>
-          <small>Version 2.7.1, 66 MB, Apple silicon and Intel.</small>
-        </section>
-
-        <section id="brew">
-          <h2>With Homebrew</h2>
-          <p>Two commands do the same. You still allow it once in System Settings.</p>
+          <p>Or with Homebrew:</p>
           <pre><code><span>brew tap saral-gupta7/hush <i>https://github.com/saral-gupta7/hush</i></span>
 <span>brew install --cask <i>saral-gupta7/hush/hush</i></span></code></pre>
-          <button type="button" class="link" id="copy">Copy both</button>
-        </section>
+          <button type="button" class="link copy">Copy both</button>
+          <small>macOS 15 or later, Apple silicon and Intel. New versions put themselves in place when you say so.</small>
+        </div>
+        <div role="tabpanel" id="p-windows" aria-labelledby="t-windows">
+          <a class="get" href="/Hush-Setup.exe" data-file><span>Download for Windows</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="drop" d="M8 2v7.5M4.8 6.6 8 9.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg></a>
+          <ol>
+            <li>Open the file. It installs for you alone, so it doesn’t ask for an administrator.</li>
+            <li>Windows may say it protected your PC, because Hush isn’t signed yet. Choose More info, then Run anyway.</li>
+            <li>Hush opens by itself, and is in the Start menu from then on.</li>
+          </ol>
+          <p>Rather not install anything? <a href="/Hush-windows-x86_64.zip">Take the zip</a> and run it from any folder.</p>
+          <small>64-bit Windows 10 or 11. The keys are the ones you know: Ctrl where a Mac has ⌘.</small>
+        </div>
+        <div role="tabpanel" id="p-linux" aria-labelledby="t-linux">
+          <a class="get" href="/Hush-x86_64.AppImage" data-file><span>Download the AppImage</span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="drop" d="M8 2v7.5M4.8 6.6 8 9.8l3.2-3.2"/><path d="M2.5 13.5h11"/></svg></a>
+          <ol>
+            <li>Allow the file to run, in its properties or with <code>chmod +x</code>.</li>
+            <li>Open it. There is nothing else to install.</li>
+          </ol>
+          <p>On Debian and Ubuntu, <a href="/hush_amd64.deb">the package</a> puts Hush in your menu and opens Markdown files:</p>
+          <pre><code><span>sudo apt install <i>./hush_amd64.deb</i></span></code></pre>
+          <p>There is a <a href="/Hush-linux-x86_64.tar.gz">tar.gz</a> as well. For ARM: <a href="/Hush-aarch64.AppImage">AppImage</a>, <a href="/hush_arm64.deb">package</a>, <a href="/Hush-linux-aarch64.tar.gz">tar.gz</a>.</p>
+          <small>Ubuntu 22.04, Debian 12, Fedora 36 or anything newer, on Wayland or X11.</small>
+        </div>
+      </section>
 
+      <section class="ask-us">
         <h2>Questions</h2>
-        <section id="faq">
+        <div id="faq">
           <details name="faq"><summary>Can I open my Obsidian vault?</summary><p>Yes. Choose the folder and your notes open as they are, wiki links and tags included. Obsidian’s plugins don’t run in Hush.</p></details>
           <details name="faq"><summary>Will it use my Neovim setup?</summary><p>In part. Hush looks in your Neovim config for the <code>jk</code>, <code>cw</code> and <code>cp</code> mappings and uses the ones it finds. Plugins and Lua don’t run.</p></details>
+          <details name="faq"><summary>Is it the same on every system?</summary><p>Nearly. On Windows and Linux Ctrl takes the place of ⌘, and Alt helps where Vim already has a key. New versions are announced everywhere, but only the Mac app replaces itself. On some Linux desktops an app can’t have a shortcut that works everywhere, and Hush tells you if yours is one.</p></details>
           <details name="faq"><summary>Does it sync?</summary><p>Not by itself. Your notes are ordinary files, so you can keep them in a folder another service already syncs.</p></details>
           <details name="faq"><summary>Does it connect to anything?</summary><p>Only to this site, about once a day, to read the number of the latest version. You can turn that off in Settings.</p></details>
           <details name="faq"><summary>What if I stop using it?</summary><p>Your notes stay where they are. They were never anywhere else.</p></details>
-          <details name="faq"><summary>Is there a version for Windows or iPhone?</summary><p>No. Hush is only for Mac.</p></details>
-        </section>
-      </div>
+        </div>
+      </section>
+
+      <section class="thanks">
+        <h2>If it makes your day quieter, a star helps others find it.</h2>
+        <a class="big-star" href="https://github.com/saral-gupta7/hush" target="_blank" rel="noopener"><svg class="star" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.7l1.9 4 4.4.6-3.2 3 .8 4.4L8 11.6l-3.9 2.1.8-4.4-3.2-3 4.4-.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>Star on GitHub</span></a>
+      </section>
     </main>
 
     <footer>
+      <button type="button" class="cat" aria-label="A sleeping cat">
+        <svg viewBox="0 0 120 62" width="120" height="62" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="tail" d="M97 58c11 0 17-5 14.500-12-1.500-4-6.500-3.500-6 0"/>
+          <path class="back" d="M20 58c-4-8-3-17 3-22 M44 33c9-9 24-11 36-6 13 5 19 17 17 31"/>
+          <g class="head"><path d="M18.5 40c-2-6-1.500-12 0-17l6 4.5c4-1.5 8-1.5 12 0l6-4.5c1.5 5 2 11 0 17-2 6-7 9-12 9s-10-3-12-9z"/><path class="shut" d="M23.5 37c1 1.3 3 1.3 4 0M33.5 37c1 1.3 3 1.3 4 0"/><g class="open" fill="currentColor" stroke="none"><circle cx="25.500" cy="36.500" r="1.500"/><circle cx="35.500" cy="36.500" r="1.500"/></g><path d="M29.5 41l1 .9 1-.9"/></g>
+          <path d="M14 58h92"/>
+        </svg>
+        <span class="z" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span>
+      </button>
       <p>Made by <a href="https://www.srlgpta.xyz">Saral</a>. <a href="https://github.com/saral-gupta7/hush/blob/main/LICENSE">MIT licence</a>. <a href="https://github.com/saral-gupta7/hush/issues">Report a problem</a>.</p>
       <p>The story themes are fan tributes, not connected to or endorsed by the owners of those stories. This site counts visits without cookies; the app counts nothing.</p>
     </footer>
@@ -143,8 +223,8 @@
       <video width="1600" height="900" preload="none" playsinline controls poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
       <form method="dialog"><button class="link">Close</button></form>
     </dialog>
-    <script src="themes.js?v=270"></script>
-    <script src="clips.js?v=270"></script>
-    <script src="app.js?v=270"></script>
+    <script src="themes.js?v=280"></script>
+    <script src="clips.js?v=280"></script>
+    <script src="app.js?v=280"></script>
   </body>
 </html>
