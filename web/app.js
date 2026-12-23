@@ -20,6 +20,7 @@ const VIEWS = {
   launch: "A small list opens over the note. A few letters narrow it, and the chosen note opens.",
   here: "A small search opens over the note. The chosen note takes its place in the tab.",
   split: "A second note opens beside the first, and a third below it.",
+  keymap: "In Settings a new keymap is made: a key is pressed, a note is found by a few letters, and from then on the key opens it.",
   folders: "The sidebar opens, and two folders are visited by their numbers.",
 };
 const $ = (q, from = document) => from.querySelector(q);
@@ -32,7 +33,7 @@ const make = (tag, props = {}, ...inside) => {
 const root = document.documentElement;
 root.classList.add("js");
 // A new version is a new address, so an old copy isn’t shown.
-const V = "?v=280";
+const V = "?v=290";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const narrow = matchMedia("(max-width: 820px)");
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));

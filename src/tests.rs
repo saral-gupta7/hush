@@ -4413,3 +4413,44 @@ fn windows_line_ends_and_names_are_kept() {
         assert_eq!(vault::portable(name), safe)
     }
 }
+
+/// The guide on the site: it has every command by both its names, and its Lua is right.
+#[test]
+fn the_guide_on_the_site_is_right() {
+    let page = include_str!("../web/docs.html")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    for (name, title) in keymap::commands() {
+        let row = format!("<li><span>{title}</span><code>{name}</code></li>");
+        assert!(page.contains(&row), "{row}")
+    }
+    let rows = page.matches("<li><span>").count();
+    assert_eq!(rows, keymap::commands().count());
+    let mut read = 0;
+    for part in page.split("<pre class=\"lua\"><code>").skip(1) {
+        let lua = part.split("</code>").next().unwrap();
+        // The first block names the parts of a call.
+        if lua.contains("set(mode, keys, what") {
+            continue;
+        }
+        let mut k = keymap::Keymaps::default();
+        k.take(lua);
+        assert_eq!(k.problem, None, "{lua}");
+        read += 1
+    }
+    assert_eq!(read, 3);
+}
+/// What its functions do, as it says.
+#[test]
+fn the_functions_in_the_guide_work() {
+    let page = include_str!("../web/docs.html");
+    let lua = page.split("<pre class=\"lua\"><code>").nth(3).unwrap();
+    let lua = lua.split("</code>").next().unwrap();
+    let lua = lua.replace("&lt;", "<").replace("&gt;", ">");
+    let mut win = mapped(&lua, "one");
+    win.type_keys(" d");
+    win.step();
+    let date = chrono::Local::now().format("%A, %d %B");
+    assert_eq!(win.0.state.edit.text, format!("one\n\n## {date}\n\n"));
+}

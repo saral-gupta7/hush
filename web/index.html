@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Hush, a quiet Markdown notebook for Mac, Windows and Linux</title>
-    <meta name="description" content="Hush is a keyboard-first Markdown notebook for Mac, Windows and Linux, with native Vim keys and Neovim mappings. Your notes stay plain files in your own folder. Free and open source." />
+    <meta name="description" content="Hush is a keyboard-first Markdown notebook for Mac, Windows and Linux, with native Vim keys and keymaps of your own. Your notes stay plain files in your own folder. Free and open source." />
     <meta property="og:site_name" content="Hush" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
@@ -23,19 +23,20 @@
     <meta name="twitter:image:alt" content="Hush. A quiet place to write. A painted black hole over a dark sea." />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://hush.srlgpta.xyz/" />
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/#install", "softwareVersion": "2.8.0", "operatingSystem": "macOS, Windows, Linux", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hush", "description": "Plain Markdown files in your own folder, native Vim keys, 43 themes, and one key that hides all but the page. Free and open source.", "url": "https://hush.srlgpta.xyz/", "image": "https://hush.srlgpta.xyz/og.jpg", "downloadUrl": "https://hush.srlgpta.xyz/#install", "softwareVersion": "2.9.0", "operatingSystem": "macOS, Windows, Linux", "applicationCategory": "ProductivityApplication", "license": "https://opensource.org/license/mit", "sameAs": "https://github.com/saral-gupta7/hush", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
     <link rel="icon" href="hush.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="styles.css?v=280" />
+    <link rel="stylesheet" href="styles.css?v=290" />
     <meta name="color-scheme" content="dark" />
     <script defer src="/_vercel/insights/script.js"></script>
   </head>
   <body>
-    <a class="news" href="#install"><span class="marks"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="currentColor"><path d="M1.5 3.4 7 2.6v5H1.5zM7.8 2.5l6.7-1v6.1H7.8zM1.5 8.4H7v5l-5.5-.8zM7.8 8.4h6.7v6.1l-6.7-1z"/></svg><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 4.4a2.4 2.6 0 0 1 4.8 0c0 2.2 2.3 3.6 2.3 6.4 0 2.2-1.9 3.6-4.7 3.6s-4.7-1.4-4.7-3.6c0-2.8 2.3-4.2 2.3-6.4z"/><path d="M6.9 4.6v.1M9.1 4.6v.1M7.1 6.2l.9.6.9-.6M6 13.1c-.6-1.8-.3-3.6 2-5 2.3 1.4 2.6 3.2 2 5"/></svg></span><span>Now for Windows and Linux too</span><svg class="go" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.500M8.5 4l4 4-4 4"/></svg></a>
+    <a class="news" href="/docs"><span class="marks"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="4" width="13" height="8.500" rx="2"/><path d="M4.2 6.800h.01M6.700 6.800h.01M9.200 6.800h.01M11.700 6.800h.01M5.500 9.700h5"/></svg></span><span>New: your own keys, in Settings or in Lua</span><svg class="go" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h9.500M8.5 4l4 4-4 4"/></svg></a>
     <nav aria-label="Main">
       <a class="name" href="/"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 10v4M8 7.5v9M12 4v16M16 7.5v9M20 10v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Hush</a>
       <a href="#tour">Tour</a>
+      <a href="/docs">Keymaps</a>
       <a href="#install">Install</a>
       <a href="#faq">Questions</a>
       <a class="starred" href="https://github.com/saral-gupta7/hush" target="_blank" rel="noopener" aria-label="Star Hush on GitHub"><svg class="star" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.7l1.9 4 4.4.6-3.2 3 .8 4.4L8 11.6l-3.9 2.1.8-4.4-3.2-3 4.4-.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>Star</span><span data-stars hidden></span></a>
@@ -53,7 +54,7 @@
       </header>
       <canvas id="hum" aria-hidden="true"></canvas>
       <figure class="first">
-        <div class="window" data-film="home"><img src="clips/home.webp?v=280" width="1800" height="1125" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
+        <div class="window" data-film="home"><img src="clips/home.webp?v=290" width="1800" height="1125" fetchpriority="high" alt="Hush at home: a painting, a search field, folders and a list of notes." /></div>
       </figure>
 
       <p class="say">Your notes are plain files in a folder you choose. Nothing is uploaded, and there is no account to make. When you want to think, one key hides everything but the page.</p>
@@ -86,6 +87,10 @@
             <div class="window" data-film="compact"></div>
             <div class="words"><h3>Look over</h3><p>Home is every note under a painting. <kbd>c</kbd> draws it in to <button type="button" data-show="compact">a compact page</button>, <kbd>v</kbd> <button type="button" data-show="pick">picks a few</button> to clear out together, and <button type="button" data-show="folders">your folders</button> stay a key away.</p></div>
           </article>
+          <article class="panel" data-first="keymap">
+            <div class="window" data-film="keymap"></div>
+            <div class="words"><h3>Your own keys</h3><p>In Settings, press the keys and <button type="button" data-show="keymap">say what they do</button>. Or write them in Lua. Either way they join the list of shortcuts, and <a href="/docs">the guide</a> has everything a key can do.</p></div>
+          </article>
           </div>
           <div class="where" role="group" aria-label="Parts of the tour"></div>
         </div>
@@ -95,7 +100,7 @@
         <h2 id="small">Small things, looked after</h2>
         <div class="grid">
           <article class="tile edges">
-            <div class="art"><img src="art/wide-comet.webp?v=280" width="1400" height="350" loading="lazy" alt="A comet over a town at dusk, as the banner of a note." /></div>
+            <div class="art"><img src="art/wide-comet.webp?v=290" width="1400" height="350" loading="lazy" alt="A comet over a town at dusk, as the banner of a note." /></div>
             <h3>Banners that melt into the page</h3>
             <p>Give a note a picture of its own and choose how it ends.</p>
             <div class="picks" role="group" aria-label="How the picture ends"></div>
@@ -103,7 +108,7 @@
           <article class="tile vim">
             <div class="try"><p class="line" tabindex="0" role="application" aria-label="A line of text in Vim’s Normal mode. Press w, b, x or u."></p><div class="keys"></div></div>
             <h3>Vim, or not</h3>
-            <p>Text objects, registers, macros, and your own <code>jk</code> from Neovim. Try the line above. Or leave it off and just type.</p>
+            <p>Text objects, registers, macros, and <a href="/docs#lua">your own mappings</a> in Lua. Try the line above. Or leave it off and just type.</p>
           </article>
           <article class="tile ask">
             <label class="asker"><span class="chip" hidden></span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Try tr, then tab" aria-label="Name a note or type a folder" /></label>
@@ -112,7 +117,7 @@
             <p>Two letters are enough for a folder.</p>
           </article>
           <article class="tile glass">
-            <div class="desk"><img src="art/wide-wisteria.webp?v=280" width="900" height="225" loading="lazy" alt="" /><div class="pane"><i></i><i></i><i></i></div></div>
+            <div class="desk"><img src="art/wide-wisteria.webp?v=290" width="900" height="225" loading="lazy" alt="" /><div class="pane"><i></i><i></i><i></i></div></div>
             <h3>Glass, as clear as you like</h3>
             <label><span class="hide">Translucency</span><input type="range" min="0" max="100" value="45" /></label>
           </article>
@@ -191,7 +196,7 @@
         <h2>Questions</h2>
         <div id="faq">
           <details name="faq"><summary>Can I open my Obsidian vault?</summary><p>Yes. Choose the folder and your notes open as they are, wiki links and tags included. Obsidian’s plugins don’t run in Hush.</p></details>
-          <details name="faq"><summary>Will it use my Neovim setup?</summary><p>In part. Hush looks in your Neovim config for the <code>jk</code>, <code>cw</code> and <code>cp</code> mappings and uses the ones it finds. Plugins and Lua don’t run.</p></details>
+          <details name="faq"><summary>Can I choose my own keys?</summary><p>Yes, for anything Hush can do. Press them in Settings, or write them in Lua with the lines you may know from Neovim. Both change the same file. <a href="/docs">The guide</a> has every key and command. Neovim plugins don’t run.</p></details>
           <details name="faq"><summary>Is it the same on every system?</summary><p>Nearly. On Windows and Linux Ctrl takes the place of ⌘, and Alt helps where Vim already has a key. New versions are announced everywhere, but only the Mac app replaces itself. On some Linux desktops an app can’t have a shortcut that works everywhere, and Hush tells you if yours is one.</p></details>
           <details name="faq"><summary>Does it sync?</summary><p>Not by itself. Your notes are ordinary files, so you can keep them in a folder another service already syncs.</p></details>
           <details name="faq"><summary>Does it connect to anything?</summary><p>Only to this site, about once a day, to read the number of the latest version. You can turn that off in Settings.</p></details>
@@ -223,8 +228,8 @@
       <video width="1600" height="900" preload="none" playsinline controls poster="film.jpg" src="film.mp4" aria-label="The Hush film. Words on screen, music and typing."></video>
       <form method="dialog"><button class="link">Close</button></form>
     </dialog>
-    <script src="themes.js?v=280"></script>
-    <script src="clips.js?v=280"></script>
-    <script src="app.js?v=280"></script>
+    <script src="themes.js?v=290"></script>
+    <script src="clips.js?v=290"></script>
+    <script src="app.js?v=290"></script>
   </body>
 </html>

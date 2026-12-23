@@ -32,7 +32,10 @@ def pictures():
 
 
 class Clip:
-    def __init__(self, name, scene, start=(900, 760)):
+    def __init__(self, name, scene, start=(900, 760), wide=W):
+        # A narrower window is filmed closer, for small type.
+        self.size, self.scale = (wide, wide * H // W), SCALE * W / wide
+        start = tuple(v * wide / W for v in start)
         self.name, self.scene = name, scene
         self.events, self.keys, self.t = [], [], 0.0
         self.path = [(0.0, start)]  # where the pointer is, eased between
@@ -43,7 +46,7 @@ class Clip:
             json.dump(sorted(self.events, key=lambda e: e["t"]), f)
             f.flush()
             env = {**os.environ, "HUSH_SCENE_THEME": THEME, "HUSH_SCENE_PICTURES": str(WORK / "pics")}
-            r = subprocess.run([str(a) for a in (APP, "--scene", self.scene[1:] if self.scene[0] == "=" else f"shot-{self.scene}", "--size", f"{W}x{H}", "--script", f.name, *args)],
+            r = subprocess.run([str(a) for a in (APP, "--scene", self.scene[1:] if self.scene[0] == "=" else f"shot-{self.scene}", "--size", "{}x{}".format(*self.size), "--script", f.name, *args)],
                                env=env, capture_output=True, text=True)
             assert r.returncode == 0, (self.name, r.stderr[-600:])
 
@@ -150,15 +153,16 @@ class Clip:
             return self.run("--frames", frames, "--fps", FPS, "--scale", 0.5, "--every", max(1, frames // 11), "--cols", 4, "--strip", WORK / f"{self.name}.png")
         with tempfile.TemporaryDirectory() as d:
             raw = f"{d}/raw.mp4"
-            self.run("--frames", frames, "--fps", FPS, "--scale", SCALE, "--crf", 8, "--video", raw)
+            self.run("--frames", frames, "--fps", FPS, "--scale", self.scale, "--crf", 8, "--video", raw)
             lines = []
             for i in range(frames):
                 t = i / FPS
                 seen = any(a <= t and (b is None or t < b) for a, b in self.shown)
                 x, y = self.at(t) if seen else (-99, -99)
-                lines.append(f"{max(0, t - 0.004):.4f} overlay@hand x {x * SCALE:.1f}, overlay@hand y {y * SCALE:.1f};")
+                lines.append(f"{max(0, t - 0.004):.4f} overlay@hand x {x * self.scale:.1f}, overlay@hand y {y * self.scale:.1f};")
             pathlib.Path(f"{d}/p.txt").write_text("\n".join(lines))
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-i", WORK / "pointer.png", "-i", WORK / "lights.png", "-filter_complex",
+            lights(self.scale).save(f"{d}/lights.png")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-i", WORK / "pointer.png", "-i", f"{d}/lights.png", "-filter_complex",
                             f"[0][2]overlay=0:0[w];[w]sendcmd=f={d}/p.txt[v];[v][1]overlay@hand=x=-99:y=-99,format=yuv420p,"
                             # The recording comes out a step dark. On the site the page has the window's own colour, so it would show.
                             "lutyuv=y=val+1", "-r", "60", "-an", "-c:v", "libx264",
@@ -180,14 +184,14 @@ def pointer():
     im.resize((22, 32), Image.LANCZOS).save(WORK / "pointer.png")
 
 
-def lights():
+def lights(scale=SCALE):
     """The window's buttons, where src/main.rs puts them."""
     from PIL import Image, ImageDraw
     k = 8
-    im = Image.new("RGBA", (round(90 * SCALE) * k, round(44 * SCALE) * k))
+    im = Image.new("RGBA", (round(90 * scale) * k, round(44 * scale) * k))
     d = ImageDraw.Draw(im)
     for i, tone in enumerate(("#ff5f57", "#febc2e", "#28c840")):
-        x, y, r = (18 + 7 + 23 * i) * SCALE * k, 22 * SCALE * k, 7 * SCALE * k
+        x, y, r = (18 + 7 + 23 * i) * scale * k, 22 * scale * k, 7 * scale * k
         d.ellipse((x - r, y - r, x + r, y + r), fill=tone)
     return im.resize((im.width // k, im.height // k), Image.LANCZOS)
 
@@ -343,7 +347,13 @@ def edge(c):
     c.wait(0.8).key("b", "shift", "cmd", after=1.1).press("eeeee", 0.95).key("Escape", after=1.4)
 
 
-CLIPS = {"place": (place, "home"), "numbers": (numbers, "vim"), "edge": (edge, "=edge-fade"), "home": (home, "home"), "write": (write, "write"), "code": (code, "code"),
+def keymap(c):
+    c.wait(0.8).key(",", "cmd", after=0.8).move("section-5", 0.7).click(0.6).move("keymap-new", 0.6).click(0.7).away()
+    c.key("j", "shift", "cmd", after=1.1).type("ferry", 0.15).wait(0.8).key("Enter", after=2.0)
+    c.key("j", "shift", "cmd", after=2.0)
+
+
+CLIPS = {"keymap": (keymap, "vim", 960), "place": (place, "home"), "numbers": (numbers, "vim"), "edge": (edge, "=edge-fade"), "home": (home, "home"), "write": (write, "write"), "code": (code, "code"),
          "size": (size, "size"), "crop": (crop, "note"), "beside": (beside, "row"),
          "turn": (turn, "size"), "mark": (mark, "note"), "words": (words, "note"), "large": (large, "all"),
          "compact": (compact, "home"), "pick": (pick, "home"),
@@ -354,8 +364,8 @@ CLIPS = {"place": (place, "home"), "numbers": (numbers, "vim"), "edge": (edge, "
 
 
 def make(name):
-    script, scene = CLIPS[name]
-    c = Clip(name, scene)
+    script, scene, *wide = CLIPS[name]
+    c = Clip(name, scene, wide=wide[0] if wide else W)
     script(c)
     c.film("--strip" in sys.argv)
     return name, {"long": round(c.t, 2), "keys": c.keys}
@@ -365,7 +375,6 @@ if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     pictures()
     pointer()
-    lights().save(WORK / "lights.png")
     names = [a for a in sys.argv[1:] if a[0] != "-"] or list(CLIPS)
     with ThreadPoolExecutor(3) as pool:
         done = dict(pool.map(make, names))

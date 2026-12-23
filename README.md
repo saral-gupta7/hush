@@ -17,7 +17,8 @@ Your notes stay as plain files in a folder you choose. There is no account, and 
 - **Pictures.** Size, crop, turn, write and draw on them, set them side by side, or see one across the window. Your file is never changed.
 - **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six.
 - **Capture.** A small sheet over any app takes a thought and puts it away.
-- **Vim, built in.** Counts, macros, text objects and the system clipboard, plus your `jk`, `cw` and `cp` mappings from Neovim. Or turn it off and just type.
+- **Vim, built in.** Counts, macros, text objects and the system clipboard, and mappings of your own. Or turn it off and just type.
+- **Your own keys.** Press them in Settings or write them in Lua, for anything Hush can do. Both change the same file.
 
 <img src="web/clips/large.webp" alt="A note open in Hush with two pictures side by side" />
 
@@ -125,6 +126,24 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 
 On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` asks where a new note goes, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
 
+## Your own keys
+
+In Settings, under Keymaps, choose New keymap. Press the keys, then type a few letters of what they should do: a command, a note, a theme, some text, or other keys. The new one is at the top of the shortcuts, on ⌘/.
+
+The same keymaps are lines of Lua in `~/.config/hush/keymaps.lua`, or `%APPDATA%\Hush\keymaps.lua` on Windows. Hush reads the file again when you save it.
+
+```lua
+hush.keymap.set("i", "jk", "<Esc>")
+hush.keymap.set("n", "cw", "yiw", { desc = "Copy the word" })
+hush.keymap.set("*", "<D-S-j>", "<Cmd>today<CR>")
+
+hush.keymap.set("n", "<leader>d", function()
+  hush.insert(hush.date("%Y-%m-%d"))
+end, { desc = "Today’s date" })
+```
+
+The modes are `n` Normal, `v` Visual, `i` typing, `h` home and `*` anywhere. `<D-…>` is ⌘ on a Mac and Ctrl elsewhere. Lines with `vim.keymap.set` work too. The Lua can’t read files, run programs or use the network. [The guide](https://hush.srlgpta.xyz/docs) has every key, command and function.
+
 ## Guide
 
 **Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders: press a folder’s number to open it, then a number again for what is inside, and Escape to go back up. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
@@ -186,7 +205,7 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
 
-**Searching.** ⌘0 opens a small list over whatever you are in, with notes and commands together. Return opens, and ⌘Return opens in this tab. ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, typing `jk` quickly in a search goes to Normal mode: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
+**Searching.** ⌘0 opens a small list over whatever you are in, with notes and commands together. Return opens, and ⌘Return opens in this tab. ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, a keymap of yours for Escape, such as `jk`, goes from the search to its results: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
 
 **When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
 
@@ -214,7 +233,7 @@ Existing notes open in Normal mode and new ones in Insert mode. A block cursor, 
 
 Hush has normal, insert, replace, visual and visual-line modes, with counts, operators, text objects, registers, marks, macros, the jump list, dot repeat, `/` and `*` search and `:s`. `space t` makes a checkbox and `space x` ticks it. `ZZ`, `:w`, `:q`, `:wq` and `gt` handle files and tabs. Yanks and deletes use the system clipboard. Visual block mode, folds and Vimscript are not included.
 
-Hush can also pick up a few simple mappings from your Neovim config: `jk` for Escape, `cw` to yank the inner word, and `cp` to replace the text inside double quotes. It never runs your Lua or loads plugins.
+Mappings are yours to make: see [Your own keys](#your-own-keys). Neovim plugins don’t run.
 
 </details>
 
@@ -276,6 +295,7 @@ Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `edi
 | `src/jot.rs` | Quick capture and its window |
 | `src/lists.rs` | Headings, links, today's note and empty folders |
 | `src/editor.rs`, `src/tables.rs`, `src/vim.rs` | Markdown drawing, tables and Vim |
+| `src/keymap.rs`, `src/binds.rs` | Your own keys: the Lua file, and the windows in Settings |
 | `src/tidy.rs` | The formatter |
 | `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |
 | `src/welcome.rs` | First run and the missing-folder page |
