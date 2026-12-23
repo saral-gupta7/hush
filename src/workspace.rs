@@ -1145,7 +1145,7 @@ impl State {
     ) -> std::io::Result<()> {
         let n = if self.demo {
             Note {
-                id: "example".into(),
+                id: vault::rel(&std::path::Path::new(folder).join(format!("{name}.md"))),
                 title: name.into(),
                 folder: folder.into(),
                 content: body.into(),
@@ -1804,7 +1804,10 @@ impl State {
                 // A note begun in a new pane belongs there.
                 self.fill_split("new");
                 let at = self.model.folder.clone();
-                self.new_note(&at, &title, &format!("# {title}\n\n"), tx)?
+                self.new_note(&at, &title, &format!("# {title}\n\n"), tx)?;
+                if title != "Untitled" {
+                    self.edit.set_caret(self.edit.text.len())
+                }
             }
             "mkdir" => self.ask_place(true, id, tx),
             "place-pick" => self.place_pick(id.parse().unwrap_or(0), tx)?,

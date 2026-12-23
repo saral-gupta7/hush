@@ -546,7 +546,7 @@ impl State {
         let mut s = Self::demo();
         s.demo_editor();
         let key = s.sample_banner();
-        if let Some(px) = worlds::photo("railway") {
+        if let Some(px) = worlds::photo("comet") {
             s.pics.put(&vault::banners().join("sample.png"), true, px)
         }
         s.settings.frames.insert(

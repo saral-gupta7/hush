@@ -14,7 +14,7 @@ OUT = ROOT / "web/clips"
 APP = ROOT / "target/debug/hush"
 W, H, FPS, SCALE = 1440, 900, 60, 1.25
 THEME = "vague"
-SIGNS = {"cmd": "⌘", "shift": "⇧", "Escape": "esc", "Enter": "↵", "ArrowRight": "→", "ArrowLeft": "←", "ArrowDown": "↓", "ArrowUp": "↑"}
+SIGNS = {"cmd": "⌘", "shift": "⇧", "Escape": "esc", "Enter": "↵", "Tab": "tab", "ArrowRight": "→", "ArrowLeft": "←", "ArrowDown": "↓", "ArrowUp": "↑"}
 PICTURES = {"river": ("railway", 0.5), "field": ("camphor", 1), "coast": ("flowers", 1)}
 
 
@@ -43,7 +43,7 @@ class Clip:
             json.dump(sorted(self.events, key=lambda e: e["t"]), f)
             f.flush()
             env = {**os.environ, "HUSH_SCENE_THEME": THEME, "HUSH_SCENE_PICTURES": str(WORK / "pics")}
-            r = subprocess.run([str(a) for a in (APP, "--scene", f"shot-{self.scene}", "--size", f"{W}x{H}", "--script", f.name, *args)],
+            r = subprocess.run([str(a) for a in (APP, "--scene", self.scene[1:] if self.scene[0] == "=" else f"shot-{self.scene}", "--size", f"{W}x{H}", "--script", f.name, *args)],
                                env=env, capture_output=True, text=True)
             assert r.returncode == 0, (self.name, r.stderr[-600:])
 
@@ -329,7 +329,21 @@ def vim(c):
     c.press("jj", 0.3).press("dd", 0.24).wait(0.6).press("u", 0.8).press("gg", 0.2).wait(1.0)
 
 
-CLIPS = {"home": (home, "home"), "write": (write, "write"), "code": (code, "code"),
+def place(c):
+    c.wait(0.8).key("n", "cmd", after=0.9).type("tr", 0.2).wait(0.5).key("Tab", show="tab", after=0.7)
+    c.type("Things to pack", 0.07).wait(0.4).key("Enter", after=0.9).type("The small camera, ", 0.07).type("and nothing else.", 0.07).wait(1.6)
+
+
+def numbers(c):
+    c.wait(0.7).press(":", 0.25).type("set nu", 0.12).wait(0.5).key("Enter", after=1.0).press("jjj", 0.4).press("kk", 0.4).wait(0.5)
+    c.press(":", 0.25).type("set nonu", 0.1).wait(0.3).key("Enter", after=1.4)
+
+
+def edge(c):
+    c.wait(0.8).key("b", "shift", "cmd", after=1.1).press("eeeee", 0.95).key("Escape", after=1.4)
+
+
+CLIPS = {"place": (place, "home"), "numbers": (numbers, "vim"), "edge": (edge, "=edge-fade"), "home": (home, "home"), "write": (write, "write"), "code": (code, "code"),
          "size": (size, "size"), "crop": (crop, "note"), "beside": (beside, "row"),
          "turn": (turn, "size"), "mark": (mark, "note"), "words": (words, "note"), "large": (large, "all"),
          "compact": (compact, "home"), "pick": (pick, "home"),

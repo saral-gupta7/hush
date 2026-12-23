@@ -196,6 +196,7 @@ impl Settings {
             }
             .settle();
         }
+        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
         let mut settings = Self::default();
         // Import existing Hush preferences once. Never write the original plist.
         #[cfg(target_os = "macos")]

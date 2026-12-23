@@ -215,7 +215,12 @@ impl State {
         self.panel.clear();
         // A note begun in a new pane belongs there.
         self.fill_split("new");
-        self.new_note(&folder, name, &format!("# {name}\n\n"), tx)
+        self.new_note(&folder, name, &format!("# {name}\n\n"), tx)?;
+        // It has its name already, so the writing starts under it.
+        if name != "Untitled" {
+            self.edit.set_caret(self.edit.text.len())
+        }
+        Ok(())
     }
     fn make_folder(&mut self, path: &str, tx: &mut Tx) -> std::io::Result<()> {
         if path.trim_matches(['/', ' ']).is_empty() {
