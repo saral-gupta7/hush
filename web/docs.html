@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Keymaps in Hush, in Settings or in Lua</title>
+    <meta name="description" content="Choose your own keys in Hush. Press them in Settings, or write them in Lua. Every place, key, command and function a keymap can use." />
+    <meta property="og:site_name" content="Hush" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Keymaps in Hush" />
+    <meta property="og:description" content="Choose your own keys. Press them in Settings, or write them in Lua." />
+    <meta property="og:url" content="https://hush.srlgpta.xyz/docs" />
+    <meta property="og:image" content="https://hush.srlgpta.xyz/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://hush.srlgpta.xyz/docs" />
+    <link rel="icon" href="hush.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <link rel="preload" href="fonts/Geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles.css?v=290" />
+    <link rel="stylesheet" href="docs.css?v=290" />
+    <meta name="color-scheme" content="dark" />
+    <script defer src="/_vercel/insights/script.js"></script>
+  </head>
+  <body class="docs">
+    <nav aria-label="Main">
+      <a class="name" href="/"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 10v4M8 7.5v9M12 4v16M16 7.5v9M20 10v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Hush</a>
+      <a href="/#tour">Tour</a>
+      <a href="/docs" aria-current="page">Keymaps</a>
+      <a href="/#install">Install</a>
+      <a class="starred" href="https://github.com/saral-gupta7/hush" target="_blank" rel="noopener" aria-label="Star Hush on GitHub"><svg class="star" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 1.7l1.9 4 4.4.6-3.2 3 .8 4.4L8 11.6l-3.9 2.1.8-4.4-3.2-3 4.4-.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>Star</span><span data-stars hidden></span></a>
+    </nav>
+
+    <main>
+      <header>
+        <h1>Your own keys</h1>
+        <p>Give any key to anything Hush can do. Press it in Settings, or write it in Lua. Both keep the same file, so what you do in one is there in the other.</p>
+      </header>
+
+      <div class="ways" role="tablist" aria-label="How to set a keymap">
+        <button type="button" role="tab" id="t-settings" aria-controls="settings">In Settings</button>
+        <button type="button" role="tab" id="t-lua" aria-controls="lua">In Lua</button>
+      </div>
+
+      <div class="guide" id="settings" role="tabpanel" aria-labelledby="t-settings">
+        <aside aria-label="In Settings"><a href="#new">Make one</a><a href="#where">Where it works</a><a href="#can">What it can do</a><a href="#later">Change or remove</a><a href="#list">Everything to choose from</a></aside>
+        <article>
+          <h2 class="plain">In Settings</h2>
+          <figure class="window" data-clip="keymap"><video width="1800" height="1125" muted loop playsinline preload="none" poster="clips/keymap.webp?v=290" src="clips/keymap.mp4?v=290" aria-label="In Settings, under Keymaps, New keymap is chosen. A key is pressed, a note is found by a few letters, and from then on the key opens it."></video></figure>
+
+          <section id="new"><h2>Make one</h2>
+            <ol>
+              <li>Open Settings with <kbd>⌘ ,</kbd> and choose Keymaps, then New keymap.</li>
+              <li>Press the keys. One press with something held, such as <kbd>⇧ ⌘ J</kbd>, or a few letters one after another. Hush waits a moment to see whether more are coming, and <kbd>↵</kbd> says that was all.</li>
+              <li>Type a few letters of what it should do, and press <kbd>↵</kbd>.</li>
+            </ol>
+            <p>It works right away, and has its own place at the top of the shortcuts, on <kbd>⌘ /</kbd>. If Hush already used those keys for something, it tells you first. Yours win.</p>
+          </section>
+
+          <section id="where"><h2>Where it works</h2>
+            <p>The word beside the keys says where. <kbd>tab</kbd> goes to the next place the keys can work in.</p>
+            <dl>
+              <div><dt>Anywhere</dt><dd>On every page. Needs a held key, so it never gets in the way of typing.</dd></div>
+              <div><dt>Home</dt><dd>On the list of notes, where single letters are free.</dd></div>
+              <div><dt>Typing</dt><dd>While you write. Letters typed quickly one after another count too.</dd></div>
+              <div><dt>Normal, Visual</dt><dd>In a note, with Vim on.</dd></div>
+            </dl>
+          </section>
+
+          <section id="can"><h2>What it can do</h2>
+            <dl>
+              <div><dt>A command</dt><dd>Anything in <a href="#list">the list below</a>, such as Today’s note or Split to the right.</dd></div>
+              <div><dt>Open a note</dt><dd>Type part of its name and choose Open.</dd></div>
+              <div><dt>Change to a theme</dt><dd>Type the name of the theme.</dd></div>
+              <div><dt>Type some text</dt><dd>In Typing, whatever you wrote is offered as text. <kbd>addr</kbd> can become your address.</dd></div>
+              <div><dt>Press other keys</dt><dd>In a note, write the keys: <code>yiw</code>, or <code>&lt;Esc&gt;</code> for Escape.</dd></div>
+            </dl>
+          </section>
+
+          <section id="later"><h2>Change or remove</h2>
+            <p>Your keymaps, in the same part of Settings, is all of them. Type to find one.</p>
+            <dl>
+              <div><dt><kbd>↵</kbd></dt><dd>Change what it does. <kbd>⌫</kbd> on the empty line goes back to its keys.</dd></div>
+              <div><dt><kbd>⌘ ⌫</kbd></dt><dd>Remove it. If the keys did something before, they do it again.</dd></div>
+              <div><dt><kbd>⌘ N</kbd></dt><dd>Make another.</dd></div>
+              <div><dt><kbd>⌘ E</kbd></dt><dd>Open the file they are kept in.</dd></div>
+            </dl>
+            <p>One that was written as a function in Lua is listed too, and <kbd>↵</kbd> opens the file at hand instead.</p>
+          </section>
+        </article>
+      </div>
+
+      <div class="guide" id="lua" role="tabpanel" aria-labelledby="t-lua">
+        <aside aria-label="In Lua"><a href="#file">The file</a><a href="#set">Setting one</a><a href="#modes">Where it works</a><a href="#keys">Writing keys</a><a href="#does">What it does</a><a href="#functions">Functions</a><a href="#options">Leader and timing</a><a href="#neovim">From Neovim</a><a href="#wrong">When a line is wrong</a><a href="#list">Every command</a></aside>
+        <article>
+          <h2 class="plain">In Lua</h2>
+          <section id="file"><h2>The file</h2>
+            <p>Keymaps are lines in <code>keymaps.lua</code>. Settings, Keymaps, keymaps.lua opens it, and makes it if there is none. Hush reads it again each time you save it.</p>
+            <dl>
+              <div data-for="mac"><dt>Mac</dt><dd><code>~/.config/hush/keymaps.lua</code></dd></div>
+              <div data-for="windows"><dt>Windows</dt><dd><code>%APPDATA%\Hush\keymaps.lua</code></dd></div>
+              <div data-for="linux"><dt>Linux</dt><dd><code>~/.config/hush/keymaps.lua</code></dd></div>
+            </dl>
+            <p>It can be a link to a file you keep with your other dotfiles. What you set in Settings is added here as a line, and your own lines and comments stay as they are.</p>
+          </section>
+
+          <section id="set"><h2>Setting one</h2>
+            <pre class="lua"><code>hush.keymap.set(mode, keys, what, { desc = "Its name" })
+hush.keymap.del(mode, keys)</code></pre>
+            <p>The name is what the list of shortcuts shows. Leave it out and Hush says it in its own words. A few to begin with:</p>
+            <pre class="lua"><code>-- Leave Insert mode without reaching for Escape
+hush.keymap.set("i", "jk", "&lt;Esc&gt;")
+
+-- Copy the word under the cursor
+hush.keymap.set("n", "cw", "yiw", { desc = "Copy the word" })
+
+-- Today's note, from anywhere
+hush.keymap.set("*", "&lt;D-S-j&gt;", "&lt;Cmd&gt;today&lt;CR&gt;")
+
+-- Split with space, then v
+hush.keymap.set("n", "&lt;leader&gt;v", "&lt;Cmd&gt;split-right&lt;CR&gt;")
+
+-- Four letters become a line
+hush.keymap.set("i", "addr", "12 Harbour Lane")</code></pre>
+          </section>
+
+          <section id="modes"><h2>Where it works</h2>
+            <p>The mode is one of these, or several: <code>{ "n", "v" }</code>.</p>
+            <dl>
+              <div><dt><code>"n"</code></dt><dd>Normal mode in a note</dd></div>
+              <div><dt><code>"v"</code></dt><dd>Visual mode. <code>"x"</code> is the same.</dd></div>
+              <div><dt><code>"i"</code></dt><dd>While typing, with Vim on or off. One press, or letters in a row.</dd></div>
+              <div><dt><code>"h"</code></dt><dd>Home. Takes commands and functions.</dd></div>
+              <div><dt><code>"*"</code></dt><dd>Anywhere. One press with a held key, or a function key. Takes commands and functions.</dd></div>
+              <div><dt><code>""</code></dt><dd>Normal and Visual together, as in Vim.</dd></div>
+            </dl>
+          </section>
+
+          <section id="keys"><h2>Writing keys</h2>
+            <p>Letters are themselves. Anything else goes between angle brackets, and capitals inside them don’t matter.</p>
+            <dl>
+              <div><dt><code>&lt;C-x&gt;</code></dt><dd>Ctrl held</dd></div>
+              <div><dt><code>&lt;D-x&gt;</code></dt><dd>⌘ on a Mac, Ctrl on Windows and Linux, so one file suits both</dd></div>
+              <div><dt><code>&lt;A-x&gt;</code></dt><dd>Alt or Option held. <code>&lt;M-x&gt;</code> is the same.</dd></div>
+              <div><dt><code>&lt;S-Tab&gt;</code></dt><dd>Shift held. They add up: <code>&lt;D-S-j&gt;</code>.</dd></div>
+              <div><dt><code>&lt;leader&gt;</code></dt><dd>Your leader key, which is space until you change it</dd></div>
+              <div><dt>By name</dt><dd class="names"><code>&lt;CR&gt;</code> <code>&lt;Esc&gt;</code> <code>&lt;Tab&gt;</code> <code>&lt;Space&gt;</code> <code>&lt;BS&gt;</code> <code>&lt;Del&gt;</code> <code>&lt;Left&gt;</code> <code>&lt;Right&gt;</code> <code>&lt;Up&gt;</code> <code>&lt;Down&gt;</code> <code>&lt;Home&gt;</code> <code>&lt;End&gt;</code> <code>&lt;F1&gt;</code> to <code>&lt;F24&gt;</code> <code>&lt;lt&gt;</code> for &lt; <code>&lt;Bar&gt;</code> for |</dd></div>
+            </dl>
+          </section>
+
+          <section id="does"><h2>What it does</h2>
+            <dl>
+              <div><dt><code>"yiw"</code></dt><dd>Presses those keys for you. They mean what Hush means by them, never another keymap.</dd></div>
+              <div><dt><code>"&lt;Cmd&gt;new&lt;CR&gt;"</code></dt><dd>Runs a command from <a href="#list">the list</a>. <code>":new&lt;CR&gt;"</code> does the same.</dd></div>
+              <div><dt><code>"&lt;Cmd&gt;theme vague&lt;CR&gt;"</code></dt><dd>Changes to a theme by its name.</dd></div>
+              <div><dt><code>"&lt;Cmd&gt;open Reading list&lt;CR&gt;"</code></dt><dd>Opens a note by its name.</dd></div>
+              <div><dt><code>"&lt;Nop&gt;"</code></dt><dd>Does nothing. Good for a key you keep hitting by accident.</dd></div>
+              <div><dt><code>function() end</code></dt><dd>Runs your own Lua.</dd></div>
+            </dl>
+          </section>
+
+          <section id="functions"><h2>Functions</h2>
+            <p>A function runs when the keys are pressed, and what it asks for happens in order.</p>
+            <pre class="lua"><code>-- A heading with today's date, ready to write under
+hush.keymap.set("n", "&lt;leader&gt;d", function()
+  hush.keys("Go&lt;Esc&gt;o")
+  hush.insert("## " .. hush.date("%A, %d %B") .. "\n\n")
+end, { desc = "Date heading" })
+
+-- A quiet room
+hush.keymap.set("*", "&lt;D-S-q&gt;", function()
+  hush.cmd("theme vague")
+  hush.cmd("only-page")
+end, { desc = "Quiet room" })</code></pre>
+            <dl>
+              <div><dt><code>hush.cmd(name)</code></dt><dd>Runs a command</dd></div>
+              <div><dt><code>hush.keys(keys)</code></dt><dd>Presses keys in the note</dd></div>
+              <div><dt><code>hush.insert(text)</code></dt><dd>Puts text at the cursor</dd></div>
+              <div><dt><code>hush.date(format)</code></dt><dd>Today as text, such as <code>"%Y-%m-%d"</code></dd></div>
+              <div><dt><code>hush.notify(text)</code></dt><dd>Says something at the foot of the window</dd></div>
+            </dl>
+            <p>This is Lua 5.4 with <code>string</code>, <code>table</code>, <code>math</code> and <code>utf8</code>. It can’t read files, run programs or use the network, and one that never ends is stopped.</p>
+          </section>
+
+          <section id="options"><h2>Leader and timing</h2>
+            <pre class="lua"><code>hush.g.mapleader = ","      -- before the keymaps that use it
+hush.opt.timeoutlen = 400   -- how long to wait for the next key, in milliseconds</code></pre>
+            <p>Without a setting, Hush waits a second in Normal mode and about a third of one while you type.</p>
+          </section>
+
+          <section id="neovim"><h2>From Neovim</h2>
+            <p>Lines that only set keys can be copied as they are, because <code>vim.keymap.set</code>, <code>vim.g.mapleader</code> and <code>vim.opt.timeoutlen</code> work here too. Plugins and the rest of <code>vim</code> don’t, and <code>require</code> has nothing to load.</p>
+          </section>
+
+          <section id="wrong"><h2>When a line is wrong</h2>
+            <p>Hush says which line and why, in the list of keymaps and when you save. The other lines still work. If the file can’t be read at all, the keymaps from before stay until it can.</p>
+          </section>
+        </article>
+      </div>
+
+      <section class="all" id="list" aria-labelledby="every">
+        <h2 id="every"><span class="for-settings">Everything to choose from</span><span class="for-lua">Every command</span></h2>
+        <p class="for-settings">These are the words Hush shows. A few letters of any of them are enough.</p>
+        <p class="for-lua">On the right is the name to write in <code>&lt;Cmd&gt;name&lt;CR&gt;</code> or <code>hush.cmd("name")</code>. Press one to copy it. <code>:w</code> and <code>:q</code> work too, for save and close-tab.</p>
+        <label class="asker"><input type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Find a command" aria-label="Find a command" /><kbd>/</kbd></label>
+        <div class="sets">
+<div class="set"><h3>Notes and folders</h3><ul><li><span>New note</span><code>new</code></li><li><span>New folder</span><code>new-folder</code></li><li><span>Today’s note</span><code>today</code></li><li><span>Open anything</span><code>open-anything</code></li><li><span>Open a note in this tab</span><code>open-here</code></li><li><span>Search inside notes</span><code>search-inside</code></li><li><span>Notes that link here</span><code>links</code></li><li><span>Headings in this note</span><code>headings</code></li><li><span>Folders</span><code>folders</code></li><li><span>Open vault</span><code>open-folder</code></li><li><span>Quick capture</span><code>capture</code></li><li><span>Pick several notes</span><code>pick-notes</code></li><li><span>Save now</span><code>save</code></li></ul></div>
+<div class="set"><h3>Getting around</h3><ul><li><span>Home</span><code>home</code></li><li><span>Next tab</span><code>next-tab</code></li><li><span>Previous tab</span><code>prev-tab</code></li><li><span>Close tab</span><code>close-tab</code></li><li><span>Close other tabs</span><code>only-tab</code></li><li><span>Split to the right</span><code>split-right</code></li><li><span>Split below</span><code>split-below</code></li><li><span>Close pane</span><code>close-pane</code></li><li><span>Toggle sidebar</span><code>sidebar</code></li></ul></div>
+<div class="set"><h3>The page</h3><ul><li><span>Only the page</span><code>only-page</code></li><li><span>Toggle reading mode</span><code>reading</code></li><li><span>Format this note</span><code>format</code></li><li><span>Toggle formatting on save</span><code>format-on-save</code></li><li><span>Turn line into a checkbox</span><code>checkbox</code></li><li><span>Tick the checkbox</span><code>task</code></li><li><span>Copy the code block</span><code>copy-code</code></li><li><span>Toggle line numbers</span><code>line-numbers</code></li><li><span>Toggle soft paragraphs</span><code>soft-paragraphs</code></li><li><span>Larger note text</span><code>larger</code></li><li><span>Smaller note text</span><code>smaller</code></li></ul></div>
+<div class="set"><h3>Pictures</h3><ul><li><span>Enlarge the picture</span><code>enlarge-picture</code></li><li><span>Crop the picture</span><code>crop-picture</code></li><li><span>Rotate the picture</span><code>rotate-picture</code></li><li><span>Flip the picture</span><code>flip-picture</code></li><li><span>Mark up the picture</span><code>mark-up-picture</code></li><li><span>Put the next picture beside this one</span><code>join-picture</code></li><li><span>Give the picture its own line</span><code>part-picture</code></li><li><span>Picture to the left</span><code>align-left</code></li><li><span>Picture to the centre</span><code>align-center</code></li><li><span>Picture to the right</span><code>align-right</code></li><li><span>Copy the picture as shown</span><code>copy-picture</code></li><li><span>Save the picture as shown</span><code>save-picture</code></li></ul></div>
+<div class="set"><h3>Banners and looks</h3><ul><li><span>Change theme</span><code>theme</code></li><li><span>Change font</span><code>font</code></li><li><span>Banner on this page</span><code>banner</code></li><li><span>Change this note’s banner</span><code>change-note-banner</code></li><li><span>Remove this note’s banner</span><code>remove-note-banner</code></li><li><span>Change home’s banner</span><code>change-home-banner</code></li><li><span>Remove home’s banner</span><code>remove-home-banner</code></li><li><span>Toggle the banner on home</span><code>home-art</code></li><li><span>Move or resize the banner</span><code>resize-banner</code></li><li><span>Toggle art behind notes</span><code>art</code></li><li><span>Toggle glass</span><code>glass</code></li><li><span>Toggle weather on home</span><code>weather</code></li></ul></div>
+<div class="set"><h3>Hush itself</h3><ul><li><span>Settings</span><code>settings</code></li><li><span>Your keymaps</span><code>keymaps</code></li><li><span>Keyboard shortcuts</span><code>shortcuts</code></li><li><span>Toggle Vim</span><code>vim</code></li><li><span>Zoom in</span><code>zoom-in</code></li><li><span>Zoom out</span><code>zoom-out</code></li><li><span>Actual size</span><code>zoom-reset</code></li><li><span>Toggle the compact page</span><code>compact</code></li><li><span>Toggle the blinking cursor</span><code>blink</code></li><li><span>Toggle animations</span><code>animations</code></li><li><span>Check for updates</span><code>update</code></li></ul></div>
+        </div>
+        <p class="none" hidden>Nothing by that name.</p>
+      </section>
+    </main>
+
+    <footer>
+      <p>Something missing here? <a href="https://github.com/saral-gupta7/hush/issues">Say so on GitHub</a>. Back to <a href="/">Hush</a>.</p>
+    </footer>
+    <script src="docs.js?v=290"></script>
+  </body>
+</html>

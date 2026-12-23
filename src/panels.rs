@@ -79,13 +79,15 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         (
             "Writing",
-            vec![
-                "size", "lines", "tidy", "blink", "soften", "vim", "sync", "counts",
-            ],
+            vec!["size", "lines", "tidy", "blink", "soften", "vim", "counts"],
         ),
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Capture", vec!["capture", "jot-to", "record"]),
-        ("Folder", vec!["vault", "mkdir", "keys"]),
+        (
+            "Keymaps",
+            vec!["keymaps", "keymap-new", "keymap-file", "keys"],
+        ),
+        ("Folder", vec!["vault", "mkdir"]),
         ("Updates", vec!["update", "updates"]),
     ];
     if s.home_banner().is_some() {
@@ -128,6 +130,7 @@ fn section_icon(name: &str) -> &'static Icon {
         "Themes" => &THEME,
         "Appearance" => &GEAR,
         "Writing" => &PEN,
+        "Keymaps" => &BOARD,
         "Finding" => &FIND,
         "Capture" => &TRAY,
         "Folder" => &FOLDER,
@@ -333,6 +336,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
     let shortcut = crate::jot::glyphs(&set.shortcut);
     let place = s.jot_place();
     let (state, step) = s.update_words();
+    let mine = crate::binds::state(s);
     let mut c = col().w_full().gap(2.);
     for id in sections(s).swap_remove(section_at(s)).1 {
         if id == "themes" {
@@ -411,11 +415,9 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 switch(set.soften, p),
             ),
             "vim" => ("Vim keys", "modes, motions and macros", switch(set.vim, p)),
-            "sync" => (
-                "Neovim mappings",
-                "jk, cw and cp from your config",
-                switch(set.sync, p),
-            ),
+            "keymaps" => ("Your keymaps", mine.as_str(), el()),
+            "keymap-new" => ("New keymap", "press the keys, then say what they do", el()),
+            "keymap-file" => ("keymaps.lua", "the same ones as text, for Lua", el()),
             "counts" => ("Word count", "in the status line", switch(set.counts, p)),
             "inside" => (
                 "Search inside notes",
@@ -586,177 +588,209 @@ fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     root.child(scrim(p, "close"))
         .child(float(glass(frame, p, 0.88), p))
 }
-fn keymap(s: &State, p: Palette) -> El {
+/// Some keys and what they do.
+type Line = (Vec<String>, String);
+/// Every shortcut Hush comes with, as the sheet shows them: two columns of groups.
+pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
     let capture = crate::jot::glyphs(&s.settings.shortcut);
     let mac = os::mac();
     let trash = format!("Move to {}", bin());
-    let group = |title: &str, items: &[(&[&str], &str)]| {
-        let mut c = col().w_full().gap(2.).child(section(title, p));
-        for (keys, what) in items {
-            let mut caps = row().gap(4.);
-            for k in *keys {
-                caps = caps.child(keycap(k, p))
-            }
-            c = c.child(
-                row()
-                    .w_full()
-                    .h(28.)
-                    .px(12.)
-                    .items_center()
-                    .child(label(*what, 13.5, 460., p.body).grow(1.).min_w(0.))
-                    .child(caps),
-            )
-        }
-        c
+    let leave = s.keymaps.escape();
+    let out = std::cell::RefCell::new(Vec::<(&'static str, Vec<Line>)>::new());
+    let group = |title: &'static str, items: &[(&[&str], &str)]| {
+        let own = |(keys, what): &(&[&str], &str)| {
+            let keys = keys.iter().map(|k| k.to_string()).collect();
+            (keys, what.to_string())
+        };
+        out.borrow_mut()
+            .push((title, items.iter().map(own).collect()))
     };
-    let left = col()
-        .grow(1.)
-        .flex_basis(0.)
-        .min_w(0.)
-        .child(group(
-            "Anywhere",
-            &[
-                (&["⌘K"], "Find a note"),
-                (&["⌘0"], "Open anything"),
-                (if mac { &["⌘O"] } else { &["⌥O"] }, "Open in this tab"),
-                (&["⇧⌘K"], "Search inside notes"),
-                (&["⇧⌘P"], "Commands"),
-                (&["⌘N"], "New note"),
-                (&["⇧⌘N"], "New folder"),
-                (&["⇧⌘H"], "Home"),
-                (&["⇧⌘O"], "Open folder"),
-                (&["⇧⌘T"], "Themes"),
-                (&["⇧⌘F"], "Fonts"),
-                (&["⌘=", "⌘−", "⇧⌘0"], "Zoom in, out, not at all"),
-                (
-                    if mac {
-                        &["⌃=", "⌃−"]
-                    } else {
-                        &["⌥=", "⌥−"]
-                    },
-                    "Note text size",
-                ),
-                (
-                    if mac {
-                        &["⌘\\", "⌃⌘S"]
-                    } else {
-                        &["⌘\\"]
-                    },
-                    "Sidebar",
-                ),
-                (&["⌘,"], "Settings"),
-                (&["⇧⌘U"], "Update Hush"),
-                (&["⌘/"], "This sheet"),
-                (&[&capture], "Quick capture"),
-            ],
-        ))
-        .child(group(
-            "Panes",
-            &[
-                (if mac { &["⌘D"] } else { &["⌥D"] }, "Open on the right"),
-                (if mac { &["⇧⌘D"] } else { &["⌥⇧D"] }, "Open below"),
-                (&["⌃H", "⌃J", "⌃K", "⌃L"], "Move between"),
-                (
-                    if mac {
-                        &["⌥⌘←", "⌥⌘→"]
-                    } else {
-                        &["⌥←", "⌥→"]
-                    },
-                    "While typing",
-                ),
-                (&["⌘W"], "Close"),
-            ],
-        ))
-        .child(group(
-            "Tabs",
-            &[
-                (&["⌃tab"], "Next"),
-                (&["⌘1", "⌘9"], "Go to"),
-                (&["⌘W"], "Close"),
-            ],
-        ))
-        .child(group(
-            "Finder",
-            &[
-                (&["↑", "↓"], "Move"),
-                (&["jk"], "Normal mode"),
-                (&["i"], "Type again"),
-                (&["↵"], "Open or create"),
-                (&["⌘P"], "Pin"),
-                (&["⌘\\"], "Preview"),
-            ],
-        ));
-    let right = col()
-        .grow(1.)
-        .flex_basis(0.)
-        .min_w(0.)
-        .child(group(
-            "Home",
-            &[
-                (&["j", "k"], "Move"),
-                (&["g", "G"], "First, last"),
-                (&["←", "→"], "Day by day"),
-                (&["↵"], "Open"),
-                (&["/"], "Find"),
-                (&["n"], "New note"),
-                (&["p"], "Pin"),
-                (&["d"], &trash),
-                (&["v"], "Pick several"),
-                (&["space"], "Pick, then d"),
-                (&["c"], "Compact page"),
-                (&["r"], "Rename"),
-                (&["f"], "Folders"),
-                (&["1", "9"], "Go to a folder"),
-                (&["esc"], "Up a folder"),
-                (&["tab"], "Next folder"),
-                (&["s"], "Sidebar"),
-            ],
-        ))
-        .child(group(
-            "Editor",
-            &[
-                (&["⌘["], "Back to all notes"),
-                (&["⌘P"], "Pin"),
-                (&["⇧⌘B"], "Note banner"),
-                (&["⇧⌘R"], "Reading mode"),
-                (&["⌘."], "Only the page"),
-                (&["i", "esc"], "Insert, Normal"),
-                (&["v", "V"], "Visual, line"),
-                (&["/", ":"], "Search, command"),
-                (&["ZZ", ":q"], "Save and close"),
-                (&["gd"], "Open link"),
-                (
-                    if mac {
-                        &["⌘B", "⌘I"]
-                    } else {
-                        &["⌥B", "⌘I"]
-                    },
-                    "Bold, italic",
-                ),
-                (&["⌘L"], "Checkbox"),
-                (&["⌘↵"], "Tick it"),
-                (&["space t", "space x"], "The same in Normal"),
-                (&["⇧⌘L"], "Headings"),
-                (&["tab", "⇧tab"], "Nest list item"),
-                (&["⇧⌘C"], "Copy code block"),
-                (&["⇧⌘I"], "Format the note"),
-            ],
-        ))
-        .child(group(
-            "On a picture",
-            &[
-                (&["space", "⌘Y"], "Enlarge"),
-                (&["+", "−", "="], "Size"),
-                (&["c"], "Crop"),
-                (&["r", "f"], "Rotate, flip"),
-                (&["m"], "Mark up"),
-                (&["y", "⌘C"], "Copy as shown"),
-                (&["J", "K"], "Join a row, leave it"),
-                (&["h", "j", "k", "l"], "Along a row"),
-                (&["<", ">"], "Left, centre, right"),
-            ],
-        ));
-    row().w_full().gap(14.).child(left).child(right)
+    group(
+        "Anywhere",
+        &[
+            (&["⌘K"], "Find a note"),
+            (&["⌘0"], "Open anything"),
+            (if mac { &["⌘O"] } else { &["⌥O"] }, "Open in this tab"),
+            (&["⇧⌘K"], "Search inside notes"),
+            (&["⇧⌘P"], "Commands"),
+            (&["⌘N"], "New note"),
+            (&["⇧⌘N"], "New folder"),
+            (&["⇧⌘H"], "Home"),
+            (&["⇧⌘O"], "Open folder"),
+            (&["⇧⌘T"], "Themes"),
+            (&["⇧⌘F"], "Fonts"),
+            (&["⌘=", "⌘−", "⇧⌘0"], "Zoom in, out, not at all"),
+            (
+                if mac {
+                    &["⌃=", "⌃−"]
+                } else {
+                    &["⌥=", "⌥−"]
+                },
+                "Note text size",
+            ),
+            (
+                if mac {
+                    &["⌘\\", "⌃⌘S"]
+                } else {
+                    &["⌘\\"]
+                },
+                "Sidebar",
+            ),
+            (&["⌘,"], "Settings"),
+            (&["⇧⌘U"], "Update Hush"),
+            (&["⌘/"], "This sheet"),
+            (&[&capture], "Quick capture"),
+        ],
+    );
+
+    group(
+        "Panes",
+        &[
+            (if mac { &["⌘D"] } else { &["⌥D"] }, "Open on the right"),
+            (if mac { &["⇧⌘D"] } else { &["⌥⇧D"] }, "Open below"),
+            (&["⌃H", "⌃J", "⌃K", "⌃L"], "Move between"),
+            (
+                if mac {
+                    &["⌥⌘←", "⌥⌘→"]
+                } else {
+                    &["⌥←", "⌥→"]
+                },
+                "While typing",
+            ),
+            (&["⌘W"], "Close"),
+        ],
+    );
+
+    group(
+        "Tabs",
+        &[
+            (&["⌃tab"], "Next"),
+            (&["⌘1", "⌘9"], "Go to"),
+            (&["⌘W"], "Close"),
+        ],
+    );
+
+    group(
+        "Finder",
+        &[
+            (&["↑", "↓"], "Move"),
+            (&["↵"], "Open or create"),
+            (&["⌘P"], "Pin"),
+            (&["⌘\\"], "Preview"),
+        ],
+    );
+
+    let left = out.take();
+    group(
+        "Home",
+        &[
+            (&["j", "k"], "Move"),
+            (&["g", "G"], "First, last"),
+            (&["←", "→"], "Day by day"),
+            (&["↵"], "Open"),
+            (&["/"], "Find"),
+            (&["n"], "New note"),
+            (&["p"], "Pin"),
+            (&["d"], &trash),
+            (&["v"], "Pick several"),
+            (&["space"], "Pick, then d"),
+            (&["c"], "Compact page"),
+            (&["r"], "Rename"),
+            (&["f"], "Folders"),
+            (&["1", "9"], "Go to a folder"),
+            (&["esc"], "Up a folder"),
+            (&["tab"], "Next folder"),
+            (&["s"], "Sidebar"),
+        ],
+    );
+
+    group(
+        "Editor",
+        &[
+            (&["⌘["], "Back to all notes"),
+            (&["⌘P"], "Pin"),
+            (&["⇧⌘B"], "Note banner"),
+            (&["⇧⌘R"], "Reading mode"),
+            (&["⌘."], "Only the page"),
+            (&["i", "esc"], "Insert, Normal"),
+            (&["v", "V"], "Visual, line"),
+            (&["/", ":"], "Search, command"),
+            (&["ZZ", ":q"], "Save and close"),
+            (&["gd"], "Open link"),
+            (
+                if mac {
+                    &["⌘B", "⌘I"]
+                } else {
+                    &["⌥B", "⌘I"]
+                },
+                "Bold, italic",
+            ),
+            (&["⌘L"], "Checkbox"),
+            (&["⌘↵"], "Tick it"),
+            (&["space t", "space x"], "The same in Normal"),
+            (&["⇧⌘L"], "Headings"),
+            (&["tab", "⇧tab"], "Nest list item"),
+            (&["⇧⌘C"], "Copy code block"),
+            (&["⇧⌘I"], "Format the note"),
+        ],
+    );
+
+    group(
+        "On a picture",
+        &[
+            (&["space", "⌘Y"], "Enlarge"),
+            (&["+", "−", "="], "Size"),
+            (&["c"], "Crop"),
+            (&["r", "f"], "Rotate, flip"),
+            (&["m"], "Mark up"),
+            (&["y", "⌘C"], "Copy as shown"),
+            (&["J", "K"], "Join a row, leave it"),
+            (&["h", "j", "k", "l"], "Along a row"),
+            (&["<", ">"], "Left, centre, right"),
+        ],
+    );
+    let mut both = [left, out.take()];
+    // Leaving the search field for its list takes a keymap of one's own.
+    if let Some(keys) = leave
+        && s.settings.vim
+        && let Some(finder) = both[0].iter_mut().find(|g| g.0 == "Finder")
+    {
+        finder.1.insert(1, (vec![keys], "Normal mode".into()));
+        finder.1.insert(2, (vec!["i".into()], "Type again".into()))
+    }
+    both
+}
+fn keymap(s: &State, p: Palette) -> El {
+    let side = |groups: Vec<(&'static str, Vec<Line>)>| {
+        let mut side = col().grow(1.).flex_basis(0.).min_w(0.);
+        for (title, items) in groups {
+            let mut c = col().w_full().gap(2.).child(section(title, p));
+            for (keys, what) in items {
+                let mut caps = row().gap(4.);
+                for k in &keys {
+                    caps = caps.child(keycap(k, p))
+                }
+                c = c.child(
+                    row()
+                        .w_full()
+                        .h(28.)
+                        .px(12.)
+                        .items_center()
+                        .child(label(what, 13.5, 460., p.body).grow(1.).min_w(0.))
+                        .child(caps),
+                )
+            }
+            side = side.child(c)
+        }
+        side
+    };
+    let [left, right] = built_in(s);
+    let all = col().w_full();
+    let all = match crate::binds::yours(s, p) {
+        Some(mine) => all.child(section("Yours", p)).child(mine),
+        None => all,
+    };
+    all.child(row().w_full().gap(14.).child(side(left)).child(side(right)))
 }
 /// Unsaved text that can still go into a file of its own.
 pub fn keepable(s: &State) -> bool {
@@ -950,6 +984,12 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     }
     if kind == "capture" {
         return crate::jot::panel(s, root, p, w, h);
+    }
+    if kind == "keymaps" {
+        return crate::binds::all(s, root, p, w, h);
+    }
+    if kind == "keymap" {
+        return crate::binds::make(s, root, p, w, h);
     }
     if kind == "folder" {
         return crate::place::folders(s, root, p, w, h);

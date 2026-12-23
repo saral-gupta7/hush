@@ -4,7 +4,7 @@ default-members = [".", "sky"]
 
 [package]
 name = "hush"
-version = "2.8.0"
+version = "2.9.0"
 edition = "2024"
 license = "MIT"
 
@@ -21,6 +21,8 @@ trash = "5"
 notify = "8"
 sky = { path = "sky" }
 arboard = { version = "3", default-features = false }
+# Reads keymaps.lua. Built in, so nothing has to be installed.
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1"

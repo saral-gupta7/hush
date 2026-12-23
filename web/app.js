@@ -20,6 +20,7 @@ const VIEWS = {
   launch: "A small list opens over the note. A few letters narrow it, and the chosen note opens.",
   here: "A small search opens over the note. The chosen note takes its place in the tab.",
   split: "A second note opens beside the first, and a third below it.",
+  keymap: "In Settings a new keymap is made: a key is pressed, a note is found by a few letters, and from then on the key opens it.",
   folders: "The sidebar opens, and two folders are visited by their numbers.",
 };
 const $ = (q, from = document) => from.querySelector(q);
@@ -32,7 +33,7 @@ const make = (tag, props = {}, ...inside) => {
 const root = document.documentElement;
 root.classList.add("js");
 // A new version is a new address, so an old copy isn’t shown.
-const V = "?v=280";
+const V = "?v=290";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const narrow = matchMedia("(max-width: 820px)");
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -539,8 +540,107 @@ $("footer").addEventListener("pointermove", (e) => {
   wake();
 }, { passive: true });
 
+// The film, and a player that is its own sound: a bar for each half second, and a blue one where you are.
 const film = $("#film");
-const reel = $("video", film);
-$("#play").onclick = () => (film.showModal(), reel.play().catch(() => {}));
-film.onclose = () => reel.pause();
+const reel = $(".reel");
+const tape = $("video", reel);
+const seek = $(".sound input");
+const wave = $(".sound canvas");
+const part = $(".part");
+const clock2 = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const partAt = (s) => FILM.parts.findLast(([t]) => s >= t - 0.05)[1];
+let over = -1;
+let rolling = 0;
+const smooth = FILM.loud.map(() => 0);
+function drawWave() {
+  const k = Math.min(2, devicePixelRatio);
+  const w = wave.clientWidth;
+  const h = wave.clientHeight;
+  if (!w) return;
+  if (wave.width !== Math.round(w * k)) (wave.width = Math.round(w * k)), (wave.height = Math.round(h * k));
+  const c = wave.getContext("2d");
+  c.setTransform(k, 0, 0, k, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const n = Math.min(FILM.loud.length, Math.floor(w / 6));
+  const gap = w / n;
+  const here = (tape.currentTime / FILM.long) * n;
+  for (let i = 0; i < n; i++) {
+    const loud = Math.max(...FILM.loud.slice(Math.floor((i * FILM.loud.length) / n), Math.floor(((i + 1) * FILM.loud.length) / n))) / 100;
+    const mine = Math.floor(here) === i;
+    // The ones you point at rise to meet you.
+    const near = over < 0 ? 0 : Math.exp(-(((i + 0.5) * gap - over) ** 2) / 900);
+    const to = 3 + (h - 14) * loud * 0.8 + near * 7 + (mine ? 8 : 0);
+    smooth[i] += (to - smooth[i]) * (calm.matches ? 1 : 0.22);
+    c.globalAlpha = mine ? 1 : i < here ? 0.85 : 0.26 + near * 0.3;
+    c.fillStyle = mine ? "#7e98e8" : "#ececea";
+    c.beginPath();
+    c.roundRect((i + 0.5) * gap - 1.25, (h - smooth[i]) / 2, 2.5, smooth[i], 1.25);
+    c.fill();
+  }
+}
+const roll = () => {
+  if (!film.open) return (rolling = 0);
+  drawWave();
+  if (!seek.matches(":active")) seek.value = tape.currentTime;
+  $("time", reel).textContent = `${clock2(tape.currentTime)} / ${clock2(FILM.long)}`;
+  seek.setAttribute("aria-valuetext", `${clock2(tape.currentTime)}, ${partAt(tape.currentTime)}`);
+  rolling = requestAnimationFrame(roll);
+};
+const state = () => {
+  reel.classList.toggle("still", tape.paused);
+  $("#go").setAttribute("aria-label", tape.paused ? "Play" : "Pause");
+};
+const flip = () => {
+  if (!tape.paused) return tape.pause();
+  tape.play().catch(() => {});
+};
+const jump = (by) => (tape.currentTime = clamp(tape.currentTime + by, 0, FILM.long - 0.1));
+const hop = (by) => {
+  const i = FILM.parts.findLastIndex(([t]) => tape.currentTime >= t - 0.05);
+  tape.currentTime = FILM.parts[clamp(i + by, 0, FILM.parts.length - 1)][0];
+};
+const quiet = () => {
+  tape.muted = !tape.muted;
+  $("#mute").setAttribute("aria-pressed", !tape.muted);
+};
+const large = () => (document.fullscreenElement ? document.exitFullscreen() : reel.requestFullscreen?.().catch(() => {}));
+tape.onplay = tape.onpause = state;
+tape.onclick = $("#go").onclick = flip;
+$("#mute").onclick = quiet;
+$("#wide").onclick = large;
+$("#wide").hidden = !document.fullscreenEnabled;
+$("#shut").onclick = () => film.close();
+seek.oninput = () => (tape.currentTime = +seek.value);
+seek.onpointermove = (e) => {
+  const r = seek.getBoundingClientRect();
+  over = clamp(e.clientX - r.left, 0, r.width);
+  part.textContent = partAt((over / r.width) * FILM.long);
+  part.style.left = `${over}px`;
+  part.classList.add("on");
+};
+seek.onpointerleave = () => ((over = -1), part.classList.remove("on"));
+let idle;
+reel.onpointermove = () => {
+  reel.classList.remove("idle");
+  clearTimeout(idle);
+  idle = setTimeout(() => !tape.paused && reel.classList.add("idle"), 1800);
+};
+// Its keys are the ones hands know from other players.
+film.onkeydown = (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const act = { " ": flip, k: flip, ArrowLeft: () => jump(-5), ArrowRight: () => jump(5), j: () => jump(-5), l: () => jump(5), ArrowUp: () => hop(-1), ArrowDown: () => hop(1), m: quiet, f: large }[e.key];
+  if (!act || (e.key === " " && e.target.closest("button"))) return;
+  e.preventDefault();
+  e.stopPropagation();
+  act();
+};
+$("#play").onclick = () => {
+  film.showModal();
+  if (tape.ended) tape.currentTime = 0;
+  tape.play().catch(() => {});
+  $("#go").focus({ focusVisible: false });
+  state();
+  rolling ||= requestAnimationFrame(roll);
+};
+film.onclose = () => tape.pause();
 film.onclick = (e) => e.target === film && film.close();

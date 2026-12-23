@@ -584,7 +584,10 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
             .child(press("i", "type", p))
     } else {
         if s.settings.vim && width > 460. {
-            keys = keys.child(press("jk", "Normal", p))
+            keys = match s.keymaps.escape() {
+                Some(k) => keys.child(press(&k, "Normal", p)),
+                None => keys,
+            }
         }
         if !command {
             let other = if s.deep { "names only" } else { "inside notes" };

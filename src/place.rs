@@ -5,7 +5,7 @@ use workspace::{fuzzy, parent};
 
 /// Rows in sight before the list scrolls.
 const MOST: f32 = 6.;
-const TALL: f32 = 30.;
+pub const TALL: f32 = 30.;
 const WIDE: f32 = 440.;
 
 /// What Return does with a row.
@@ -317,10 +317,9 @@ impl State {
         tx.focus("prompt", false);
         tx.scroll_into_view(format!("fd-{}", self.cursor))
     }
-    /// Typing looks for a folder. `jk` leaves the line for the list as it does in the finder, and there
+    /// Typing looks for a folder. A keymap for Escape leaves the line for the list as it does in the finder, and there
     /// single letters work.
     pub fn folder_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
-        const QUICK: f64 = 0.35;
         let rows = self.folder_rows();
         if let Some(d) = workspace::vertical(e, self.easy) {
             let n = rows.len().max(1) as isize;
@@ -336,19 +335,22 @@ impl State {
             && let Some(k) = &letter
         {
             let now = tx.clock();
-            let quick = self.last_j.take().is_some_and(|t| now - t <= QUICK);
+            let quick = self
+                .last_j
+                .take()
+                .is_some_and(|t| now - t <= self.keymaps.quick());
             let at = self.prompt.focus;
-            if k == "k" && quick && self.prompt.text[..at].ends_with('j') {
-                self.prompt.set_selection(at - 1, at);
+            let before = self.prompt.text[..at].chars().next_back();
+            if quick && self.keymaps.escapes(&self.prompt.text[..at], k) {
+                self.prompt
+                    .set_selection(at - before.map_or(0, char::len_utf8), at);
                 self.prompt.insert("");
                 self.easy = true;
                 self.cursor = self.cursor.min(self.folder_rows().len().saturating_sub(1));
                 tx.instant();
                 return true;
             }
-            if k == "j" {
-                self.last_j = Some(now)
-            }
+            self.last_j = Some(now);
         }
         let trash = e.mods.cmd && matches!(e.key, Key::Backspace | Key::Delete);
         match (&e.key, letter.as_deref()) {
@@ -391,7 +393,7 @@ impl State {
     }
 }
 /// The line both windows are typed into.
-fn line(s: &State, hint: &str, changed: fn(&mut State, &mut Tx), p: Palette) -> El {
+pub fn line(s: &State, hint: &str, changed: fn(&mut State, &mut Tx), p: Palette) -> El {
     text_input(&s.prompt, font(14., 440.))
         .key("prompt")
         .label(hint.to_owned())
@@ -413,7 +415,7 @@ fn line(s: &State, hint: &str, changed: fn(&mut State, &mut Tx), p: Palette) -> 
         .h(18.5)
 }
 /// The window itself, over a page that is one step back.
-fn card(root: El, key: &str, p: Palette, (w, h): (f32, f32), high: f32, parts: [El; 3]) -> El {
+pub fn card(root: El, key: &str, p: Palette, (w, h): (f32, f32), high: f32, parts: [El; 3]) -> El {
     let width = WIDE.min(w - 32.);
     let rule = || el().w_full().h(1.).fill(p.line);
     let [head, body, foot] = parts;
@@ -436,10 +438,10 @@ fn card(root: El, key: &str, p: Palette, (w, h): (f32, f32), high: f32, parts: [
         .fill(p.bg.alpha(0.45));
     root.child(veil).child(lift(card, p))
 }
-fn foot() -> El {
+pub fn foot() -> El {
     row().h(32.).w_full().px(16.).gap(16.).items_center()
 }
-fn cell(key: String, name: &str, chosen: bool, p: Palette) -> El {
+pub fn cell(key: String, name: &str, chosen: bool, p: Palette) -> El {
     let r = row()
         .key(key)
         .h(TALL)
@@ -457,7 +459,7 @@ fn cell(key: String, name: &str, chosen: bool, p: Palette) -> El {
         r
     }
 }
-fn list(key: &'static str, rows: Vec<El>, high: f32) -> El {
+pub fn list(key: &'static str, rows: Vec<El>, high: f32) -> El {
     col()
         .key(key)
         .w_full()

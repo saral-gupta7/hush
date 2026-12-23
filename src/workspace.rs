@@ -21,7 +21,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     }
     s.settings.zoom = s.settings.zoom.clamp(0.7, 1.8);
     s.apply_theme();
-    s.vim = vim::Vim::load(&s.settings);
+    s.load_keymaps();
     s.model.page = "all".into();
     s.known = vault::known(&s.settings);
     if !s.settings.welcomed {
@@ -114,6 +114,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.toast = None;
         changed = true
     }
+    if s.monitor
+        .as_ref()
+        .is_some_and(|m| m.keymaps.swap(false, std::sync::atomic::Ordering::Relaxed))
+    {
+        s.check_keymaps(tx);
+        changed = true
+    }
+    changed |= s.keymaps_due(now, tx) | s.bind_due(now, tx);
+    s.keymap_steps(tx);
     if !s.action.is_empty() {
         let action = std::mem::take(&mut s.action);
         let cmd = action.split(':').next().unwrap_or("");
@@ -135,7 +144,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                         | "deep"
                         | "hush"
                         | "vim"
-                        | "sync"
                         | "counts"
                         | "tidy"
                         | "split"
@@ -330,7 +338,7 @@ fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
     rest.peek()?;
     rest.all(|re| re.is_match(content)).then_some(first)
 }
-const COMMANDS: &[(&str, &str)] = &[
+pub const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
     ("mkdir", "New folder"),
@@ -363,6 +371,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("prev-tab", "Previous tab"),
     ("checkbox", "Turn line into a checkbox"),
     ("task", "Tick the checkbox"),
+    ("save", "Save now"),
     ("format", "Format this note"),
     ("tidy", "Toggle formatting on save"),
     ("art", "Toggle art behind notes"),
@@ -392,7 +401,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("capture", "Quick capture"),
     ("reading", "Toggle reading mode"),
     ("vim", "Toggle Vim"),
-    ("sync", "Toggle Neovim sync"),
+    ("keymaps", "Your keymaps"),
     ("vault", "Open vault"),
     ("glass", "Toggle glass"),
     ("lines", "Toggle line numbers"),
@@ -494,7 +503,8 @@ impl State {
         self.model.page = "all".into();
         self.loading = true;
         if let Some(wake) = self.wake.clone() {
-            self.monitor = Some(vault::Monitor::start(self.settings.root.clone(), wake))
+            self.monitor = Some(vault::Monitor::start(self.settings.root.clone(), wake));
+            self.watch_keymaps()
         }
         self.refresh()
     }
@@ -1035,7 +1045,7 @@ impl State {
             return Some("mark-words");
         }
         match self.panel.as_str() {
-            _ if self.recording => None,
+            _ if self.recording || self.catching() => None,
             "" => match self.model.page.as_str() {
                 "editor" if !self.reading => Some("editor"),
                 "finder" => Some("query"),
@@ -1044,7 +1054,9 @@ impl State {
             },
             "theme" | "font" => Some("pick-query"),
             "capture" => Some("capture"),
-            "rename" | "new-note" | "new-folder" | "folder" => Some("prompt"),
+            "rename" | "new-note" | "new-folder" | "folder" | "keymaps" | "keymap" => {
+                Some("prompt")
+            }
             _ => None,
         }
     }
@@ -2068,10 +2080,30 @@ impl State {
                 self.vim.reset(self.settings.vim);
                 self.persist()
             }
-            "sync" => {
-                self.settings.sync = !self.settings.sync;
-                self.vim = vim::Vim::load(&self.settings);
-                self.persist()
+            "keymaps" => self.open_keymaps(tx),
+            "keymap-new" => self.bind(None, tx),
+            "keymap-file" => self.edit_keymaps(tx)?,
+            "keymap-pick" => self.bind_pick(id.parse().unwrap_or(0), tx),
+            "keymap-edit" => self.bind(id.parse().ok(), tx),
+            "open-named" => {
+                let low = id.to_lowercase();
+                let found = self
+                    .library
+                    .notes
+                    .iter()
+                    .find(|n| n.title.to_lowercase() == low);
+                match found.map(|n| n.id.clone()) {
+                    Some(id) => self.action = format!("open:{id}"),
+                    None => self.notify(format!("There is no note called {id}"), tx),
+                }
+            }
+            "undo" => {
+                self.edit.undo();
+                self.changed(tx)
+            }
+            "redo" => {
+                self.edit.redo();
+                self.changed(tx)
             }
             "counts" => {
                 self.settings.counts = !self.settings.counts;
@@ -2135,6 +2167,9 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.mapped(e, true, tx) {
+        return true;
+    }
     let e = &os::settle(s, e);
     let busy = s.cropping.is_some() || s.viewing.is_some();
     if !busy && pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
@@ -2303,10 +2338,9 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     false
 }
-/// Vim in the search field: `jk` typed quickly leaves the text for the results, which then move with
+/// Vim in the search field: a keymap for Escape, such as `jk`, leaves the text for the results, which then move with
 /// the usual keys. `i` goes back to typing.
 fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
-    const QUICK: f64 = 0.35;
     let list = if s.finding { "entry" } else { "match" };
     let half = match (&e.key, e.mods.ctrl && !e.mods.cmd) {
         (Key::Text(t), true) if t == "d" => 8,
@@ -2331,10 +2365,15 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     };
     if !s.easy {
         let now = tx.clock();
-        let quick = s.last_j.take().is_some_and(|t| now - t <= QUICK);
+        let quick = s
+            .last_j
+            .take()
+            .is_some_and(|t| now - t <= s.keymaps.quick());
         let at = s.search.focus;
-        if key == "k" && quick && s.search.text[..at].ends_with('j') {
-            s.search.set_selection(at - 1, at);
+        let before = s.search.text[..at].chars().next_back();
+        if quick && s.keymaps.escapes(&s.search.text[..at], key) {
+            s.search
+                .set_selection(at - before.map_or(0, char::len_utf8), at);
             s.search.insert("");
             s.model.query = s.search.text.clone();
             s.refresh();
@@ -2342,9 +2381,7 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             tx.instant();
             return true;
         }
-        if key == "j" {
-            s.last_j = Some(now)
-        }
+        s.last_j = Some(now);
         return false;
     }
     let at = s.selected.unwrap_or(0);
@@ -2362,6 +2399,12 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.catching() {
+        return s.catch(e, tx);
+    }
+    if s.mapped(e, false, tx) {
+        return true;
+    }
     let e = &os::settle(s, e);
     let key = &e.key;
     // Letters typed on a picture are words, not shortcuts.
@@ -2439,6 +2482,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "theme" | "font" => return picker_keys(s, e, tx),
         "more" => return settings_keys(s, e, tx),
         "folder" => return s.folder_key(e, tx),
+        "keymaps" => return s.keymaps_key(e, tx),
+        "keymap" => return s.bind_key(e, tx),
         "new-note" | "new-folder" => return s.place_key(e, tx),
         "outline" | "links" => return list_keys(s, e, tx),
         "banner" => return s.banner_key(e, tx),

@@ -1025,7 +1025,7 @@ fn statusline(s: &State, p: Palette, w: f32, h: f32) -> El {
                 .fill(mode_color(mode, p))
                 .child(label(name, 11.5, 620., p.bg)),
         );
-        let pending = s.vim.pending();
+        let pending = s.vim.pending() + &s.keymaps.pending();
         if !pending.is_empty() {
             bar = bar.child(code(pending, 12.5, p.ink).pl(4.))
         }

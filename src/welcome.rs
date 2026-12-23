@@ -238,7 +238,7 @@ impl State {
         }
     }
     fn finish(&mut self) {
-        self.vim = vim::Vim::load(&self.settings);
+        self.vim = vim::Vim::default();
         if self.demo {
             self.model.page = "all".into();
             return self.refresh();
@@ -491,7 +491,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 s,
                 1,
                 "With Vim keys",
-                "Modes, motions and your Neovim mappings",
+                "Modes, motions and macros",
                 p,
             ))
     }
