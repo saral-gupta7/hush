@@ -78,7 +78,7 @@ pub fn nvim() -> PathBuf {
 }
 /// The keys for quick capture until others are chosen.
 pub fn capture() -> &'static str {
-    if HERE == Os::Mac {
+    if mac() {
         "cmd+shift+space"
     } else {
         "ctrl+shift+space"

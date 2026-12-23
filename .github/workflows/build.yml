@@ -1,0 +1,102 @@
+# Checks Hush on macOS, Windows and Linux, and packs it for the last two. The packages are installed and
+# started here as people would, before anybody gets them.
+name: Build
+on:
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  RUNE: 1e5d03304502a6ab1e0d1896f06fcc160400852f
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: mac }
+          - { os: windows-latest, name: windows }
+          # Built on an old release so that it runs on newer ones.
+          - { os: ubuntu-22.04, name: linux-x86_64, deb: amd64 }
+          - { os: ubuntu-22.04-arm, name: linux-aarch64, deb: arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/rune*
+            target
+          key: ${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: ${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}-
+      - name: Toolchain
+        run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy rustfmt
+      - name: Libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-dev libwayland-dev libxkbcommon-x11-0 mesa-vulkan-drivers libvulkan1 xvfb openbox xdotool imagemagick dbus-x11 desktop-file-utils
+      - name: Check
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked --workspace
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        run: |
+          command -v rune || cargo install --locked --git https://github.com/anomalyco/rune --rev "$RUNE" rune-cli
+          rune bundle --format win-zip --format win-setup --out-dir dist
+          ls -l dist
+          mkdir out
+          mv dist/*-setup.exe out/Hush-Setup.exe
+          mv dist/*.zip out/Hush-windows-x86_64.zip
+      - name: Install it, start it and remove it on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./Scripts/try_windows.ps1
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          command -v rune || cargo install --locked --git https://github.com/anomalyco/rune --rev "$RUNE" rune-cli
+          arch="$(uname -m)"
+          get() { curl -fsSL --retry 3 -o "$RUNNER_TEMP/$1" "$2" && echo "$3  $RUNNER_TEMP/$1" | sha256sum -c && chmod +x "$RUNNER_TEMP/$1"; }
+          if [ "$arch" = x86_64 ]; then
+            tool=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+            run=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          else
+            tool=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+            run=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+          fi
+          get appimagetool "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$arch.AppImage" "$tool"
+          get runtime "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch" "$run"
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          rune bundle --format deb --format tar-gz --format appimage --out-dir dist \
+            --appimagetool "$RUNNER_TEMP/appimagetool" --appimage-runtime-file "$RUNNER_TEMP/runtime"
+          ls -l dist
+          mkdir out
+          mv dist/*.AppImage "out/Hush-$arch.AppImage"
+          mv dist/*.tar.gz "out/Hush-linux-$arch.tar.gz"
+          # The libraries it opens while it runs, which the package has to ask for by itself.
+          dpkg-deb -R dist/*.deb deb
+          sed -i '/^Architecture/a Depends: libc6 (>= 2.35), libxkbcommon0, libwayland-client0, libxkbcommon-x11-0\nRecommends: mesa-vulkan-drivers, xdg-desktop-portal, curl\nHomepage: https://hush.srlgpta.xyz' deb/DEBIAN/control
+          sed -i 's/^Description: .*/Description: A quiet place to write\n Notes in plain Markdown files, with Vim keys and nothing in the way./' deb/DEBIAN/control
+          dpkg-deb --root-owner-group -b deb "out/hush_${{ matrix.deb }}.deb"
+      - name: Install it, start it and remove it on Linux
+        if: runner.os == 'Linux'
+        run: Scripts/try_linux.sh out/hush_*.deb out/Hush-*.AppImage
+      - uses: actions/upload-artifact@v4
+        if: matrix.name != 'mac'
+        with:
+          name: hush-${{ matrix.name }}
+          path: out/
+          if-no-files-found: error

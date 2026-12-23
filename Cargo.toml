@@ -42,6 +42,7 @@ rune-update = { git = "https://github.com/anomalyco/rune", default-features = fa
 name = "Hush"
 id = "xyz.srlgpta.hush"
 icon = "Scripts/icons/hush.png"
+copyright = "Saral Gupta <saral-gupta7@users.noreply.github.com>"
 publisher = "CN=Saral Gupta"
 category = "Office;TextEditor"
 file_types = ["md:text/markdown::Editor", "markdown:text/markdown::Editor"]
