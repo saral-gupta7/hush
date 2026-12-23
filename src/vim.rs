@@ -1651,6 +1651,17 @@ impl Vim {
             "e" | "edit" | "find" | "tabe" | "tabedit" | "tabnew" if !arg.is_empty() => {
                 *act = format!("find:{arg}")
             }
+            "se" | "set" => {
+                // `m` has lost a `!` at its end, which is how Vim turns an option over.
+                let flip = cmd.trim_end().ends_with('!');
+                *act = match arg.trim_end_matches('!') {
+                    "nu" | "number" if flip => "lines".into(),
+                    "invnu" | "invnumber" => "lines".into(),
+                    "nu" | "number" => "lines:on".into(),
+                    "nonu" | "nonumber" => "lines:off".into(),
+                    other => format!("say:Not an option here: {other}"),
+                }
+            }
             name => {
                 *act = match name {
                     "w" | "write" | "wa" | "up" => "save",

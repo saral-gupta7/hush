@@ -28,6 +28,10 @@ pub struct Settings {
     pub sync: bool,
     pub nvim: PathBuf,
     pub glass: bool,
+    /// How much of the desktop comes through it, from 0 to 100.
+    pub clear: f32,
+    /// Numbers beside the lines of a note.
+    pub lines: bool,
     /// Springs, fades and glides.
     pub motion: bool,
     /// Home's notes as a tight list of names.
@@ -46,6 +50,8 @@ pub struct Settings {
     pub font: String,
     /// What is over home: the theme's `art`, a picture of your own as `file:` and its name, or `none`.
     pub banner: String,
+    /// How a banner ends: one of `pictures::EDGES`.
+    pub edge: String,
     /// Per-note banners, keyed by the note's absolute path.
     pub banners: HashMap<String, String>,
     /// How banners that were moved sit in their strip, by note path or `home`.
@@ -88,6 +94,8 @@ impl Default for Settings {
             sync: true,
             nvim: home().join(".config/nvim"),
             glass: false,
+            clear: 45.,
+            lines: false,
             motion: true,
             compact: false,
             soften: true,
@@ -97,6 +105,7 @@ impl Default for Settings {
             welcomed: false,
             font: "Geist".into(),
             banner: "art".into(),
+            edge: "fade".into(),
             banners: HashMap::new(),
             frames: HashMap::new(),
             jot: PathBuf::new(),
@@ -563,6 +572,8 @@ pub struct Library {
     pub notes: Vec<Note>,
     pub folders: Vec<String>,
     pub skipped: usize,
+    /// Files that aren't notes.
+    others: usize,
     /// Every picture in the vault by its file name, for links that give only that.
     pub pictures: HashMap<String, PathBuf>,
 }
@@ -595,16 +606,19 @@ impl Library {
             if ent.file_name().to_string_lossy().starts_with('.') || ft.is_symlink() {
                 continue;
             }
+            if !ft.is_dir() && !is_note(&path) {
+                self.others += 1
+            }
             if ft.is_dir() {
-                // Only folders that hold Markdown somewhere inside are listed.
-                let notes = self.notes.len();
+                // Folders with Markdown somewhere inside are listed, and those that hold nothing yet.
+                let (notes, others) = (self.notes.len(), self.others);
                 let at = self.folders.len();
                 self.folders
                     .push(path.strip_prefix(root).unwrap().to_string_lossy().into());
                 if self.scan(root, &path, cache).is_err() {
                     self.skipped += 1
                 }
-                if self.notes.len() == notes {
+                if self.notes.len() == notes && self.others > others {
                     self.folders.truncate(at)
                 }
             } else if ft.is_file()

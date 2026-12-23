@@ -129,6 +129,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 && !matches!(
                     cmd,
                     "glass"
+                        | "lines"
                         | "motion"
                         | "inside"
                         | "deep"
@@ -332,6 +333,7 @@ fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
 const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
     ("new", "New note"),
+    ("mkdir", "New folder"),
     ("launch", "Open anything"),
     ("here", "Open a note in this tab"),
     ("today", "Today’s note"),
@@ -343,11 +345,12 @@ const COMMANDS: &[(&str, &str)] = &[
     ("theme", "Change theme"),
     ("font", "Change font"),
     ("folder", "Folders"),
-    ("banner", "Put a picture on home"),
-    ("no-banner", "Remove home’s picture"),
-    ("note-banner", "Put a picture on this note"),
-    ("no-note-banner", "Remove this note’s picture"),
-    ("frame", "Move or resize the picture"),
+    ("banner-menu", "Banner on this page"),
+    ("banner", "Change home’s banner"),
+    ("no-banner", "Remove home’s banner"),
+    ("note-banner", "Change this note’s banner"),
+    ("no-note-banner", "Remove this note’s banner"),
+    ("frame", "Move or resize the banner"),
     ("zoom-in", "Zoom in"),
     ("zoom-out", "Zoom out"),
     ("zoom-reset", "Actual size"),
@@ -363,7 +366,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("format", "Format this note"),
     ("tidy", "Toggle formatting on save"),
     ("art", "Toggle art behind notes"),
-    ("home-art", "Toggle the picture on home"),
+    ("home-art", "Toggle the banner on home"),
     ("weather", "Toggle weather on home"),
     ("blink", "Toggle the blinking cursor"),
     ("motion", "Toggle animations"),
@@ -392,6 +395,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("sync", "Toggle Neovim sync"),
     ("vault", "Open vault"),
     ("glass", "Toggle glass"),
+    ("lines", "Toggle line numbers"),
     ("keys", "Keyboard shortcuts"),
     ("more", "Settings"),
 ];
@@ -1034,7 +1038,7 @@ impl State {
             },
             "theme" | "font" => Some("pick-query"),
             "capture" => Some("capture"),
-            "rename" | "mkdir" => Some("prompt"),
+            "rename" | "new-note" | "new-folder" | "folder" => Some("prompt"),
             _ => None,
         }
     }
@@ -1126,16 +1130,23 @@ impl State {
             _ => {}
         }
     }
-    pub(crate) fn new_note(&mut self, name: &str, body: &str, tx: &mut Tx) -> std::io::Result<()> {
+    pub(crate) fn new_note(
+        &mut self,
+        folder: &str,
+        name: &str,
+        body: &str,
+        tx: &mut Tx,
+    ) -> std::io::Result<()> {
         let n = if self.demo {
             Note {
                 id: "example".into(),
                 title: name.into(),
+                folder: folder.into(),
                 content: body.into(),
                 ..Default::default()
             }
         } else {
-            vault::create(&self.settings.root, &self.model.folder, name, body)?
+            vault::create(&self.settings.root, folder, name, body)?
         };
         self.last_write = Some(std::time::Instant::now());
         self.library.notes.push(n.clone());
@@ -1149,10 +1160,9 @@ impl State {
         self.vim.reset(false);
         self.edit.set_caret(body.lines().next().unwrap_or("").len());
         self.edit.clear_history();
-        let place = if self.model.folder.is_empty() {
-            "your vault".to_owned()
-        } else {
-            self.model.folder.clone()
+        let place = match folder {
+            "" => self.vault_name(),
+            folder => folder.to_owned(),
         };
         self.notify(format!("New note in {place}"), tx);
         Ok(())
@@ -1341,9 +1351,48 @@ impl State {
                 tx.scroll_key_to("cursor", 110.)
             }
             "banner" => self.pick_banner(true, tx),
-            // The one a note has is moved. Settings can swap it for another.
-            "note-banner" if self.note_banner().is_some() && self.panel.is_empty() => {
-                self.begin_framing()
+            // What can be done with the banner on screen, or a first one for the page.
+            "banner-menu" => {
+                if self.panel == "banner" {
+                    self.panel.clear()
+                } else if self.own_banner_here() {
+                    self.end_framing(true);
+                    self.panel = "banner".into();
+                    self.cursor = 0
+                } else {
+                    self.pick_banner(self.base() != "editor", tx)
+                }
+            }
+            "banner-change" => {
+                self.panel.clear();
+                self.pick_banner(self.base() != "editor", tx)
+            }
+            "banner-remove" => {
+                self.panel.clear();
+                self.end_framing(true);
+                let home = self.base() != "editor";
+                self.dispatch(if home { "no-banner" } else { "no-note-banner" }, tx)?;
+                self.notify("Banner removed", tx)
+            }
+            "edge" => {
+                let all = pictures::EDGES;
+                let i = all.iter().position(|e| e.0 == self.settings.edge);
+                let step = if id == "-1" { all.len() - 1 } else { 1 };
+                self.settings.edge = all[(i.unwrap_or(0) + step) % all.len()].0.into();
+                self.persist()
+            }
+            "clear" => {
+                let step = if id == "-1" { -5. } else { 5. };
+                self.settings.clear = (self.settings.clear + step).clamp(0., 100.);
+                self.persist()
+            }
+            "lines" => {
+                self.settings.lines = match id {
+                    "on" => true,
+                    "off" => false,
+                    _ => !self.settings.lines,
+                };
+                self.persist()
             }
             "note-banner" => self.pick_banner(false, tx),
             "no-banner" | "no-note-banner" => {
@@ -1369,7 +1418,7 @@ impl State {
                     self.begin_framing()
                 } else {
                     self.panel.clear();
-                    self.notify("There is no picture here to move", tx)
+                    self.notify("There is no banner here to move", tx)
                 }
             }
             "crop" if self.model.page == "editor" => {
@@ -1593,7 +1642,7 @@ impl State {
                 let text = self.edit.text.clone();
                 self.panel.clear();
                 self.model.folder.clear();
-                self.new_note("Restored note", &text, tx)?
+                self.new_note("", "Restored note", &text, tx)?
             }
             "delete-note" => {
                 if let Some(n) = self.chosen() {
@@ -1731,22 +1780,28 @@ impl State {
                     self.goto("editor", tx)
                 }
             }
+            // Return on a search without results makes the note at once. ⌘N asks where first.
             "new" | "create" => {
-                if self.model.query.starts_with('>') {
+                let searched = self.model.page == "finder" || self.finding;
+                if searched && self.model.query.starts_with('>') {
                     return Ok(());
                 }
-                let title = if (self.model.page == "finder" || self.finding)
-                    && !self.model.query.starts_with('>')
-                    && (cmd == "create" || self.model.notes.is_empty())
-                {
+                let title = if searched && (cmd == "create" || self.model.notes.is_empty()) {
                     self.model.query.trim().to_owned()
                 } else {
                     String::new()
                 };
+                if cmd == "new" {
+                    self.ask_place(false, &title, tx);
+                    return Ok(());
+                }
                 // A note begun in a new pane belongs there.
                 self.fill_split("new");
-                self.new_note(&title, &format!("# {title}\n\n"), tx)?
+                let at = self.model.folder.clone();
+                self.new_note(&at, &title, &format!("# {title}\n\n"), tx)?
             }
+            "mkdir" => self.ask_place(true, id, tx),
+            "place-pick" => self.place_pick(id.parse().unwrap_or(0), tx)?,
             "pinNote" | "pin" => {
                 let id = if cmd == "pin" {
                     self.current.as_ref().map(|n| n.id.as_str()).unwrap_or("")
@@ -1787,7 +1842,8 @@ impl State {
                 {
                     self.model.folder.clear()
                 }
-                self.new_note("Recovered note", &self.edit.text.clone(), tx)?;
+                let at = self.model.folder.clone();
+                self.new_note(&at, "Recovered note", &self.edit.text.clone(), tx)?;
                 self.dirty = None;
                 self.error.clear()
             }
@@ -1840,15 +1896,7 @@ impl State {
                 self.panel = cmd.into();
                 self.cursor = 0
             }
-            "folder" => {
-                self.panel = cmd.into();
-                self.cursor = self
-                    .library
-                    .folders
-                    .iter()
-                    .position(|f| *f == self.model.folder)
-                    .map_or(0, |i| i + 1)
-            }
+            "folder" => self.open_folders(tx),
             "delete" => {
                 if let Some(n) = &self.current {
                     self.target = Some((false, n.id.clone()));
@@ -1905,21 +1953,20 @@ impl State {
                 self.title.set_selection(0, self.title.text.len());
                 tx.focus("title", false)
             }
-            "rename" | "rename-note" | "mkdir" => {
+            "rename" | "rename-note" => {
                 // From home it is the chosen note, whether or not it is open.
                 let id = match cmd {
                     "rename" => self.current.as_ref(),
-                    "rename-note" => self.chosen().filter(|n| !n.id.starts_with(':')),
-                    _ => None,
+                    _ => self.chosen().filter(|n| !n.id.starts_with(':')),
                 }
                 .map(|n| n.id.clone());
-                if cmd != "mkdir" && id.is_none() {
+                if id.is_none() {
                     return Ok(());
                 }
                 let name = id.as_deref().unwrap_or("");
                 let name = name.rsplit('/').next().unwrap().trim_end_matches(".md");
                 self.prompt = TextEdit::new(name);
-                self.panel = if cmd == "mkdir" { cmd } else { "rename" }.into();
+                self.panel = "rename".into();
                 self.target = id.map(|id| (false, id));
                 self.prompt.set_selection(0, self.prompt.text.len());
                 tx.focus("prompt", false)
@@ -1931,13 +1978,6 @@ impl State {
                 }
                 let name = self.prompt.text.trim();
                 match self.panel.as_str() {
-                    "mkdir" if !name.is_empty() => {
-                        let path = vault::folder(&self.settings.root, &self.model.folder, name)?;
-                        self.library.folders.push(path.clone());
-                        self.last_write = Some(std::time::Instant::now());
-                        self.model.folder = path;
-                        self.goto("all", tx)
-                    }
                     "rename" if !name.is_empty() => {
                         let name = name.to_owned();
                         let Some((_, id)) = self.target.take() else {
@@ -2154,14 +2194,14 @@ fn list_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     true
 }
-fn text_key(e: &KeyEvent) -> Option<&str> {
+pub fn text_key(e: &KeyEvent) -> Option<&str> {
     match &e.key {
         Key::Text(t) if !e.mods.cmd && !e.mods.ctrl && !e.mods.alt => Some(t.as_str()),
         _ => None,
     }
 }
 /// Up/Down plus the Vim and Emacs chords pickers accept.
-fn vertical(e: &KeyEvent, bare_jk: bool) -> Option<isize> {
+pub fn vertical(e: &KeyEvent, bare_jk: bool) -> Option<isize> {
     match &e.key {
         Key::Down => Some(1),
         Key::Up => Some(-1),
@@ -2203,33 +2243,6 @@ fn picker_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     true
 }
-/// The folder picker: All, then every folder. Moves, opens, creates and deletes.
-fn folder_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
-    let len = s.library.folders.len() + 1;
-    if e.key == Key::Escape {
-        s.act("close");
-        return true;
-    }
-    if let Some(d) = vertical(e, true) {
-        s.cursor = (s.cursor as isize + d).rem_euclid(len as isize) as usize;
-        tx.instant();
-        tx.scroll_into_view(format!("fd-{}", s.cursor));
-        return true;
-    }
-    let folder = s
-        .cursor
-        .checked_sub(1)
-        .and_then(|i| s.library.folders.get(i))
-        .cloned()
-        .unwrap_or_default();
-    match (&e.key, text_key(e)) {
-        (Key::Enter, _) | (_, Some("l" | "o")) => s.act(&format!("filter:{folder}")),
-        (_, Some("d")) if !folder.is_empty() => s.act(&format!("delete-folder:{folder}")),
-        (_, Some("n")) => s.act("mkdir"),
-        _ => return false,
-    }
-    true
-}
 fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let rows = crate::panels::setting_rows(s);
     if e.key == Key::Escape || e.is_command(',') {
@@ -2259,7 +2272,9 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "jot-to" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
+            "jot-to" | "edge" | "clear" => {
+                s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 }))
+            }
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
             "zoom" => s.act(if side > 0 { "zoom-in" } else { "zoom-out" }),
             _ => return false,
@@ -2268,7 +2283,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if e.key == Key::Enter || text_key(e) == Some(" ") {
         match row {
-            "themes" | "size" | "zoom" => {}
+            "themes" | "size" | "zoom" | "clear" => {}
             // Return opens the folder dialog; the arrows go through the vault's own folders.
             "jot-to" => s.act("jot-pick"),
             _ => s.act(row),
@@ -2398,8 +2413,10 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "" => {}
         "theme" | "font" => return picker_keys(s, e, tx),
         "more" => return settings_keys(s, e, tx),
-        "folder" => return folder_keys(s, e, tx),
+        "folder" => return s.folder_key(e, tx),
+        "new-note" | "new-folder" => return s.place_key(e, tx),
         "outline" | "links" => return list_keys(s, e, tx),
+        "banner" => return s.banner_key(e, tx),
         "delete" | "gone" if *key == Key::Enter || text_key(e) == Some("y") => {
             s.act(if s.panel == "delete" {
                 "confirm"
@@ -2496,7 +2513,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if e.is_command('.') && editor {
         "hush"
     } else if e.is_command('b') && shift {
-        "note-banner"
+        "banner-menu"
     } else if matches!(size_key, "=" | "+") {
         if whole { "zoom-in" } else { "larger" }
     } else if matches!(size_key, "-" | "_") {
@@ -2506,7 +2523,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     } else if size_key == "0" {
         if whole { "launch" } else { "reset-size" }
     } else if e.is_command('n') {
-        "new"
+        if shift { "mkdir" } else { "new" }
     } else if e.mods.ctrl && (e.is_command('s') || held && size_key == "s") {
         "sidebar"
     } else if e.is_command('s') {
@@ -2547,7 +2564,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if s.selected.is_some() {
             "open"
         } else if finder || finding {
-            "new"
+            "create"
         } else {
             return false;
         }

@@ -9,6 +9,7 @@ mod meter;
 mod panels;
 mod panes;
 mod pictures;
+mod place;
 mod quiet;
 mod rows;
 mod shots;
@@ -164,6 +165,8 @@ struct Palette {
     match_color: Color,
     light: bool,
     glass: bool,
+    /// How solid the page is over the desktop, with glass on.
+    veil: f32,
     /// Drawing on the card beside the sidebar.
     framed: bool,
 }
@@ -203,6 +206,7 @@ impl Model {
             match_color: c(6, "#e6b566", "#a35a00"),
             light: self.light,
             glass,
+            veil: 1.,
             framed: false,
         }
     }
@@ -230,6 +234,8 @@ pub struct State {
     passed: bool,
     search: TextEdit,
     prompt: TextEdit,
+    /// The folder a new note or folder will be in, while that is being asked.
+    place: String,
     capture: TextEdit,
     /// Query and highlighted row of the theme and font pickers.
     pick_query: TextEdit,
@@ -365,7 +371,14 @@ impl State {
         }
     }
     fn palette(&self) -> Palette {
-        self.model.palette(self.settings.glass)
+        let p = self.model.palette(self.settings.glass);
+        let clear = self.settings.clear.clamp(0., 100.) * 0.01;
+        // Paper needs a little more of itself than ink does, for words to stay easy to read.
+        let least = if p.light { 0.24 } else { 0.14 };
+        Palette {
+            veil: 0.97 - (0.97 - least) * clear,
+            ..p
+        }
     }
     /// The page drawn under the finder.
     fn base(&self) -> &str {
@@ -517,6 +530,26 @@ impl State {
         key
     }
 }
+impl State {
+    /// The sample note under a photograph that ends in one of the banner's edges.
+    fn edge(edge: &str) -> Self {
+        let mut s = Self::demo();
+        s.demo_editor();
+        let key = s.sample_banner();
+        if let Some(px) = worlds::photo("railway") {
+            s.pics.put(&vault::banners().join("sample.png"), true, px)
+        }
+        s.settings.frames.insert(
+            key,
+            pictures::Frame {
+                height: 220.,
+                ..Default::default()
+            },
+        );
+        s.settings.edge = edge.into();
+        s
+    }
+}
 fn font(size: f32, weight: f32) -> tok::TextStyle {
     tok::TextStyle {
         size,
@@ -630,7 +663,7 @@ fn backdrop(e: El, p: Palette) -> El {
         // The native view replaces its own element's fill, so the tint is a layer above it.
         let layer = |key| el().key(key).absolute(0., 0.).w_full().h_full();
         e.child(layer("glass").system_material(rune::SystemMaterial::Popover))
-            .child(layer("tint").fill(p.bg.alpha(if p.light { 0.88 } else { 0.84 })))
+            .child(layer("tint").fill(p.bg.alpha(p.veil)))
     } else {
         e.fill(p.bg)
     }
@@ -1649,6 +1682,62 @@ pub fn spec() -> AppSpec<State> {
                 s.refresh();
                 s.panel = "folder".into();
                 s.cursor = 2
+            }),
+            // Asking where a new note goes, before anything is typed and after.
+            ("ask", |s| {
+                *s = State::demo();
+                s.library.folders.push("Travel/Japan".into());
+                s.demo_editor();
+                s.place = "Travel".into();
+                s.panel = "new-note".into()
+            }),
+            ("ask-typed", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.prompt = TextEdit::new("jo");
+                s.prompt.set_caret(2);
+                s.panel = "new-note".into()
+            }),
+            ("ask-folder", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.place = "Travel".into();
+                s.prompt = TextEdit::new("Kyoto");
+                s.prompt.set_caret(5);
+                s.panel = "new-folder".into()
+            }),
+            ("folders-find", |s| {
+                *s = State::demo();
+                s.model.page = "all".into();
+                s.refresh();
+                s.prompt = TextEdit::new("r");
+                s.prompt.set_caret(1);
+                s.panel = "folder".into()
+            }),
+            // Line numbers, and a banner with each of its lower edges.
+            ("numbers", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.settings.lines = true
+            }),
+            ("numbers-table", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.settings.lines = true;
+                s.edit = TextEdit::new(TABLES);
+                s.edit.set_caret(TABLES.len() - 4)
+            }),
+            ("edge-fade", |s| *s = State::edge("fade")),
+            ("edge-mist", |s| *s = State::edge("mist")),
+            ("edge-halo", |s| *s = State::edge("halo")),
+            ("edge-dots", |s| *s = State::edge("dots")),
+            ("edge-blinds", |s| *s = State::edge("blinds")),
+            ("edge-menu", |s| {
+                *s = State::edge("fade");
+                s.panel = "banner".into();
+                s.cursor = 1
             }),
             ("trash", |s| {
                 *s = State::demo();

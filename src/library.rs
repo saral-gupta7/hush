@@ -2,7 +2,7 @@
 use super::*;
 
 /// Text with the matched letters picked out.
-fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Palette) -> El {
+pub fn marked(text: &str, at: &[[usize; 2]], size: f32, weight: f32, c: Color, p: Palette) -> El {
     let spans = at
         .iter()
         .filter(|[a, b]| text.get(*a..*b).is_some())
@@ -266,11 +266,28 @@ pub fn banner(s: &State, w: f32, h: f32, p: Palette, note: bool) -> Option<El> {
         .key("banner")
         .absolute(0., 0.)
         .size(w, h)
-        .child(pictures::crop(&px, s.frame(&key), w, h));
+        .hover_group()
+        .child(pictures::edged(
+            &px,
+            s.frame(&key),
+            &s.settings.edge,
+            (w, h),
+            p,
+        ));
     Some(if s.framing.as_ref().is_some_and(|f| f.key == key) {
         e.child(pictures::framing(s, &px, w, h, p))
     } else {
-        e
+        // Over home the bar lies on the picture, so the button stands under it.
+        let top = if note {
+            10.
+        } else {
+            44. / s.settings.zoom + 6.
+        };
+        e.child(
+            pictures::handle(p)
+                .absolute(w - 28. - 14., top)
+                .group_opacity(0.6, 1.),
+        )
     })
 }
 impl State {
@@ -539,6 +556,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let art = s
         .sky_height(w, h, bar)
         .and_then(|tall| Some((worlds::over_home(s, w, tall, bar, p)?, tall)));
+    let soft = s.settings.edge != "straight";
     let mut page = col().w_full().h_full().pb(editor::LOW + GAP);
     let mut top = bar + if tight { 22. } else { 44. };
     let over = art.is_some();
@@ -547,6 +565,9 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         // The title begins where the picture has all but gone.
         top = tall
             + match (s.home_banner().is_some(), tight) {
+                // One that melts away leaves enough air of its own.
+                (true, false) if soft => 6.,
+                (true, true) if soft => 0.,
                 (true, false) => 26.,
                 (true, true) => 16.,
                 (_, true) => 0.,

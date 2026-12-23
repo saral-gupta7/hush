@@ -130,6 +130,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
     let Some(look) = &j.look else { return el() };
     let [bg, pop, ink, body, soft, accent] = look.colors;
     let p = Palette {
+        veil: 1.,
         bg,
         pop,
         chrome: pop,

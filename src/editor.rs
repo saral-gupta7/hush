@@ -1183,6 +1183,50 @@ impl State {
         }
     }
 }
+/// Numbers in the margin: small and faint, with the cursor's line in the ink of the text. Each hangs on
+/// the first row of its line, so wrapped lines and pictures keep one number.
+fn numbers(
+    mut body: El,
+    src: &str,
+    at: usize,
+    size: f32,
+    tables: &[Range<usize>],
+    p: Palette,
+) -> El {
+    const WIDE: f32 = 40.;
+    let mut start = 0;
+    for (i, line) in src.split('\n').enumerate() {
+        let end = start + line.len();
+        let on = (start..=end).contains(&at);
+        // A table drawn as one has no lines of its own.
+        let drawn = tables.iter().any(|t| t.contains(&start));
+        if !drawn {
+            let level = line.bytes().take_while(|b| *b == b'#').count();
+            let k = match level {
+                1 if i == 0 => TITLE,
+                1..=6 if line[level..].starts_with(' ') => heading_scale(level),
+                _ => 1.,
+            };
+            let tall = size * 1.6 * k;
+            let ink = if on { p.body } else { p.soft.alpha(0.45) };
+            body = body.line_widget(
+                start,
+                0.01,
+                el().child(
+                    row()
+                        .absolute(-WIDE - 22., -tall)
+                        .size(WIDE, tall)
+                        .justify_end()
+                        .items_center()
+                        .inert()
+                        .child(code((i + 1).to_string(), size * 0.7, ink)),
+                ),
+            )
+        }
+        start = end + 1
+    }
+    body
+}
 fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let Leaf {
         uid,
@@ -1197,7 +1241,11 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let reading = s.reading || !live;
     let size = s.settings.size;
     // Equal margins left and right, the column never wider than the window allows.
-    let gutter = if w < 640. { 28. } else { 56. };
+    let gutter = match (w < 640., s.settings.lines) {
+        (true, false) => 28.,
+        (true, true) => 48.,
+        _ => 56.,
+    };
     let width = s.settings.width.min(w - gutter * 2.);
     if live {
         s.column.set(width)
@@ -1305,7 +1353,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     }
     let codes = std::mem::take(&mut md.codes);
     // A table is drawn as one, unless the cursor or the selection is in it.
-    let mut tables = vec![];
+    let (mut tables, mut drawn) = (vec![], vec![]);
     for r in std::mem::take(&mut md.tables) {
         let (lo, hi) = s.edit.range();
         if !reading && lo <= r.end && hi >= r.start {
@@ -1322,6 +1370,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             r.start.saturating_sub(1)
         };
         md.hidden.push(from..r.end);
+        drawn.push(r);
         tables.push((from, table, high))
     }
     let mut body = if reading {
@@ -1383,6 +1432,9 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         body = body.text_highlight(
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
+    }
+    if s.settings.lines && !reading {
+        body = numbers(body, src, s.edit.focus, size, &drawn, p)
     }
     for (first, words) in codes.into_iter().filter(|_| live) {
         let copy = copy_code(first.start, src[words].to_owned(), p);
@@ -1674,7 +1726,11 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
             w,
             h: tall,
             top: if s.banner_shown() {
-                high + 36.
+                high + if s.settings.edge == "straight" {
+                    36.
+                } else {
+                    12.
+                }
             } else if pictured {
                 60.
             } else {
