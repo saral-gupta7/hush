@@ -217,7 +217,7 @@ impl State {
         self.fill_split("new");
         self.new_note(&folder, name, &format!("# {name}\n\n"), tx)?;
         // It has its name already, so the writing starts under it.
-        if name != "Untitled" {
+        if !name.trim().is_empty() {
             self.edit.set_caret(self.edit.text.len())
         }
         Ok(())

@@ -1805,7 +1805,7 @@ impl State {
                 self.fill_split("new");
                 let at = self.model.folder.clone();
                 self.new_note(&at, &title, &format!("# {title}\n\n"), tx)?;
-                if title != "Untitled" {
+                if !title.is_empty() {
                     self.edit.set_caret(self.edit.text.len())
                 }
             }
