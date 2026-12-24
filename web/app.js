@@ -493,17 +493,16 @@ $(".copy").onclick = (e) => {
   navigator.clipboard.writeText($("#p-mac pre code").textContent).then(() => done("Copied"), () => done("Couldn’t copy"));
 };
 
-// Downloads and stars, as GitHub counts them. Says nothing until there is something to say.
+// How many people have downloaded it, each counted once, and its stars. Says nothing until there is something to say.
 const API = "https://api.github.com/repos/saral-gupta7/hush";
-const ask = (path) => fetch(API + path).then((r) => (r.ok ? r.json() : Promise.reject()));
-ask("/releases?per_page=100").then((all) => {
-  const n = all.flatMap((r) => r.assets).reduce((sum, a) => sum + (/\.(dmg|exe|zip|deb|AppImage|gz)$/.test(a.name) ? a.download_count : 0), 0);
+const ask = (address) => fetch(address).then((r) => (r.ok ? r.json() : Promise.reject()));
+ask("/api/count").then(({ people: n }) => {
   if (!n) return;
   const line = $("[data-count]");
-  line.textContent = `${n.toLocaleString("en-US")} ${n === 1 ? "download" : "downloads"} so far`;
+  line.textContent = `Downloaded by ${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}`;
   line.hidden = false;
 }).catch(() => {});
-ask("").then(({ stargazers_count: n }) => {
+ask(API).then(({ stargazers_count: n }) => {
   if (!n) return;
   $("[data-stars]").textContent = n.toLocaleString("en-US");
   $("[data-stars]").hidden = false;
