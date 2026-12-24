@@ -14,5 +14,8 @@ web/Hush.dmg
 web/release.dmg
 web/film.mp4
 
+# What the site’s functions use
+web/node_modules/
+
 # Python
 __pycache__/

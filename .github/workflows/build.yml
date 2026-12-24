@@ -51,6 +51,8 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --workspace
+      - name: Test the count of downloads
+        run: node --test Scripts/count.test.mjs
       - name: Package for Windows
         if: runner.os == 'Windows'
         run: |
