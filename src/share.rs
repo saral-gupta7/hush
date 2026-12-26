@@ -1,5 +1,5 @@
 //! A note as a picture, for sending to somebody: its title and text on the theme's page, with the art at
-//! its head and room all round. What is shown before it is copied or saved is the picture itself.
+//! its head and room all round. Any part can be left out, and it can have a theme of its own. What is shown before it is copied or saved is the picture itself.
 use super::*;
 use crate::panels::quieter;
 use rune::SubtreeCaptureOptions;
@@ -20,13 +20,14 @@ pub enum To {
 /// The art at the head: the note's own banner, or the theme's painting. The page comes up over it, and
 /// has covered it before the title. A mask would do the same, but not in every way a picture is made.
 fn art(s: &State, w: f32, p: Palette) -> Option<El> {
+    let t = s.dressed();
     if s.plain {
         return None;
     }
     let note = s.current.as_ref()?;
     let (px, frame) = match s.note_banner() {
         Some(name) => (s.own_banner(name)?, s.frame(&s.note_key(&note.id))),
-        None => worlds::painting_for(s, w, ART, p)?,
+        None => worlds::painting_for(s, t, (w, ART), p)?,
     };
     // Slow to begin and slow to end, so no line shows where it starts.
     let page = [0.12, 0.14, 0.22, 0.4, 0.63, 0.83, 0.95, 1.]
@@ -58,13 +59,16 @@ fn card(s: &State, w: f32, p: Palette) -> Option<El> {
         .unwrap_or_else(|| chrono::Local::now().date_naive())
         .format("%-d %B %Y")
         .to_string();
-    let foot = row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .pt(44.)
-        .child(worlds::emblem(s.theme(), 17., p.soft.alpha(0.8)))
-        .child(code(day, 12.5, p.soft));
+    let with = |part: &str| !s.cuts.contains(part);
+    let foot = (with("sign") || with("date")).then(|| {
+        row()
+            .w_full()
+            .items_center()
+            .pt(44.)
+            .children(with("sign").then(|| worlds::emblem(s.dressed(), 17., p.soft.alpha(0.8))))
+            .child(space())
+            .children(with("date").then(|| code(day, 12.5, p.soft)))
+    });
     Some(
         el().key("share-card")
             .w(w)
@@ -75,16 +79,82 @@ fn card(s: &State, w: f32, p: Palette) -> Option<El> {
                     .w_full()
                     .px(side)
                     .pt(top)
-                    .pb(40.)
+                    .pb(if foot.is_some() { 40. } else { side })
                     .child(editor::sheet(s, p, w - side * 2.)?)
-                    .child(foot),
+                    .children(foot),
             ),
     )
+}
+/// What can be left out: its name in the code, the key for it, and what it is called.
+const PARTS: [(&str, &str, &str); 5] = [
+    ("art", "b", "Art"),
+    ("name", "n", "Name"),
+    ("date", "d", "Date"),
+    ("sign", "e", "Sign"),
+    ("pictures", "p", "Pictures"),
+];
+/// A part of the picture, with a tick when it is there.
+fn part(s: &State, (id, key, name): (&'static str, &str, &str), p: Palette) -> El {
+    let on = s.has_part(id);
+    let act = format!("share-part:{id}");
+    row()
+        .key(format!("part-{id}"))
+        .role("checkbox")
+        .label(name.to_owned())
+        .help(airy(&format!(
+            "{}  {}",
+            if on { "Leave out" } else { "Put back" },
+            key.to_uppercase()
+        )))
+        .h(26.)
+        .px(9.)
+        .gap(6.)
+        .radius(6.)
+        .items_center()
+        .fill(p.ink.alpha(if on { 0.08 } else { 0. }))
+        .hover_fill(p.ink.alpha(0.12))
+        .press_scale(0.97)
+        .motion(tok::motion::SNAPPY)
+        .on_press(move |s: &mut State| s.act(&act))
+        .child(icon(if on { &CHECK } else { &PLUS }, 11.).color(if on { p.accent } else { p.soft }))
+        .child(label(name, 12.5, 460., if on { p.ink } else { p.soft }))
+}
+/// The theme of the picture, between the one before it and the one after.
+fn dress(s: &State, p: Palette) -> El {
+    let end = |sign: &'static Icon, what: &'static str, act: &'static str| {
+        row()
+            .key(act.replace(':', "-"))
+            .role("button")
+            .label(what)
+            .size(26., 26.)
+            .radius(6.)
+            .center()
+            .hover_fill(p.ink.alpha(0.1))
+            .press_scale(0.94)
+            .motion(tok::motion::SNAPPY)
+            .on_press(move |s: &mut State| s.act(act))
+            .child(icon(sign, 12.).color(p.body))
+    };
+    row()
+        .h(26.)
+        .radius(6.)
+        .items_center()
+        .fill(p.ink.alpha(0.08))
+        .child(end(&LESS, "Theme before", "share-theme:-1"))
+        .child(
+            row()
+                .key("share-theme")
+                .w(126.)
+                .center()
+                .help(airy("Theme of this picture only  H  L"))
+                .child(label(s.dressed().name.clone(), 12.5, 460., p.ink)),
+        )
+        .child(end(&MORE, "Next theme", "share-theme:1"))
 }
 /// The picture as it will be, and what can be done with it.
 pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let wide = WIDE.min(w - 32.);
-    let Some(card) = card(s, wide, p) else {
+    let Some(card) = card(s, wide, s.palette_of(s.dressed())) else {
         return root;
     };
     let small =
@@ -95,14 +165,20 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
         .h(28.)
         .gap(4.)
         .items_center()
-        .child(small(
-            if s.plain { "With art" } else { "Without art" },
-            "share-art",
-            "b",
-        ))
+        .child(dress(s, p))
         .child(space())
         .child(small("Save…", "share-save", "s"))
         .child(solid("Copy", "share-copy", "↵", p).h(28.).px(10.).gap(7.));
+    // Pictures are only offered to a note that has any.
+    let any = pictures::embeds(&s.edit.text).next().is_some();
+    let parts = PARTS.into_iter().filter(|x| any || x.0 != "pictures");
+    let parts = row()
+        .key("share-parts")
+        .w_full()
+        .h(26.)
+        .gap(6.)
+        .items_center()
+        .children(parts.map(|x| part(s, x, p)));
     let sheet = col()
         .key("dialog-share")
         .w(wide)
@@ -121,7 +197,20 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 .child(card),
             p,
         ))
-        .child(bar);
+        .child(lift(
+            col()
+                .key("share-controls")
+                .w_full()
+                .px(10.)
+                .py(10.)
+                .gap(10.)
+                .radius(10.)
+                .border(1., p.ink.alpha(0.1))
+                .fill(p.pop)
+                .child(parts)
+                .child(bar),
+            p,
+        ));
     root.child(scrim(p, "close")).child(
         col()
             .absolute(0., 0.)
@@ -132,12 +221,43 @@ pub fn panel(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     )
 }
 impl State {
+    /// The theme the picture has.
+    fn dressed(&self) -> &'static finder::Theme {
+        self.dress
+            .as_ref()
+            .and_then(|id| finder::THEMES.iter().find(|t| t.id == *id))
+            .unwrap_or_else(|| self.theme())
+    }
+    fn has_part(&self, id: &str) -> bool {
+        match id {
+            "art" => !self.plain,
+            _ => !self.cuts.contains(id),
+        }
+    }
+    /// Leave a part out, or put it back.
+    pub fn share_part(&mut self, id: &str) {
+        match PARTS.iter().find(|x| x.0 == id) {
+            Some(("art", ..)) => self.plain = !self.plain,
+            Some((id, ..)) if self.cuts.remove(id) => {}
+            Some((id, ..)) => {
+                self.cuts.insert(id);
+            }
+            None => {}
+        }
+    }
+    /// Step to another theme. On the app's own it follows the app again.
+    pub fn share_theme(&mut self, step: isize) {
+        let all = &finder::THEMES;
+        let at = self.dressed().id.as_str();
+        let i = all.iter().position(|t| t.id == at).unwrap_or(0) as isize;
+        let next = &all[(i + step).rem_euclid(all.len() as isize) as usize];
+        self.dress = (next.id != self.theme().id).then(|| next.id.clone())
+    }
     pub fn share(&mut self, what: &str, tx: &mut Tx) {
         if self.model.page != "editor" || self.current.is_none() {
             return self.notify("Open a note first", tx);
         }
         match what {
-            "share-art" => self.plain = !self.plain,
             "share-copy" => self.make_picture(To::Clipboard, DENSE, tx),
             "share-save" => self.ask_picture(tx),
             _ if self.panel == "share" => self.act("close"),
@@ -151,12 +271,17 @@ impl State {
         match (&e.key, workspace::text_key(e)) {
             (Key::Escape, _) | (_, Some("q")) => self.act("close"),
             (Key::Enter, _) | (_, Some("y" | "c")) => self.act("share-copy"),
-            (_, Some("b")) => self.act("share-art"),
+            (Key::Left, _) | (_, Some("h")) => self.act("share-theme:-1"),
+            (Key::Right, _) | (_, Some("l")) => self.act("share-theme:1"),
             (_, Some("s")) => self.act("share-save"),
             (Key::Down, _) | (_, Some("j")) => tx.scroll_page("share-page", 1),
             (Key::Up, _) | (_, Some("k")) => tx.scroll_page("share-page", -1),
             _ if e.is_command('c') => self.act("share-copy"),
             _ if e.is_command('s') => self.act(if e.mods.shift { "close" } else { "share-save" }),
+            (_, Some(k)) if PARTS.iter().any(|x| x.1 == k) => {
+                let id = PARTS.iter().find(|x| x.1 == k).unwrap().0;
+                self.act(&format!("share-part:{id}"))
+            }
             // Nothing typed here belongs to the note behind it.
             (_, Some(_)) => {}
             _ => return false,
@@ -199,8 +324,9 @@ impl State {
     }
     /// Whether a picture in the note isn't there yet.
     fn opening(&self) -> bool {
-        pictures::embeds(&self.edit.text)
-            .any(|e| matches!(self.look_here(&e.file), Some(pictures::Look::Wait)))
+        self.has_part("pictures")
+            && pictures::embeds(&self.edit.text)
+                .any(|e| matches!(self.look_here(&e.file), Some(pictures::Look::Wait)))
     }
     fn hand_over(&mut self, px: Pixels, to: To, tx: &mut Tx) {
         let png = move || {

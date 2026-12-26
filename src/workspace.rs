@@ -121,7 +121,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.check_keymaps(tx);
         changed = true
     }
-    changed |= s.keymaps_due(now, tx) | s.bind_due(now, tx);
+    changed |= s.keymaps_due(now, tx) | s.bind_due(now, tx) | s.fold_due(now) | s.check_folds();
     s.keymap_steps(tx);
     if !s.action.is_empty() {
         let action = std::mem::take(&mut s.action);
@@ -350,6 +350,11 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("pane-right", "Split to the right"),
     ("pane-down", "Split below"),
     ("pane-full", "Fill the window with this pane"),
+    ("pane-wider", "Make this pane wider"),
+    ("pane-narrower", "Make this pane narrower"),
+    ("pane-taller", "Make this pane taller"),
+    ("pane-shorter", "Make this pane shorter"),
+    ("pane-even", "Make all panes the same size"),
     ("pane-close", "Close pane"),
     ("theme", "Change theme"),
     ("font", "Change font"),
@@ -408,6 +413,12 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("vault", "Open vault"),
     ("glass", "Toggle glass"),
     ("lines", "Toggle line numbers"),
+    ("relative", "Toggle relative line numbers"),
+    ("fold", "Fold or unfold here"),
+    ("fold-all", "Fold or unfold everything"),
+    ("head-tone", "Next heading colour"),
+    ("bold-tone", "Next colour for bold"),
+    ("italic-tone", "Next colour for italics"),
     ("keys", "Keyboard shortcuts"),
     ("more", "Settings"),
 ];
@@ -437,6 +448,14 @@ pub fn heads(n: &Note, src: &str) -> bool {
         || name
             .rsplit_once(' ')
             .is_some_and(|(a, d)| d.parse::<u32>().is_ok() && same(a))
+}
+/// What a new note begins with. A name it was given stays the name of its file, and the page is empty.
+pub fn first(name: &str) -> String {
+    if name.trim().is_empty() {
+        "# \n\n".into()
+    } else {
+        String::new()
+    }
 }
 /// The folder a folder is in.
 pub fn parent(folder: &str) -> &str {
@@ -736,6 +755,7 @@ impl State {
     }
     pub fn changed(&mut self, tx: &mut Tx) {
         self.touched = true;
+        self.check_folds();
         let due = tx.clock() + 0.35;
         self.dirty = Some(due);
         tx.wake_at(due)
@@ -834,6 +854,7 @@ impl State {
                 pane.note = new.to_owned()
             }
         }
+        self.move_folds(old, new);
         for id in self.trail.iter_mut().filter(|id| *id == old) {
             *id = new.to_owned()
         }
@@ -1017,7 +1038,7 @@ impl State {
     }
     /// Whether the header shows the file name, because the top heading doesn't.
     pub fn named_by_file(&self) -> bool {
-        self.model.page == "editor" && !self.reading && !self.headed()
+        self.model.page == "editor" && !self.reading
     }
     /// Put the open note's name back in the header.
     fn reset_title(&mut self) {
@@ -1213,7 +1234,8 @@ impl State {
         if self.model.page == "editor" {
             self.retitle();
         }
-        self.auto = Some(n.id.clone());
+        // Without a name of its own it goes by its first line.
+        self.auto = name.trim().is_empty().then(|| n.id.clone());
         self.open(n);
         self.model.page = "editor".into();
         self.goto("editor", tx);
@@ -1394,7 +1416,12 @@ impl State {
             "pane-right" | "pane-down" => self.choose_split(cmd == "pane-down", tx)?,
             "pane-full" => self.fill_pane(tx),
             "pane-close" => self.close_pane(tx),
-            "share" | "share-copy" | "share-save" | "share-art" => self.share(cmd, tx),
+            "pane-wider" | "pane-narrower" | "pane-taller" | "pane-shorter" | "pane-even" => {
+                self.grow_pane(&cmd[5..], tx)
+            }
+            "share" | "share-copy" | "share-save" => self.share(cmd, tx),
+            "share-part" => self.share_part(id),
+            "share-theme" => self.share_theme(if id == "-1" { -1 } else { 1 }),
             "pane-go" => self.pane_go(id, tx),
             "pane-to" => {
                 if let Ok(uid) = id.parse() {
@@ -1454,6 +1481,29 @@ impl State {
                     "off" => false,
                     _ => !self.settings.lines,
                 };
+                self.persist()
+            }
+            "relative" => {
+                let on = match id {
+                    "on" => true,
+                    "off" => false,
+                    _ => !(self.settings.lines && self.settings.relative),
+                };
+                self.settings.relative = on;
+                // They can only be relative when they are there.
+                self.settings.lines |= on;
+                self.persist()
+            }
+            "fold" | "fold-open" | "fold-close" | "fold-all" | "folds-open" | "folds-close" => {
+                self.fold(cmd, None, tx)
+            }
+            "fold-at" => self.fold("fold", id.parse().ok(), tx),
+            "head-tone" | "bold-tone" | "italic-tone" => {
+                self.set_tone(cmd, if id.is_empty() { "1" } else { id })
+            }
+            "indent" => {
+                let step = if id == "-1" { -4. } else { 4. };
+                self.settings.indent = (self.settings.indent + step).clamp(12., 64.);
                 self.persist()
             }
             "note-banner" => self.pick_banner(false, tx),
@@ -1864,10 +1914,7 @@ impl State {
                 // A note begun in a new pane belongs there.
                 self.fill_split("new");
                 let at = self.model.folder.clone();
-                self.new_note(&at, &title, &format!("# {title}\n\n"), tx)?;
-                if !title.is_empty() {
-                    self.edit.set_caret(self.edit.text.len())
-                }
+                self.new_note(&at, &title, &first(&title), tx)?;
             }
             "mkdir" => self.ask_place(true, id, tx),
             "place-pick" => self.place_pick(id.parse().unwrap_or(0), tx)?,
@@ -2226,15 +2273,23 @@ pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     // Up from the very start of the text goes to the header.
     if e.key == Key::Up
         && !e.mods.shift
-        && s.edit.range() == (0, 0)
+        && s.edit.range().1 <= crate::editor::lead(&s.edit.text, 0)
         && s.named_by_file()
         && s.vim.pending().is_empty()
     {
         tx.focus("title", false);
         return true;
     }
-    if s.settings.vim && vim::key(s, e, tx) {
-        return true;
+    if s.settings.vim {
+        let lone = s.vim.mode() == vim::Mode::Normal && s.vim.pending().is_empty();
+        s.disarm_fold();
+        s.show_folds();
+        if vim::key(s, e, tx) {
+            if lone && text_key(e) == Some("z") {
+                s.arm_fold(tx)
+            }
+            return true;
+        }
     }
     let typing = !s.settings.vim || s.vim.mode().typing();
     if typing && crate::editor::typing_key(&mut s.edit, e) {
@@ -2265,6 +2320,17 @@ fn pane_key(s: &mut State, e: &KeyEvent) -> bool {
         return false;
     }
     let typing = s.settings.vim && s.vim.mode().typing() && !s.reading;
+    if e.mods.cmd && e.mods.alt && e.mods.shift {
+        let how = match &e.key {
+            Key::Left => "narrower",
+            Key::Right => "wider",
+            Key::Up => "taller",
+            Key::Down => "shorter",
+            _ => return false,
+        };
+        s.act(&format!("pane-{how}"));
+        return true;
+    }
     let side = match &e.key {
         Key::Left if e.mods.cmd && e.mods.alt => "left",
         Key::Right if e.mods.cmd && e.mods.alt => "right",
@@ -2381,7 +2447,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "jot-to" | "edge" | "clear" => {
+            "jot-to" | "edge" | "clear" | "indent" | "head-tone" | "bold-tone" | "italic-tone" => {
                 s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 }))
             }
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
@@ -2392,7 +2458,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if e.key == Key::Enter || text_key(e) == Some(" ") {
         match row {
-            "themes" | "size" | "zoom" | "clear" => {}
+            "themes" | "size" | "zoom" | "clear" | "indent" => {}
             // Return opens the folder dialog; the arrows go through the vault's own folders.
             "jot-to" => s.act("jot-pick"),
             _ => s.act(row),

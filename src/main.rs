@@ -6,6 +6,8 @@ use rune::{
     App, AppHandle, CloseResponse, MenuItem, QuitResponse, Titlebar, Tray, TrayEvent, TrayIcon,
     TrayItem, TraySpec,
 };
+#[cfg(target_os = "macos")]
+mod layers;
 const ID: &str = if hush::PREVIEW {
     "xyz.srlgpta.hush.preview"
 } else {
@@ -102,6 +104,8 @@ fn main() {
         app.run();
         return;
     }
+    #[cfg(target_os = "macos")]
+    let app = app.on_frame_drawn(|_| layers::sweep());
     let handle = app.handle();
     let app = app.on_ready(move |_| {
         let h = handle.clone();

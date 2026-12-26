@@ -77,6 +77,8 @@ pub struct Vim {
     macros: HashMap<char, String>,
     last_macro: Option<char>,
     ctrl_r: bool,
+    /// What closed folds leave out of sight. Lines in them count as one with the line above.
+    pub folds: Vec<std::ops::Range<usize>>,
 }
 /// The system clipboard, or a private one in tests and headless renders.
 #[derive(Default)]
@@ -557,6 +559,22 @@ impl Vim {
             }
         }
     }
+    /// The keys typed so far were for something else.
+    pub fn drop_pending(&mut self) {
+        self.pending.clear()
+    }
+    /// The end of a run of lines, past the fold its last line closes over.
+    fn past(&self, t: &str, b: usize) -> usize {
+        let edge = if b > 0 && t[..b].ends_with('\n') {
+            b - 1
+        } else {
+            b
+        };
+        match self.folds.iter().find(|f| f.start == edge) {
+            Some(f) => next(t, f.end.min(t.len())),
+            None => b,
+        }
+    }
     pub fn reset(&mut self, normal: bool) {
         self.insert = !normal;
         self.replace = false;
@@ -725,11 +743,17 @@ impl Vim {
             ('G', _) if count == 0 => (start(t, t.len()), Lines),
             ('G', _) | ('g', Some('g')) => (line(t, n), Lines),
             ('j' | 'k', _) | ('g', Some('j' | 'k')) => {
+                let folds = &self.folds;
                 let step = |j| {
-                    if what.ends_with('j') {
-                        down(t, j)
+                    let (there, on) = if what.ends_with('j') {
+                        (down(t, j)?, true)
                     } else {
-                        up(t, j)
+                        (up(t, j)?, false)
+                    };
+                    match folds.iter().find(|f| there > f.start && there <= f.end) {
+                        Some(f) if on => down(t, f.end),
+                        Some(f) => Some(start(t, f.start)),
+                        None => Some(there),
                     }
                 };
                 let goal = self
@@ -873,6 +897,7 @@ impl Vim {
         (a, b, lines): (usize, usize, bool),
         steps: usize,
     ) {
+        let b = if lines { self.past(&ed.text, b) } else { b };
         let body = ed.text[a..b].to_owned();
         match op {
             '>' | '<' => {
@@ -1313,6 +1338,11 @@ impl Vim {
                     'z' | '.' => "view-center",
                     't' | '\n' => "view-top",
                     'b' | '-' => "view-bottom",
+                    'a' => "fold-all",
+                    'o' | 'O' => "fold-open",
+                    'c' | 'C' => "fold-close",
+                    'M' | 'm' => "folds-close",
+                    'R' | 'r' | 'n' => "folds-open",
                     _ => "",
                 }
                 .into()
@@ -1653,6 +1683,10 @@ impl Vim {
                     "invnu" | "invnumber" => "lines".into(),
                     "nu" | "number" => "lines:on".into(),
                     "nonu" | "nonumber" => "lines:off".into(),
+                    "rnu" | "relativenumber" if flip => "relative".into(),
+                    "invrnu" | "invrelativenumber" => "relative".into(),
+                    "rnu" | "relativenumber" => "relative:on".into(),
+                    "nornu" | "norelativenumber" => "relative:off".into(),
                     other => format!("say:Not an option here: {other}"),
                 }
             }

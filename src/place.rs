@@ -215,7 +215,7 @@ impl State {
         self.panel.clear();
         // A note begun in a new pane belongs there.
         self.fill_split("new");
-        self.new_note(&folder, name, &format!("# {name}\n\n"), tx)?;
+        self.new_note(&folder, name, &workspace::first(name), tx)?;
         // It has its name already, so the writing starts under it.
         if !name.trim().is_empty() {
             self.edit.set_caret(self.edit.text.len())

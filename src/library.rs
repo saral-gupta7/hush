@@ -278,6 +278,9 @@ pub fn banner(s: &State, w: f32, h: f32, p: Palette, note: bool) -> Option<El> {
         ));
     Some(if s.framing.as_ref().is_some_and(|f| f.key == key) {
         e.child(pictures::framing(s, &px, w, h, p))
+    } else if note && !s.reading {
+        // The line with the note's name has the button.
+        e
     } else {
         // Over home the bar lies on the picture, so the button stands under it.
         let top = if note {

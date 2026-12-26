@@ -91,6 +91,8 @@ struct Styles {
     codes: Vec<(Range<usize>, Range<usize>)>,
     /// Tables, from their first line to the end of their last.
     tables: Vec<Range<usize>>,
+    /// How far in each line stands, and the rows it wraps to.
+    lays: Vec<rune::LineLayout>,
 }
 /// A line through a range, in a colour of its own if it has one.
 pub type Strike = (usize, usize, Option<Color>);
@@ -149,9 +151,19 @@ pub fn styles_for_test(
     p: Palette,
     active: Option<usize>,
 ) -> (Vec<Range<usize>>, Vec<Face>) {
-    let s = styles(src, size, p, active);
+    let s = styles(src, size, 24., p, active);
     (s.hidden, s.faces)
 }
+#[cfg(test)]
+pub fn lays_for_test(src: &str, size: f32, step: f32, p: Palette) -> Vec<rune::LineLayout> {
+    styles(src, size, step, p, None).lays
+}
+#[cfg(test)]
+pub fn bands_for_test(src: &str, p: Palette) -> usize {
+    styles(src, 16., 24., p, None).fills.len()
+}
+/// How far the band behind a heading stands out past its words.
+pub const BAND: f32 = 12.;
 /// The panel behind a callout.
 fn panel(from: usize, to: usize, c: Color) -> rune::LineFill {
     rune::LineFill::new(from, to)
@@ -165,8 +177,70 @@ fn heading_scale(level: usize) -> f32 {
 }
 /// The title's size beside the text.
 const TITLE: f32 = 1.7;
-fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles {
+/// How wide the blank at the start of a line is, in columns. A tab is four of them.
+pub fn columns(line: &str) -> usize {
+    line.chars()
+        .map_while(|c| match c {
+            ' ' => Some(1),
+            '\t' => Some(4),
+            _ => None,
+        })
+        .sum()
+}
+/// The level of a heading, from 1 to 6.
+pub fn level(line: &str) -> Option<usize> {
+    let n = line.bytes().take_while(|b| *b == b'#').count();
+    ((1..=6).contains(&n) && line[n..].starts_with(' ')).then_some(n)
+}
+/// Whether a line is an item of a list.
+pub fn item(line: &str) -> bool {
+    LIST.is_match(line) && !rule(line)
+}
+/// Shapes for bullets, one for each level of a list, over and over.
+const BULLETS: [&str; 4] = ["Hush Disc", "Hush Ring", "Hush Square", "Hush Dash"];
+/// How wide the mark of a list item is with the space after it, so that the rows its words wrap to begin
+/// right under the first one. The marks are drawn with fonts of a known width: Hush's own, and Geist for
+/// numbers. `Scripts/fonts/marks.py` has the first two.
+fn mark_width(mark: &str, boxed: bool, size: f32) -> f32 {
+    const AIR: f32 = 0.3;
+    const BULLET: f32 = 0.606;
+    const BOX: f32 = 0.82;
+    let figure = |c: char| match c {
+        '0' => 0.673,
+        '1' => 0.406,
+        '2' => 0.63,
+        '3' => 0.625,
+        '4' => 0.629,
+        '5' => 0.641,
+        '6' => 0.604,
+        '7' => 0.531,
+        '8' => 0.624,
+        '9' => 0.606,
+        '.' => 0.213,
+        _ => 0.29,
+    };
+    let numbered = mark.as_bytes()[0].is_ascii_digit();
+    let (wide, letters) = match (numbered, boxed) {
+        (false, false) => (BULLET + AIR, 2),
+        (false, true) => (BOX + AIR, 2),
+        (true, _) => {
+            let n: f32 = mark.chars().map(figure).sum();
+            let own = n + GEIST_SPACE;
+            if boxed {
+                (own + BOX + AIR, mark.len() + 3)
+            } else {
+                (own, mark.len() + 1)
+            }
+        }
+    };
+    wide * size + font(size, 400.).tracking * letters as f32
+}
+const GEIST_SPACE: f32 = 0.243;
+fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>) -> Styles {
     let mut out = Styles::default();
+    // The items a line can be nested in: how far in they are in the file, and where their words begin.
+    let mut nest: Vec<(usize, f32)> = vec![];
+    let mut row = 0;
     let code_bg = p.ink.alpha(if p.light { 0.045 } else { 0.055 });
     let mut start = 0;
     let mut fence: Option<(usize, usize, &str)> = None;
@@ -183,11 +257,22 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 .color(p.soft),
         );
         start = source[..b.min(source.len())].len();
+        row = source[..start].matches('\n').count()
     }
     let mut table = 0;
     for raw in source[start..].split_inclusive('\n') {
         let line = raw.trim_end_matches(['\n', '\r']);
         let a = start;
+        let at_row = row;
+        row += 1;
+        let lay = |out: &mut Styles, first: f32, rest: f32| {
+            out.lays.resize(at_row + 1, Default::default());
+            out.lays[at_row] = rune::LineLayout {
+                first_line_x: first,
+                wrap_x: rest,
+                nowrap: false,
+            }
+        };
         if fence.is_none() && a >= table && line.contains('|') {
             let near = source[a..].split('\n').take_while(|l| l.contains('|'));
             let near: Vec<_> = near.collect();
@@ -340,10 +425,30 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
             callout = None
         }
         let text = &source[body..b];
+        // What isn't part of a list ends it, unless it stands under the words of an item.
+        let wide = columns(line);
+        let listed = LIST.captures(text).filter(|_| !rule(text));
+        if listed.is_none() {
+            while nest.last().is_some_and(|n| n.0 >= wide) {
+                nest.pop();
+            }
+            if let Some((_, x)) = nest.last()
+                && indent > 0
+                && body == a + indent
+            {
+                out.hidden.push(a..body);
+                lay(&mut out, *x, *x)
+            }
+        }
         // Headings.
         let level = text.bytes().take_while(|v| *v == b'#').count();
         if (1..=6).contains(&level) && text[level..].starts_with(' ') {
             let content = body + level + 1;
+            // A band across the page. It stands out past the words on both sides, and keeps to its line.
+            if let Some(c) = p.tints.heads[level - 1].filter(|_| content < b) {
+                out.fills
+                    .push(rune::LineFill::new(a, b).bg(c).radius(6.).outset_x(BAND))
+            }
             if level == 1 && a == 0 && body == 0 {
                 out.hidden.push(0..content);
                 if content < b {
@@ -406,8 +511,34 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 }
             }
             continue;
-        } else if let Some(m) = LIST.captures(text) {
+        } else if let Some(m) = listed {
             let mark = m.name("mark").unwrap();
+            // Nested means further in than the item before by a mark and its space. How much further is up
+            // to whoever wrote the file, and doesn't change how far in it is drawn.
+            let quoted = body > a + indent;
+            if quoted {
+                nest.clear()
+            }
+            while nest.last().is_some_and(|n| n.0 > wide) {
+                nest.pop();
+            }
+            let held = nest.last().is_some_and(|n| n.0 + 2 > wide);
+            if held {
+                nest.pop();
+            }
+            let depth = nest.len();
+            let from = depth as f32 * step * size / 16.;
+            let boxed = m.name("box").is_some();
+            let words = from + mark_width(mark.as_str(), boxed, size);
+            nest.push((wide, words));
+            if !quoted && indent > 0 {
+                out.hidden.push(a..body)
+            }
+            lay(&mut out, from, words);
+            if !boxed && body + mark.end() + 1 < body + m.get(0).unwrap().end() {
+                out.hidden
+                    .push(body + mark.end() + 1..body + m.get(0).unwrap().end())
+            }
             let bullet = !mark.as_str().as_bytes()[0].is_ascii_digit();
             let at = body + mark.start()..body + mark.end();
             if let Some(bx) = m.name("box") {
@@ -424,7 +555,9 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                 if bullet {
                     out.hidden.push(at.start..i)
                 } else {
-                    out.spans.push(Span::new(at.start, i).color(p.soft))
+                    out.spans
+                        .push(Span::new(at.start, i).weight(500.).color(p.soft));
+                    out.faces.push((at.start..i, "Geist"))
                 }
                 if matches!(state, " " | "x" | "X" | "-" | "/") {
                     // One character stays and is drawn as the box.
@@ -434,7 +567,13 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                         out.hidden.push(keep.end..j)
                     }
                     out.spans.push(Span::new(keep.start, keep.end).color(tone));
+                    // With the space after it, whose width is known.
+                    let past = keep.end.max(j);
+                    let end = (past + 1).min(b);
                     out.faces.push((keep, "Hush Task"));
+                    if past < end {
+                        out.faces.push((past..end, "Hush Task"))
+                    }
                 } else {
                     out.spans
                         .push(Span::new(i, j).mono().weight(560.).color(tone));
@@ -445,15 +584,15 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
                     out.strikes.push((rest, b, Some(p.soft.alpha(0.7))));
                 }
             } else if bullet {
-                // A bullet is always a bullet: disc, ring, then square as lists nest.
-                let tabs = line[..indent].matches('\t').count();
-                let depth = tabs + (indent - tabs) / 2;
-                let face = ["Hush Disc", "Hush Ring", "Hush Square"][depth % 3];
-                out.spans.push(Span::new(at.start, at.end).color(p.accent));
-                out.faces.push((at, face));
+                // A bullet is always a bullet, with a shape and a colour for each level.
+                let c = [p.accent, p.violet(), p.match_color, p.soft][depth % 4];
+                out.spans.push(Span::new(at.start, at.end).color(c));
+                let end = (at.end + 1).min(b);
+                out.faces.push((at.start..end, BULLETS[depth % 4]));
             } else {
                 out.spans
-                    .push(Span::new(at.start, at.end).weight(520.).color(p.accent))
+                    .push(Span::new(at.start, at.end).weight(500.).color(p.accent));
+                out.faces.push((at.start..(at.end + 1).min(b), "Geist"))
             }
         }
         inline(&mut out, source, body, b, active, p);
@@ -463,6 +602,7 @@ fn styles(source: &str, size: f32, p: Palette, active: Option<usize>) -> Styles 
 /// Inline marks inside one line. Each keeps its syntax hidden until the cursor touches it.
 fn inline(out: &mut Styles, source: &str, a: usize, b: usize, active: Option<usize>, p: Palette) {
     let line = &source[a..b];
+    let bold = p.tints.bold.unwrap_or(p.ink);
     for cap in INLINE.captures_iter(line) {
         let m = cap.get(0).unwrap();
         let (i, j) = (a + m.start(), a + m.end());
@@ -489,15 +629,19 @@ fn inline(out: &mut Styles, source: &str, a: usize, b: usize, active: Option<usi
             hide(out, j - k..j);
         } else if cap.name("bi").is_some() {
             out.spans
-                .push(Span::new(i, j).weight(560.).italic().color(p.ink));
+                .push(Span::new(i, j).weight(560.).italic().color(bold));
             hide(out, i..i + 3);
             hide(out, j - 3..j);
         } else if cap.name("b").is_some() {
-            out.spans.push(Span::new(i, j).weight(560.).color(p.ink));
+            out.spans.push(Span::new(i, j).weight(560.).color(bold));
             hide(out, i..i + 2);
             hide(out, j - 2..j);
         } else if cap.name("i").is_some() {
-            out.spans.push(Span::new(i, j).italic());
+            let e = Span::new(i, j).italic();
+            out.spans.push(match p.tints.italic {
+                Some(c) => e.color(c),
+                None => e,
+            });
             hide(out, i..i + 1);
             hide(out, j - 1..j);
         } else if cap.name("s").is_some() {
@@ -1157,6 +1301,19 @@ pub fn sheet(s: &State, p: Palette, w: f32) -> Option<El> {
     };
     Some(leaf(s, p, at))
 }
+/// A few lines as a note would have them.
+pub fn excerpt(src: &str, size: f32, step: f32, p: Palette) -> El {
+    let md = styles(src, size, step, p, None);
+    rich(src.to_owned(), md.spans)
+        .font(font(size, 400.).lh(size * 1.6))
+        .color(p.body)
+        .conceal(md.hidden)
+        .line_fills(md.fills)
+        .line_layouts(md.lays)
+        .span_families(md.faces)
+        .wrap_anywhere()
+        .w_full()
+}
 /// Copies what is in a block of code.
 fn copy_code(at: usize, words: String, p: Palette) -> El {
     row()
@@ -1183,7 +1340,7 @@ impl State {
     /// What is in the block of code the cursor is in, or in the only one there is.
     pub fn code_here(&self) -> Option<&str> {
         let src = &self.edit.text;
-        let all = styles(src, 16., self.palette(), None).codes;
+        let all = styles(src, 16., 24., self.palette(), None).codes;
         let at = self.edit.focus;
         let here = all
             .iter()
@@ -1200,49 +1357,186 @@ impl State {
         }
     }
 }
-/// Numbers in the margin: small and faint, with the cursor's line in the ink of the text. Each hangs on
-/// the first row of its line, so wrapped lines and pictures keep one number.
-fn numbers(
+/// How wide the numbers of a note this long are.
+fn figures(src: &str, size: f32) -> f32 {
+    let digits = (src.matches('\n').count() + 1).ilog10() + 1;
+    digits.max(2) as f32 * size * 0.46
+}
+/// Between the text and what is beside it: room for the mark of a fold.
+const MARGIN: f32 = 32.;
+/// What stands beside the text: numbers, small and faint, with the cursor's line in the ink of the text, and
+/// a mark where something can be folded. Each hangs on the first row of its line, so wrapped lines and
+/// pictures keep one.
+fn beside(
     mut body: El,
+    s: &State,
     src: &str,
+    (size, width, spare): (f32, f32, f32),
     at: usize,
-    size: f32,
-    tables: &[Range<usize>],
+    (tables, folded): (&[Range<usize>], &[folds::Fold]),
     p: Palette,
 ) -> El {
-    const WIDE: f32 = 40.;
-    let mut start = 0;
+    let wide = figures(src, size);
+    let can = folds::all(src);
+    let mut lines = vec![];
+    let (mut start, mut here) = (0, 0);
     for (i, line) in src.split('\n').enumerate() {
         let end = start + line.len();
-        let on = (start..=end).contains(&at);
-        // A table drawn as one has no lines of its own.
-        let drawn = tables.iter().any(|t| t.contains(&start));
-        if !drawn {
-            let level = line.bytes().take_while(|b| *b == b'#').count();
-            let k = match level {
-                1 if i == 0 => TITLE,
-                1..=6 if line[level..].starts_with(' ') => heading_scale(level),
-                _ => 1.,
-            };
-            let tall = size * 1.6 * k;
-            let ink = if on { p.body } else { p.soft.alpha(0.45) };
-            body = body.line_widget(
-                start,
-                0.01,
-                el().child(
-                    row()
-                        .absolute(-WIDE - 22., -tall)
-                        .size(WIDE, tall)
-                        .justify_end()
-                        .items_center()
-                        .inert()
-                        .child(code((i + 1).to_string(), size * 0.7, ink)),
-                ),
-            )
+        // A table drawn as one has no lines of its own, and neither has what is folded away.
+        let gone = folded.iter().any(|f| start > f.1.start && start <= f.1.end);
+        if !gone {
+            if (start..=end).contains(&at) {
+                here = lines.len()
+            }
+            if !tables.iter().any(|t| t.contains(&start)) {
+                lines.push((i, start, line))
+            } else {
+                lines.push((i, start, ""))
+            }
         }
         start = end + 1
     }
+    for (n, (i, start, line)) in lines.into_iter().enumerate() {
+        if tables.iter().any(|t| t.contains(&start)) {
+            continue;
+        }
+        let on = n == here;
+        let head = level(line);
+        let k = match head {
+            Some(1) if i == 0 => TITLE,
+            Some(n) => heading_scale(n),
+            None => 1.,
+        };
+        let tall = size * 1.6 * k;
+        let mut e = el();
+        let mut any = false;
+        if s.settings.lines {
+            any = true;
+            let ink = if on { p.body } else { p.soft.alpha(0.45) };
+            let number = if s.settings.relative && !on {
+                n.abs_diff(here)
+            } else {
+                i + 1
+            };
+            e = e.child(
+                row()
+                    .absolute(-MARGIN - wide, -tall)
+                    .size(wide, tall)
+                    .justify_end()
+                    .items_center()
+                    .inert()
+                    .child(code(number.to_string(), size * 0.7, ink)),
+            )
+        }
+        if let Some((_, under)) = can.iter().find(|f| f.0 == start) {
+            let closed = folded.iter().any(|f| f.0 == start);
+            // Items keep theirs to themselves until the cursor is there.
+            if closed || on || head.is_some() {
+                any = true;
+                let ink = match (closed, on) {
+                    (true, _) => p.accent,
+                    (_, true) => p.soft,
+                    _ => p.soft.alpha(0.4),
+                };
+                e = e.child(
+                    folds::mark(start, closed, ink, p).absolute(-MARGIN + 3., -tall * 0.5 - 9.),
+                )
+            }
+            // How much is under it stands at the end of a heading's band. Words that reach that far, as an
+            // item's often do, have it outside the column, if there is an outside.
+            let words = line.chars().count() as f32 * size * k * 0.56;
+            let inside = head.is_some() && words < width - 100.;
+            if closed && (inside || spare > 100.) {
+                let x = if inside {
+                    width - 90.
+                } else {
+                    width + BAND + 6.
+                };
+                let n = src[under.clone()].matches('\n').count();
+                e = e.child(
+                    row()
+                        .absolute(x, -tall)
+                        .size(90., tall)
+                        .items_center()
+                        .children(inside.then(space))
+                        .child(folds::count(start, n, p)),
+                )
+            }
+        }
+        if any {
+            body = body.line_widget(start, 0.01, e)
+        }
+    }
     body
+}
+/// The line above a note that says which file it is, and how high that is with the air under it.
+const NAME: f32 = 58.;
+/// The name of the file. It isn't part of the text, and is set apart from it: small, beside a page's sign,
+/// over a hairline, with the banner's button at its other end.
+fn name_line(s: &State, note: &Note, (live, reading): (bool, bool), p: Palette) -> El {
+    const TALL: f32 = 26.;
+    let face = font(13., 440.).lh(TALL);
+    let name = if live && !reading {
+        // Edited where it stands.
+        text_input(&s.title, face)
+            .key("title")
+            .label("Name of the file")
+            .single_line()
+            .placeholder("Untitled", p.soft.alpha(0.6))
+            .caret(p.accent, p.accent.alpha(0.24))
+            .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
+            .caret_blink(s.settings.blink)
+            .on_edit(|s: &mut State| &mut s.title)
+            .on_input_change(|s: &mut State, _| s.titling = true)
+            .on_input_key(workspace::title_key)
+            .on_focus_lost(|s: &mut State, _| {
+                if let Err(e) = s.commit_title() {
+                    s.error = e.to_string()
+                }
+            })
+            .h(TALL)
+    } else {
+        text(note.title.clone()).key("title").font(face).truncate()
+    };
+    let mut line = row()
+        .w_full()
+        .h(TALL)
+        .gap(8.)
+        .items_center()
+        .child(icon(&PAGE, 13.).color(p.soft.alpha(0.8)))
+        .child(name.color(p.soft).grow(1.).min_w(0.));
+    // Panes have no room for a banner, so theirs has nothing to change.
+    if live && !reading && !s.panes.split() {
+        let some = s.note_banner().is_some();
+        line = line.child(
+            row()
+                .key("name-banner")
+                .role("button")
+                .label(if some { "Change banner" } else { "Add banner" })
+                .help(airy("Banner on this note  ⇧⌘B"))
+                .h(24.)
+                .px(8.)
+                .gap(6.)
+                .radius(6.)
+                .items_center()
+                .hover_fill(p.hover)
+                .press_scale(0.97)
+                .motion(tok::motion::SNAPPY)
+                .on_press(|s: &mut State| s.act("banner-menu"))
+                .child(icon(&PHOTO, 13.).color(p.soft))
+                .child(label(
+                    if some { "Banner" } else { "Add banner" },
+                    12.,
+                    440.,
+                    p.soft,
+                )),
+        )
+    }
+    col()
+        .w_full()
+        .h(NAME)
+        .child(line)
+        .child(el().w_full().h(1.).mt(7.).fill(p.line))
 }
 fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let Leaf {
@@ -1259,16 +1553,24 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let reading = s.reading || !live;
     let size = s.settings.size;
     // Equal margins left and right, the column never wider than the window allows.
-    let gutter = match (w < 640., s.settings.lines) {
-        (true, false) => 28.,
-        (true, true) => 48.,
-        _ => 56.,
-    };
+    // What stands beside the text has room of its own, so none of it comes near an edge.
+    let numbered = s.settings.lines && !reading;
+    let near = MARGIN
+        + 16.
+        + if numbered || !live && s.settings.lines {
+            figures(src, size)
+        } else {
+            0.
+        };
+    let narrow = w < s.settings.width + near * 2.;
+    let far = if narrow { MARGIN + 4. } else { near };
     let width = if sheet {
         w
     } else {
-        s.settings.width.min(w - gutter * 2.)
+        s.settings.width.min(w - near - far).max(80.)
     };
+    // What is left on the right of the text.
+    let spare = if narrow { far } else { (w - width) * 0.5 };
     if live {
         s.column.set(width)
     }
@@ -1277,22 +1579,11 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let insert = mode.is_none_or(vim::Mode::typing);
     // Block syntax shows on the cursor's line, inline syntax only where the cursor is.
     let active = (!reading).then_some(s.edit.focus);
-    // The page's title is the top heading when that is the note's name, and the file's name when not.
-    let own = if sheet {
-        src.starts_with("# ")
-    } else if live {
-        s.headed()
-    } else {
-        workspace::heads(note, src)
-    };
-    // Over a heading that says something else, the name is only a small line.
-    let small = !own && src.starts_with("# ");
-    let name = if small {
-        font((size * 0.84).round(), 440.)
-    } else {
-        font(size * TITLE, 640.)
-    };
-    let mut md = styles(src, size, p, active);
+    // In a picture of the note, a top heading that is its name stands for both.
+    let own = sheet && src.starts_with("# ") && workspace::heads(note, src);
+    let folded = s.hidden(&note.id, src);
+    let gone = |i: usize| folded.iter().any(|f| i > f.1.start && i <= f.1.end);
+    let mut md = styles(src, size, s.settings.indent, p, active);
     let tone = mode.map_or(p.accent, |m| mode_color(m, p));
     // Every match of the last search, until it is cleared.
     if live
@@ -1314,6 +1605,17 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 md.spans.push(Span::new(a, b).color(far))
             }
         }
+    }
+    // What is folded away takes everything drawn over it along.
+    if !folded.is_empty() {
+        md.fills.retain(|f| !gone(f.start as usize));
+        md.embeds.retain(|r| !gone(r.start));
+        md.codes.retain(|c| !gone(c.0.start));
+        md.tables.retain(|r| !gone(r.start));
+        md.strikes.retain(|x| !gone(x.0))
+    }
+    if sheet && s.cuts.contains("pictures") {
+        md.hidden.append(&mut md.embeds)
     }
     // Pictures stand in for their text. One that can't be found stays as text.
     let mut pictures = vec![];
@@ -1376,11 +1678,13 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     } else {
         tone.alpha(0.85)
     };
-    // Reading shows the title above the text, so its own line goes.
-    if reading && own {
+    // The title of a picture can be left out of it.
+    if own && s.cuts.contains("name") {
         let end = src.find('\n').map_or(src.len(), |x| x + 1);
         md.hidden.push(0..end);
+        md.fills.retain(|f| f.start > 0)
     }
+    md.hidden.extend(folded.iter().map(|f| f.1.clone()));
     // A code block being read begins with a line of its own: its language, and a way to copy it.
     if reading {
         for (first, _) in &md.codes {
@@ -1448,21 +1752,10 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         .color(p.body)
         .wrap_anywhere()
         .hanging_indent_leading_whitespace(0)
+        .line_layouts(md.lays)
         .w(width)
         // The text reaches the foot of the page, so a click anywhere under it lands in it.
-        .min_h(if ended {
-            0.
-        } else {
-            (h - top
-                - if own && !reading {
-                    0.
-                } else if small {
-                    name.size * 1.6 + size * 0.4
-                } else {
-                    size * TITLE * 1.6 + size * 0.65
-                })
-            .max(0.)
-        })
+        .min_h(if ended { 0. } else { (h - top - NAME).max(0.) })
         .pb(if ended { size * 3. } else { h * 0.4 });
     if !reading {
         // `zz` and its kin scroll to this.
@@ -1471,8 +1764,9 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
     }
-    if s.settings.lines && !reading {
-        body = numbers(body, src, s.edit.focus, size, &drawn, p)
+    if !reading {
+        let at = s.edit.focus;
+        body = beside(body, s, src, (size, width, spare), at, (&drawn, &folded), p)
     }
     for (first, words) in codes.into_iter().filter(|_| live || sheet) {
         let copy = copy_code(first.start, src[words].to_owned(), p);
@@ -1622,62 +1916,37 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         // A field can't hold pictures in its text, so they sit under their own, now empty, line.
         body = body.line_widget(foot, tall + 10., line)
     }
-    let mut page = col().w_full().items_center();
+    // In a narrow page there is no middle to speak of: the room goes to the side that needs it.
+    let mut page = if narrow && !sheet {
+        col().w_full().pl(near).items_start()
+    } else {
+        col().w_full().items_center()
+    };
     if let Some(art) = art {
         page = page.child(art);
     }
     let mut column = col().w(width).pt(top);
-    let over = if small { name.size * 1.6 } else { 0. };
-    let away = top + over + size * TITLE * 1.3 - 44. / s.settings.zoom;
-    if !own || reading {
-        // Every title has the same line height, so those of neighbouring panes sit level.
-        let high = 1.6;
-        let under = match (own, small) {
-            (true, _) => 0.,
-            (_, true) => size * 0.4,
-            _ => size * 0.65,
-        };
-        let big = name.size;
-        let face = name.lh(big * high);
-        let head = if reading {
-            let words = if own {
-                vault::plain(src.lines().next().unwrap_or(""))
+    let away = top + NAME + size * TITLE * 1.3 - 44. / s.settings.zoom;
+    if sheet {
+        if !own && !s.cuts.contains("name") {
+            let small = src.starts_with("# ");
+            let face = if small {
+                font((size * 0.84).round(), 440.)
             } else {
-                note.title.clone()
+                font(size * TITLE, 640.)
             };
-            text(if words.is_empty() {
-                note.title.clone()
-            } else {
-                words
-            })
-            .key("title")
-            .font(face)
-            .wrap_anywhere()
-        } else {
-            // The file name, edited where it stands.
-            text_input(&s.title, face)
-                .key("title")
-                .label("Note title")
-                .single_line()
-                .placeholder("Untitled", p.soft.alpha(0.6))
-                .caret(p.accent, p.accent.alpha(0.24))
-                .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
-                .caret_blink(s.settings.blink)
-                .on_edit(|s: &mut State| &mut s.title)
-                .on_input_change(|s: &mut State, _| s.titling = true)
-                .on_input_key(workspace::title_key)
-                .on_focus_lost(|s: &mut State, _| {
-                    if let Err(e) = s.commit_title() {
-                        s.error = e.to_string()
-                    }
-                })
-                .h(big * high)
-        };
-        column = column.child(
-            head.color(if small { p.soft } else { p.ink })
-                .w_full()
-                .mb(under),
-        )
+            let big = face.size;
+            column = column.child(
+                text(note.title.clone())
+                    .font(face.lh(big * 1.6))
+                    .wrap_anywhere()
+                    .color(if small { p.soft } else { p.ink })
+                    .w_full()
+                    .mb(size * if small { 0.8 } else { 0.65 }),
+            )
+        }
+    } else {
+        column = column.child(name_line(s, note, (live, reading), p))
     }
     column = column.child(body);
     if ended {
@@ -1749,7 +2018,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                     src,
                     w: wide,
                     h: high,
-                    top: 26.,
+                    top: 24.,
                     art: None,
                     sheet: false,
                 };
@@ -1762,6 +2031,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 root = root.child(rule("over", wide, 1.))
             }
         }
+        root = root.children(panes::seams(s, w, tall, bar, p))
     } else {
         let key = s.note_key(&note.id);
         let high = s.banner_height(&key);

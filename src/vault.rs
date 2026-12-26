@@ -34,6 +34,14 @@ pub struct Settings {
     pub clear: f32,
     /// Numbers beside the lines of a note.
     pub lines: bool,
+    /// They count from the line of the cursor.
+    pub relative: bool,
+    /// Colours by their names in `tones::TONES`: the band behind headings, and the words in bold and italics.
+    pub head_tone: String,
+    pub bold_tone: String,
+    pub italic_tone: String,
+    /// How far in each level of a list stands, in points at a text size of 16.
+    pub indent: f32,
     /// Springs, fades and glides.
     pub motion: bool,
     /// Home's notes as a tight list of names.
@@ -99,6 +107,11 @@ impl Default for Settings {
             glass: false,
             clear: 45.,
             lines: false,
+            relative: false,
+            head_tone: "none".into(),
+            bold_tone: "none".into(),
+            italic_tone: "none".into(),
+            indent: 24.,
             motion: true,
             compact: false,
             dates: true,
