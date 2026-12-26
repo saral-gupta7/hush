@@ -123,6 +123,9 @@ pub fn emblem(t: &Theme, size: f32, c: Color) -> El {
     }
 }
 
+fn painting(t: &Theme) -> Option<(&'static [u8], f32)> {
+    Some((files(&t.id)?.0, t.y.unwrap_or(0.6)))
+}
 /// Paintings kept between frames, and the clock the weather runs on.
 pub struct Easel {
     /// Each by where its file is in the app and whether it is only the band wide windows show. The one
@@ -250,8 +253,7 @@ impl State {
     }
     /// The painting of the theme on screen, and which part of its height to keep in view.
     fn painting(&self) -> Option<(&'static [u8], f32)> {
-        let t = self.theme();
-        Some((files(&t.id)?.0, t.y.unwrap_or(0.6)))
+        painting(self.theme())
     }
     /// Give back what the page on screen doesn't need. Runs once the window has been still a while.
     pub fn rest(&mut self, _: &mut Tx) -> bool {
@@ -373,8 +375,13 @@ pub fn over_home(s: &State, w: f32, tall: f32, bar: f32, p: Palette) -> Option<E
     Some(out.child(lights(s, w, tall, bar, p)))
 }
 /// The theme's painting, or the sky of the hour the open note was begun, for a strip of this size.
-pub fn painting_for(s: &State, w: f32, tall: f32, p: Palette) -> Option<(Pixels, pictures::Frame)> {
-    let (file, y) = match s.painting() {
+pub fn painting_for(
+    s: &State,
+    t: &Theme,
+    (w, tall): (f32, f32),
+    p: Palette,
+) -> Option<(Pixels, pictures::Frame)> {
+    let (file, y) = match painting(t) {
         Some(painting) => painting,
         None => {
             let hour = s.current.as_ref()?.begun.as_ref().map_or(18., |b| b.0);
@@ -399,7 +406,7 @@ pub fn over_note(s: &State, w: f32, bar: f32, split: bool, p: Palette) -> Option
     } else {
         bar + (w * 0.075).clamp(58., 92.)
     };
-    let (px, frame) = painting_for(s, w, tall, p)?;
+    let (px, frame) = painting_for(s, s.theme(), (w, tall), p)?;
     Some(
         el().key("page-art")
             .absolute(0., 0.)

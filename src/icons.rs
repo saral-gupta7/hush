@@ -239,3 +239,8 @@ pub static MORE: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="m9.5 5 7 7-7 7"/></g>"#,
 };
+pub static DOWN: Icon = Icon {
+    name: "hush-down",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></g>"#,
+};

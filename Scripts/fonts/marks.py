@@ -12,7 +12,9 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 OUT = pathlib.Path(__file__).resolve().parents[2] / "assets/fonts"
-K = 0.5523
+# The space after a mark is drawn with the same font, so what follows it always starts at the same place.
+# `editor.rs` counts on these widths.
+AIR = 300
 
 
 def ellipse(pen, x, y, r, hole=False):
@@ -51,7 +53,7 @@ def build(family, glyphs, width):
     fb.setupGlyphOrder(order)
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(shapes)
-    fb.setupHorizontalMetrics({g: (606 if g == "space" else width, getattr(shapes[g], "xMin", 0) or 0) for g in order})
+    fb.setupHorizontalMetrics({g: (AIR if g == "space" else width, getattr(shapes[g], "xMin", 0) or 0) for g in order})
     fb.setupHorizontalHeader(ascent=955, descent=-245)
     fb.setupNameTable({"familyName": family, "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=955, sTypoDescender=-245, usWinAscent=955, usWinDescent=245)
@@ -59,10 +61,12 @@ def build(family, glyphs, width):
     fb.save(OUT / f"{family.replace(' ', '')}.ttf")
 
 
-MID = 330
-build("Hush Disc", {"m": ("-*+", lambda p: ellipse(p, 303, MID, 150))}, 606)
-build("Hush Ring", {"m": ("-*+", lambda p: (ellipse(p, 303, MID, 150), ellipse(p, 303, MID, 88, True)))}, 606)
-build("Hush Square", {"m": ("-*+", lambda p: box(p, 178, MID - 125, 428, MID + 125, 24))}, 606)
+MID = 340
+# One shape for each level, so a glance tells them apart.
+build("Hush Disc", {"m": ("-*+", lambda p: ellipse(p, 303, MID, 212))}, 606)
+build("Hush Ring", {"m": ("-*+", lambda p: (ellipse(p, 303, MID, 220), ellipse(p, 303, MID, 132, True)))}, 606)
+build("Hush Square", {"m": ("-*+", lambda p: box(p, 118, MID - 185, 488, MID + 185, 48))}, 606)
+build("Hush Dash", {"m": ("-*+", lambda p: box(p, 88, MID - 56, 518, MID + 56, 56))}, 606)
 
 L, B, SIDE, R, T = 60, -20, 690, 190, 46
 

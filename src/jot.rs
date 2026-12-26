@@ -144,6 +144,7 @@ fn view(j: &Jot, _: &mut Cx<Jot>) -> El {
         light: look.light,
         glass: false,
         framed: false,
+        tints: Default::default(),
     };
     let field = field(&j.text, look.blink, p)
         .on_edit(|j: &mut Jot| &mut j.text)

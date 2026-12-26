@@ -79,8 +79,11 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         ),
         (
             "Writing",
-            vec!["size", "lines", "tidy", "blink", "soften", "vim", "counts"],
+            vec![
+                "size", "indent", "lines", "relative", "tidy", "blink", "soften", "vim", "counts",
+            ],
         ),
+        ("Colours", vec!["head-tone", "bold-tone", "italic-tone"]),
         ("Finding", vec!["inside", "split", "sidebar"]),
         ("Capture", vec!["capture", "jot-to", "record"]),
         (
@@ -130,6 +133,7 @@ fn section_icon(name: &str) -> &'static Icon {
         "Themes" => &THEME,
         "Appearance" => &GEAR,
         "Writing" => &PEN,
+        "Colours" => &SMEAR,
         "Keymaps" => &BOARD,
         "Finding" => &FIND,
         "Capture" => &TRAY,
@@ -389,6 +393,35 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 stepper(pictures::edge_name(&set.edge), "edge", p),
             ),
             "lines" => ("Line numbers", ":set nu", switch(set.lines, p)),
+            "relative" => (
+                "Relative numbers",
+                "counted from the cursor, :set rnu",
+                switch(set.lines && set.relative, p),
+            ),
+            "indent" => (
+                "List indent",
+                "for each level",
+                amount(
+                    format!("{} px", (set.indent * set.size / 16.).round()),
+                    ["indent:-1", "indent:1"],
+                    p,
+                ),
+            ),
+            "head-tone" => (
+                "Headings",
+                crate::tones::name(&set.head_tone),
+                crate::tones::dots("head-tone", &set.head_tone, p),
+            ),
+            "bold-tone" => (
+                "Bold",
+                crate::tones::name(&set.bold_tone),
+                crate::tones::dots("bold-tone", &set.bold_tone, p),
+            ),
+            "italic-tone" => (
+                "Italics",
+                crate::tones::name(&set.italic_tone),
+                crate::tones::dots("italic-tone", &set.italic_tone, p),
+            ),
             "motion" => ("Animations", "springs and fades", switch(set.motion, p)),
             "zoom" => (
                 "Zoom",
@@ -497,7 +530,25 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         };
         c = c.child(setting(s, id, title, &airy(detail), right, p))
     }
+    if sections(s)[section_at(s)].0 == "Colours" {
+        c = c.child(sample(s, p))
+    }
     c
+}
+/// A few lines of a note in the colours chosen, so they can be judged where they are chosen.
+fn sample(s: &State, p: Palette) -> El {
+    const WORDS: &str = "## A heading\nWith **bold words** and *slanted ones* in a line.\n### One under it\n- It keeps to its own line";
+    col()
+        .key("tone-sample")
+        .w_full()
+        .mt(14.)
+        .px(28.)
+        .py(18.)
+        .radius(8.)
+        .fill(p.bg)
+        .border(1., p.line)
+        .inert()
+        .child(editor::excerpt(WORDS, 14., s.settings.indent, p))
 }
 /// Settings: headers down the side, the chosen section's rows beside them.
 fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
@@ -664,6 +715,14 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
                 "While typing",
             ),
             (&["F", "⇧⌘↵"], "Fill the window, and back"),
+            (
+                if mac {
+                    &["⇧⌥⌘←", "⇧⌥⌘→"]
+                } else {
+                    &["⌥⇧←", "⌥⇧→"]
+                },
+                "Narrower, wider, or drag the line",
+            ),
             (&["⌘W"], "Close"),
         ],
     );
@@ -737,6 +796,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             (&["⌘↵"], "Tick it"),
             (&["space t", "space x"], "The same in Normal"),
             (&["⇧⌘L"], "Headings"),
+            (&["z", "za"], "Fold here, fold everything"),
             (&["tab", "⇧tab"], "Nest list item"),
             (&["⇧⌘C"], "Copy code block"),
             (&["⇧⌘I"], "Format the note"),

@@ -15,8 +15,10 @@ Your notes stay as plain files in a folder you choose. There is no account, and 
 - **Write.** Markdown is drawn as you type, tables included, and the file stays plain Markdown. ⇧⌘I puts an untidy note in order.
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
 - **Pictures.** Size, crop, turn, write and draw on them, set them side by side, or see one across the window. Your file is never changed.
-- **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six. `F` fills the window with one and puts them back.
-- **Share.** ⇧⌘S sets a note as a picture, ready to copy or save.
+- **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six. Drag the line between two to size them. `F` fills the window with one and puts them back.
+- **Fold.** `z` closes a heading or a list item over what is under it, and `za` does all of them.
+- **Colour.** Give headings a band across the page, and bold and italics a colour, from fourteen that suit the theme you are in.
+- **Share.** ⇧⌘S sets a note as a picture, ready to copy or save. Leave out what you don’t want in it, and give it a theme of its own.
 - **Capture.** A small sheet over any app takes a thought and puts it away.
 - **Vim, built in.** Counts, macros, text objects and the system clipboard, and mappings of your own. Or turn it off and just type.
 - **Your own keys.** Press them in Settings or write them in Lua, for anything Hush can do. Both change the same file.
@@ -109,6 +111,7 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | ⇧⌘C | Copy the block of code |
 | ⌘Y | Enlarge the picture |
 | ⇧⌘S | Share the note as a picture |
+| `z` / `za` | Fold what the cursor is in / everything, and back |
 
 | Window | |
 | --- | --- |
@@ -116,6 +119,7 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | ⌘D / ⇧⌘D | Split to the right / below |
 | ⌃H ⌃J ⌃K ⌃L, or ⌥⌘ and an arrow | Move between panes |
 | F, or ⇧⌘Return | Fill the window with this pane, and back |
+| ⇧⌥⌘ and an arrow, or drag the line | Size the pane |
 | ⌘W | Close the pane, or the tab |
 | Drag a tab onto the page | Open it in that half or quarter |
 | ⌘. | Only the page, until pressed again |
@@ -202,11 +206,17 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **Code.** The button in the corner of a code block copies what is in it, as does ⇧⌘C with the cursor inside.
 
-**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note, and so does the small button on its banner: `c` changes the picture, `r` moves and sizes it, `e` picks how its lower edge ends, `d` removes it. The edges are Fade, Mist, Halo, Dots, Blinds and Straight. Hush keeps its own copy of the picture, away from your notes.
+**Your own banner.** Settings → Appearance → Banner puts your photo on home in place of the painting, or over the open note. Drag it into place, zoom with the slider, and pull its lower edge to change the height; ⇧⌘B does the same for the open note, and so does the button at the end of the line with its name: `c` changes the picture, `r` moves and sizes it, `e` picks how its lower edge ends, `d` removes it. The edges are Fade, Mist, Halo, Dots, Blinds and Straight. Hush keeps its own copy of the picture, away from your notes.
 
 **Glass.** *Translucency* in Settings → Appearance says how much of your desktop shows through.
 
-**Line numbers** are off to begin with. `:set nu` and `:set nonu`, or the switch in Settings → Writing, turn them on and off.
+**Line numbers** are off to begin with. `:set nu` and `:set nonu`, or the switch in Settings → Writing, turn them on and off. `:set rnu` counts them from the line you are on, and `:set nornu` stops.
+
+**Lists.** Each level has a bullet of its own shape, and a line too long for the page goes on under its first word. *Indent* in Settings → Writing sets how far in each level stands. It changes how the note looks, not the file.
+
+**Folds** belong to headings and list items. `z` waits a moment in case it is the start of `zz`, `zt` or `zb`, which do what they do in Vim. `zo` and `zc` open and close one, `zR` and `zM` all of them.
+
+**The name** of the file stands over the page, small and apart from what you write. It is never taken from your first heading, unless the note hasn’t been given a name yet. The button beside it adds or changes the note’s banner.
 
 **The hush.** ⌘. leaves only the page, until you press it again. Nothing hides by itself. The paragraphs you aren’t in are dimmed meanwhile; *Soft paragraphs* in Settings → Writing turns that off.
 
@@ -220,11 +230,11 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
 
-**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and takes its file name from its first line. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
+**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and keeps the name you give it, or takes one from its first line if you gave none. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
 
 **Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
 
-**Settings** (⌘,) are grouped under headers down the side: Appearance, Writing, Finding, Capture, Folder, Updates, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush` on a Mac, `%APPDATA%\Hush` on Windows and `~/.config/hush` on Linux.
+**Settings** (⌘,) are grouped under headers down the side: Themes, Appearance, Writing, Colours, Finding, Keymaps, Capture, Folder, Updates, and This note when one is open. Tab moves between them, and `h` `l` change a value. They are stored in `~/Library/Application Support/Hush` on a Mac, `%APPDATA%\Hush` on Windows and `~/.config/hush` on Linux.
 
 **Updates.** About once a day Hush reads the number of the latest version from hush.srlgpta.xyz. It sends nothing about you or your notes. When there is a new one a small card says so, once. ⇧⌘U downloads it, checks that it is the file that was published, and puts it in place of the old one; it starts the next time you open Hush, or right away if you choose Restart. On Windows and Linux it opens the download page instead. If you leave the card, Hush doesn’t bring that version up again, and the update waits in Settings → Updates. The same place turns the check off.
 

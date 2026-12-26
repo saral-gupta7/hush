@@ -112,7 +112,9 @@ fn headless_finder_wraps_and_creates() {
     win.send(Key::Down);
     assert_eq!(win.0.state.selected, Some(0));
     win.type_keys("雪月花\n");
-    assert_eq!(win.0.state.edit.text, "# 雪月花\n\n")
+    // The name is the file's. The page is for the writer to begin.
+    assert_eq!(win.0.state.title.text, "雪月花");
+    assert_eq!(win.0.state.edit.text, "")
 }
 #[test]
 fn headless_save_conflict_and_recovery() {
@@ -1639,11 +1641,11 @@ fn up_from_the_first_letter_reaches_the_header() {
     assert_eq!(win.focused().as_deref(), Some("title"));
     win.send(Key::Down);
     assert_eq!(win.focused().as_deref(), Some("editor"));
-    // A note with a heading of its own is titled in its text.
+    // A heading in the text is the writer's own, so the name stands over it just the same.
     let mut win = editing("# Own\n\ntext", 0);
-    assert!(win.0.find("title").is_none());
+    assert!(win.0.find("title").is_some());
     win.send(Key::Up);
-    assert_eq!(win.focused().as_deref(), Some("editor"));
+    assert_eq!(win.focused().as_deref(), Some("title"));
 }
 #[test]
 fn settings_show_one_section_at_a_time() {
@@ -2184,7 +2186,7 @@ fn your_own_banner_can_be_moved_zoomed_and_made_shorter() {
     win.type_keys("k\n");
     assert!(win.0.find("framing").is_some());
     win.send(Key::Escape);
-    win.click("banner-menu");
+    win.click("name-banner");
     assert_eq!(win.state().panel, "banner");
     win.type_keys("d");
     assert!(win.state().panel.is_empty());
@@ -2393,7 +2395,8 @@ fn a_split_opens_at_once_and_asks_inside_itself() {
     win.type_keys("Fresh\n");
     assert_eq!(win.state().panes.cols[1].len(), 2);
     assert_eq!(pane_ids(&win).len(), 3);
-    assert!(win.text().starts_with("# Fresh"));
+    assert_eq!(win.text(), "");
+    assert_eq!(win.state().title.text, "Fresh");
     assert_eq!(win.state().pane_text("c.md").unwrap().1, "# C\n\nccc");
 }
 #[test]
@@ -3341,7 +3344,8 @@ fn the_paragraph_being_written_keeps_its_ink() {
 
 /// The demo's picture in a note of its own, with the cursor on the first.
 fn album(md: &str) -> Window {
-    let mut win = Window::new();
+    // Tall enough to have two pictures in sight, one under the other.
+    let mut win = Window::sized(800., 700.);
     let md = md.to_owned();
     win.0.update(move |s, tx| {
         s.demo_picture(&md);
@@ -4530,7 +4534,7 @@ fn a_pane_fills_the_window_and_gives_it_back() {
     assert!(!win.state().panes.split() && !win.state().panes.full);
 }
 #[test]
-fn a_heading_that_is_the_name_is_said_once() {
+fn the_name_and_the_heading_go_their_own_ways() {
     let note = |title: &str| Note {
         title: title.into(),
         ..Default::default()
@@ -4560,16 +4564,15 @@ fn a_heading_that_is_the_name_is_said_once() {
     });
     win.step();
     win.step();
-    assert!(win.0.find("title").is_none());
-    // Nothing moves while the heading is written. Below it, the name stands over the new heading.
+    assert!(win.0.find("title").is_some());
+    // Another heading is only another heading.
     win.type_keys("ggA to the sea");
-    assert!(win.0.find("title").is_none());
+    assert!(win.0.find("title").is_some());
     win.send(Key::Escape);
     win.type_keys("G");
     win.step();
     assert!(win.0.find("title").is_some());
     assert!(r.join("Trip.md").exists(), "the file keeps its name");
-    // The two agree again once the file is given the same name.
     win.act("rename");
     win.0.update(|s, _| {
         s.title = TextEdit::new("Trip to the sea");
@@ -4578,7 +4581,7 @@ fn a_heading_that_is_the_name_is_said_once() {
     win.send(Key::Enter);
     win.step();
     assert!(r.join("Trip to the sea.md").exists());
-    assert!(win.0.find("title").is_none());
+    assert!(win.0.find("title").is_some());
 }
 #[test]
 fn dates_on_home_can_be_put_away() {
@@ -4646,4 +4649,257 @@ fn a_note_becomes_a_picture() {
         win.step()
     }
     assert!(win.state().toast.as_ref().unwrap().0.contains("copied"));
+}
+
+#[test]
+fn colours_can_be_read_in_every_theme() {
+    for t in finder::THEMES.iter() {
+        let p = State::demo().palette_of(t);
+        for (id, ..) in tones::TONES {
+            let c = tones::tone(id, p).unwrap();
+            assert!(tones::contrast(c, p.bg) >= 4.5, "{id} in {}", t.name);
+            let set = vault::Settings {
+                head_tone: id.into(),
+                ..Default::default()
+            };
+            let band = tones::Tints::of(&set, p).heads[0].unwrap();
+            let band = p.bg.mix(band.alpha(1.), band.a);
+            assert!(
+                tones::contrast(p.ink, band) >= 4.5,
+                "a heading on {id} in {}",
+                t.name
+            );
+        }
+        // Nobody gets a colour they didn't ask for.
+        let none = tones::Tints::of(&vault::Settings::default(), p);
+        assert!(none.bold.is_none() && none.italic.is_none());
+        assert!(none.heads.iter().all(Option::is_none));
+    }
+}
+#[test]
+fn a_heading_has_a_band_once_it_has_a_colour() {
+    let s = State::demo();
+    let mut p = s.palette();
+    let src = "# One\n\n## Two\n\nwords\n\n```\n# not one\n```";
+    let plain = editor::bands_for_test(src, p);
+    let set = vault::Settings {
+        head_tone: "teal".into(),
+        ..Default::default()
+    };
+    p.tints = tones::Tints::of(&set, p);
+    assert_eq!(editor::bands_for_test(src, p), plain + 2);
+}
+#[test]
+fn rows_of_an_item_begin_under_its_words() {
+    let p = State::demo().palette();
+    let src = "- one\n  - two\n    - three\n      - four\n        - five\n10. ten\nwords";
+    let lays = editor::lays_for_test(src, 16., 24., p);
+    for (i, l) in lays.iter().take(5).enumerate() {
+        assert!((l.first_line_x - 24. * i as f32).abs() < 0.01, "{i}: {l:?}");
+        assert!(l.wrap_x > l.first_line_x + 12., "{i}: {l:?}");
+    }
+    assert!(
+        lays[5].wrap_x > lays[0].wrap_x,
+        "a longer number, a deeper row"
+    );
+    assert!(lays.get(6).is_none_or(|l| l.wrap_x == 0.));
+    // Two spaces, four, or a tab: a level is a level.
+    for src in ["- a\n  - b", "- a\n    - b", "- a\n\t- b"] {
+        let l = editor::lays_for_test(src, 16., 40., p);
+        assert!((l[1].first_line_x - 40.).abs() < 0.01, "{src:?}");
+    }
+    // Every level has a shape of its own.
+    let src = "- one\n  - two\n    - three\n      - four\n        - five";
+    let (_, faces) = editor::styles_for_test(src, 16., p, None);
+    let shapes: Vec<_> = faces.iter().map(|f| f.1).collect();
+    assert_eq!(
+        shapes,
+        [
+            "Hush Disc",
+            "Hush Ring",
+            "Hush Square",
+            "Hush Dash",
+            "Hush Disc"
+        ]
+    );
+}
+const FOLDING: &str = "# Top\n\n## A\n\none\ntwo\n\n## B\n\n- x\n  - y\n    - z\n- w\n";
+#[test]
+fn what_can_be_folded() {
+    let under = |src: &str| -> Vec<(String, usize)> {
+        folds::all(src)
+            .into_iter()
+            .map(|(at, r)| {
+                let line = src[at..].lines().next().unwrap().trim().to_owned();
+                (line, src[r].matches('\n').count())
+            })
+            .collect()
+    };
+    let want = [
+        ("# Top", 12),
+        ("## A", 3),
+        ("## B", 5),
+        ("- x", 2),
+        ("- y", 1),
+    ];
+    let want: Vec<_> = want.iter().map(|(a, b)| (a.to_string(), *b)).collect();
+    assert_eq!(under(FOLDING), want);
+    // A heading inside code is code.
+    assert_eq!(under("```\n# no\nx\n```\n").len(), 0);
+    assert_eq!(under("plain\n\nwords").len(), 0);
+}
+#[test]
+fn z_folds_and_za_folds_everything() {
+    let at = FOLDING.find("## A").unwrap();
+    let mut win = editing(FOLDING, at);
+    let closed = |win: &Window| win.state().hidden("sample", FOLDING).len();
+    let id = win.state().current.as_ref().unwrap().id.clone();
+    let shut = |win: &Window| win.state().hidden(&id, win.text()).len();
+    assert_eq!(closed(&win), 0);
+    win.type_keys("z");
+    assert_eq!(shut(&win), 0, "it waits for another letter first");
+    win.0.frame(0.4);
+    win.step();
+    assert_eq!(shut(&win), 1);
+    // The closed part counts as one line.
+    win.type_keys("j");
+    assert_eq!(
+        win.state().edit.focus,
+        FOLDING.find("\n## B").unwrap(),
+        "past the fold"
+    );
+    win.type_keys("k");
+    assert_eq!(win.state().edit.focus, at);
+    win.type_keys("z");
+    win.0.frame(0.4);
+    win.step();
+    assert_eq!(shut(&win), 0);
+    // All of it, there and back.
+    win.type_keys("za");
+    assert_eq!(shut(&win), 2);
+    win.type_keys("za");
+    assert_eq!(shut(&win), 0);
+    // Vim's own are still there and fold nothing.
+    for keys in ["zz", "zt", "zb"] {
+        win.type_keys(keys);
+        win.0.frame(0.4);
+        win.step();
+        assert_eq!(shut(&win), 0, "{keys}")
+    }
+    // Deleting a closed heading takes what is under it, and undo brings it back.
+    win.act(&format!("fold-at:{at}"));
+    assert_eq!(shut(&win), 1);
+    win.type_keys("dd");
+    assert!(!win.text().contains("two") && win.text().contains("## B"));
+    win.type_keys("u");
+    assert_eq!(win.text(), FOLDING);
+}
+#[test]
+fn folds_keep_their_line_and_open_for_the_cursor() {
+    let mut win = editing(FOLDING, 0);
+    let id = win.state().current.as_ref().unwrap().id.clone();
+    let b = FOLDING.find("## B").unwrap();
+    win.act(&format!("fold-at:{b}"));
+    // Something is written above.
+    win.type_keys("Onew\x1b");
+    let now = win.state().hidden(&id, win.text());
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].0, win.text().find("## B").unwrap());
+    // A search that ends inside opens it.
+    win.0.update(|s, _| {
+        let at = s.edit.text.find("- w").unwrap();
+        s.edit.set_caret(at + 1)
+    });
+    win.step();
+    win.step();
+    assert!(win.state().hidden(&id, win.text()).is_empty());
+}
+#[test]
+fn numbers_can_count_from_the_cursor() {
+    let mut win = editing("a\nb\nc", 0);
+    win.type_keys(":set rnu\n");
+    assert!(win.state().settings.relative);
+    win.type_keys(":set nornu\n");
+    assert!(!win.state().settings.relative);
+    win.act("relative");
+    assert!(win.state().settings.relative);
+}
+#[test]
+fn panes_are_resized_by_their_line_and_by_keys() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    win.split(false);
+    win.act("open:b.md");
+    win.split(true);
+    win.act("open:c.md");
+    let sizes = |win: &Window| -> Vec<[f32; 4]> {
+        let g = &win.state().panes;
+        let (w, h) = g.room.get();
+        g.rects(w, h).into_iter().map(|r| r.2).collect()
+    };
+    let was = sizes(&win);
+    // Taken hold of above the middle, where the other line meets it.
+    let upright = |win: &Window| {
+        let (x, y) = win.0.find("seam-0").unwrap();
+        (x, y - 200.)
+    };
+    let at = upright(&win);
+    win.drag(at, (at.0 + 120., at.1), true);
+    let now = sizes(&win);
+    assert!(
+        (now[0][2] - was[0][2] - 120.).abs() < 1.5,
+        "{was:?} {now:?}"
+    );
+    assert!((now[1][2] - was[1][2] + 120.).abs() < 1.5);
+    assert!(win.state().pulling.is_none());
+    let at = win.0.find("seam-1-0").unwrap();
+    win.drag(at, (at.0, at.1 - 60.), true);
+    assert!((sizes(&win)[1][3] - was[1][3] + 60.).abs() < 1.5);
+    // Never so small that nothing fits.
+    let at = upright(&win);
+    win.drag(at, (1179., at.1), true);
+    assert!(sizes(&win)[1][2] >= 160., "{:?}", sizes(&win));
+    win.act("pane-even");
+    let even = sizes(&win);
+    assert!((even[0][2] - even[1][2]).abs() < 1. && (even[1][3] - even[2][3]).abs() < 1.);
+    // By keys, the live pane grows on either side of the line.
+    win.act("pane-taller");
+    assert!(sizes(&win)[2][3] > even[2][3] + 30.);
+    win.act("pane-wider");
+    assert!(sizes(&win)[2][2] > even[2][2] + 30.);
+}
+#[test]
+fn a_picture_of_a_note_has_only_what_is_wanted() {
+    let mut win = wide(|s| {
+        *s = State::demo();
+        s.demo_editor()
+    });
+    let app = win.state().theme().id.clone();
+    win.act("share");
+    for (key, id) in [("n", "name"), ("d", "date"), ("e", "sign")] {
+        win.type_keys(key);
+        assert!(win.state().cuts.contains(id));
+        win.step()
+    }
+    win.type_keys("d");
+    assert!(!win.state().cuts.contains("date"), "and back again");
+    assert!(
+        win.0.find("part-pictures").is_none(),
+        "there are none in it"
+    );
+    // Its theme is its own.
+    win.type_keys("l");
+    assert!(win.state().dress.as_ref().is_some_and(|d| *d != app));
+    assert_eq!(win.state().theme().id, app);
+    win.click("share-theme--1");
+    assert!(win.state().dress.is_none(), "with the app again");
+    win.click("part-name");
+    assert!(!win.state().cuts.contains("name"));
+}
+#[test]
+fn the_banner_is_a_button_on_the_page() {
+    let mut win = editing("words", 0);
+    assert!(win.0.find("name-banner").is_some());
+    win.act("reading");
+    assert!(win.0.find("name-banner").is_none(), "reading has no tools");
 }

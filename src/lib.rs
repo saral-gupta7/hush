@@ -3,6 +3,7 @@
 mod binds;
 mod editor;
 mod finder;
+mod folds;
 mod jot;
 mod keymap;
 mod library;
@@ -22,6 +23,7 @@ mod sidebar;
 mod studio;
 mod tables;
 mod tidy;
+mod tones;
 mod update;
 mod vault;
 mod vim;
@@ -178,6 +180,8 @@ struct Palette {
     veil: f32,
     /// Drawing on the card beside the sidebar.
     framed: bool,
+    /// The colours chosen for headings, bold and italics.
+    tints: tones::Tints,
 }
 impl Palette {
     /// A third hue between the two accents, used for Visual mode.
@@ -217,6 +221,7 @@ impl Model {
             glass,
             veil: 1.,
             framed: false,
+            tints: Default::default(),
         }
     }
 }
@@ -244,6 +249,10 @@ pub struct State {
     /// The picture to share leaves out the art at its head, and it is being made.
     plain: bool,
     making: bool,
+    /// What else it leaves out, and the theme it has when that isn't the app's.
+    cuts: std::collections::BTreeSet<&'static str>,
+    dress: Option<String>,
+    folds: folds::Folds,
     /// While reading, the title has gone up out of sight.
     passed: bool,
     search: TextEdit,
@@ -278,6 +287,8 @@ pub struct State {
     /// The banner being moved.
     framing: Option<pictures::Framing>,
     panes: panes::Grid,
+    /// The line between two panes that the pointer holds.
+    pulling: Option<panes::Seam>,
     /// The list on show: headings, or notes that link here.
     lines: Vec<lists::Item>,
     /// What an empty folder says.
@@ -356,7 +367,7 @@ pub struct State {
     dark: bool,
     stirred: (f64, usize, usize),
 }
-/// Fonts shipped with the app. The last five draw list markers.
+/// Fonts shipped with the app. The last six draw list markers.
 const FACES: &[&[u8]] = &[
     include_bytes!("../assets/fonts/GeistMono.ttf"),
     include_bytes!("../assets/fonts/Geist.ttf"),
@@ -371,6 +382,7 @@ const FACES: &[&[u8]] = &[
     include_bytes!("../assets/fonts/HushDisc.ttf"),
     include_bytes!("../assets/fonts/HushRing.ttf"),
     include_bytes!("../assets/fonts/HushSquare.ttf"),
+    include_bytes!("../assets/fonts/HushDash.ttf"),
     include_bytes!("../assets/fonts/HushTask.ttf"),
     include_bytes!("../assets/fonts/HushRule.ttf"),
 ];
@@ -398,6 +410,20 @@ impl State {
         let least = if p.light { 0.24 } else { 0.14 };
         Palette {
             veil: 0.97 - (0.97 - least) * clear,
+            tints: tones::Tints::of(&self.settings, p),
+            ..p
+        }
+    }
+    /// The palette of a theme that needn't be the one on screen, for a picture. It is never see-through.
+    fn palette_of(&self, t: &finder::Theme) -> Palette {
+        let model = Model {
+            light: t.light,
+            colors: t.colors.clone(),
+            ..Default::default()
+        };
+        let p = model.palette(false);
+        Palette {
+            tints: tones::Tints::of(&self.settings, p),
             ..p
         }
     }
@@ -491,11 +517,7 @@ impl State {
                 c.iter()
                     .map(|i| {
                         uid += 1;
-                        panes::Pane {
-                            uid,
-                            note: self.library.notes[*i].id.clone(),
-                            caret: 0,
-                        }
+                        panes::Pane::new(uid, self.library.notes[*i].id.clone(), 0)
                     })
                     .collect()
             })
@@ -505,6 +527,25 @@ impl State {
     }
 }
 impl State {
+    /// A sample page of lists in lists, with colours, numbers, and perhaps some of it folded.
+    fn demo_lists(&mut self, folded: bool) {
+        *self = Self::demo();
+        self.demo_editor();
+        let text = "# Scaling\n\n## Vertical\n\n- Increasing what one machine can do, by adding memory, storage or faster processors to a **single server** until it is enough.\n- For a list app:\n  - Say *memory* was the bottleneck, so it is the first thing to be increased, and everything else stays as it was before.\n    - It costs more\n    - It is down while the memory is being put in, which is the part that nobody likes to hear about on a Monday\n      - Unless there are two\n  - [ ] Try it on the small one first, and write down how long it took from beginning to end\n  - [x] Ask about the price\n\n## Horizontal\n\n1. Several machines do the work of one, and something in front of them decides which of them is next.\n2. Any of them can go away.\n   With a line under it.\n10. The tenth keeps its words in line as well, however long they turn out to be when it is written.\n\n### What it costs\n\nA paragraph is only a paragraph.\n";
+        self.edit = TextEdit::new(text);
+        self.edit.set_caret(text.find("- For a").unwrap_or(0) + 2);
+        self.settings.lines = true;
+        self.settings.head_tone = "levels".into();
+        self.settings.bold_tone = "amber".into();
+        self.settings.italic_tone = "teal".into();
+        if folded {
+            self.settings.relative = true;
+            self.settings.head_tone = "theme".into();
+            let id = self.current.as_ref().unwrap().id.clone();
+            let at = ["  - Say", "## Horizontal"].map(|w| text.find(w).unwrap_or(0));
+            self.set_folds(&id, &at)
+        }
+    }
     /// A sample page with a picture in it, and the cursor on the picture.
     fn demo_picture(&mut self, md: &str) {
         self.demo_editor();
@@ -1507,10 +1548,31 @@ pub fn spec() -> AppSpec<State> {
                 s.model.page = "all".into();
                 s.refresh()
             }),
+            ("lists", |s| s.demo_lists(false)),
+            ("folds", |s| s.demo_lists(true)),
+            ("settings-colours", |s| {
+                s.demo_lists(false);
+                s.panel = "more".into();
+                s.cursor = crate::panels::section_start(s, 3)
+            }),
             ("share", |s| {
                 *s = State::demo();
                 s.demo_editor();
                 s.panel = "share".into()
+            }),
+            // A picture in a theme of its own, without its art and its date.
+            ("share-dressed", |s| {
+                s.demo_lists(false);
+                s.panel = "share".into();
+                s.dress = Some("flowers".into());
+                s.cuts.insert("date");
+            }),
+            ("splits-numbers", |s| {
+                *s = State::demo();
+                s.settings.lines = true;
+                s.settings.relative = true;
+                s.demo_splits(&[&[0], &[2, 3]]);
+                s.panes.cols[0][0].wide = 1.4
             }),
             // The small window that opens a note in this tab.
             ("here", |s| {
