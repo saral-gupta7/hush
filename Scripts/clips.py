@@ -1,6 +1,6 @@
 """Short silent films of the real app, one for each thing the site describes.
 
-    cargo build && python Scripts/clips.py [--strip] [clip ...]     (needs Pillow, NumPy, SciPy and ffmpeg)
+    cargo build --features scenes && python Scripts/clips.py [--strip] [clip ...]     (needs Pillow, NumPy, SciPy and ffmpeg)
 
 The app draws every frame from a list of key presses and drags. Only the pointer and the window's three
 buttons are added here, since a window drawn off screen has neither. The keys go to web/clips.js, to be shown under the film.
