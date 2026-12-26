@@ -349,6 +349,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("links", "Notes that link here"),
     ("pane-right", "Split to the right"),
     ("pane-down", "Split below"),
+    ("pane-full", "Fill the window with this pane"),
     ("pane-close", "Close pane"),
     ("theme", "Change theme"),
     ("font", "Change font"),
@@ -382,6 +383,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("hush", "Only the page"),
     ("visual", "Pick several notes"),
     ("compact", "Toggle the compact page"),
+    ("dates", "Toggle dates on home"),
     ("soften", "Toggle soft paragraphs"),
     ("view", "Enlarge the picture"),
     ("crop", "Crop the picture"),
@@ -396,6 +398,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("align-center", "Picture to the centre"),
     ("align-right", "Picture to the right"),
     ("copy-code", "Copy the code block"),
+    ("share", "Share this note as a picture"),
     ("update", "Check for updates"),
     ("sidebar", "Toggle sidebar"),
     ("capture", "Quick capture"),
@@ -416,6 +419,24 @@ fn command((cmd, name): &(&str, &str)) -> Note {
         folder: "Command".into(),
         ..Default::default()
     }
+}
+/// Whether a note begins with a heading that is its name, as far as a file name can hold one.
+pub fn heads(n: &Note, src: &str) -> bool {
+    let first = src.lines().next().unwrap_or("");
+    if !first.starts_with("# ") {
+        return false;
+    }
+    let heading = vault::plain(first);
+    if heading.is_empty() {
+        return true;
+    }
+    let (heading, name) = (vault::clean(&heading), n.title.trim());
+    let same = |a: &str| a.trim().to_lowercase() == heading.trim().to_lowercase();
+    // "Name 2" is what the second "Name" in a folder is called.
+    same(name)
+        || name
+            .rsplit_once(' ')
+            .is_some_and(|(a, d)| d.parse::<u32>().is_ok() && same(a))
 }
 /// The folder a folder is in.
 pub fn parent(folder: &str) -> &str {
@@ -882,6 +903,11 @@ impl State {
         self.current = Some(t.note.clone());
         self.vim.reset(self.settings.vim);
         self.vim.leave_note();
+        self.named.set(
+            self.current
+                .as_ref()
+                .is_some_and(|n| heads(n, &self.edit.text)),
+        );
         self.reset_title();
         self.raw = None;
         self.cropping = None;
@@ -973,9 +999,25 @@ impl State {
             _ => &self.tabs[i].note,
         }
     }
-    /// Whether the header shows the file name, because the text has no heading of its own.
+    /// Whether the open note's top heading is its name, so that the name isn't said twice. While that
+    /// heading is being written nothing moves: it is looked at again once the cursor has left it.
+    pub fn headed(&self) -> bool {
+        let Some(n) = &self.current else {
+            return false;
+        };
+        let src = &self.edit.text;
+        let first = src.find('\n').unwrap_or(src.len());
+        if !src.starts_with("# ") {
+            self.named.set(false)
+        } else if self.reading || self.edit.focus > first {
+            self.named
+                .set(self.auto.as_ref() == Some(&n.id) || heads(n, src))
+        }
+        self.named.get()
+    }
+    /// Whether the header shows the file name, because the top heading doesn't.
     pub fn named_by_file(&self) -> bool {
-        self.model.page == "editor" && !self.reading && !self.edit.text.starts_with("# ")
+        self.model.page == "editor" && !self.reading && !self.headed()
     }
     /// Put the open note's name back in the header.
     fn reset_title(&mut self) {
@@ -1350,7 +1392,9 @@ impl State {
                 }
             }
             "pane-right" | "pane-down" => self.choose_split(cmd == "pane-down", tx)?,
+            "pane-full" => self.fill_pane(tx),
             "pane-close" => self.close_pane(tx),
+            "share" | "share-copy" | "share-save" | "share-art" => self.share(cmd, tx),
             "pane-go" => self.pane_go(id, tx),
             "pane-to" => {
                 if let Ok(uid) = id.parse() {
@@ -1620,6 +1664,10 @@ impl State {
             }
             "compact" => {
                 self.settings.compact = !self.settings.compact;
+                self.persist()
+            }
+            "dates" => {
+                self.settings.dates = !self.settings.dates;
                 self.persist()
             }
             "soften" => {
@@ -2172,7 +2220,7 @@ pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let e = &os::settle(s, e);
     let busy = s.cropping.is_some() || s.viewing.is_some();
-    if !busy && pane_key(s, e) || keys(s, e, tx) || s.picture_key(e, tx) {
+    if !busy && (fill_key(s, e) || pane_key(s, e)) || keys(s, e, tx) || s.picture_key(e, tx) {
         return true;
     }
     // Up from the very start of the text goes to the header.
@@ -2191,6 +2239,21 @@ pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     let typing = !s.settings.vim || s.vim.mode().typing();
     if typing && crate::editor::typing_key(&mut s.edit, e) {
         s.changed(tx);
+        return true;
+    }
+    false
+}
+/// `F` lets one pane fill the window, and brings the others back. While typing it is ⇧⌘↵. On a page
+/// without panes, and after a number or an operator, `F` is still Vim's.
+fn fill_key(s: &mut State, e: &KeyEvent) -> bool {
+    if !s.panes.split() || s.model.page != "editor" || !s.panel.is_empty() {
+        return false;
+    }
+    let idle = s.reading
+        || s.settings.vim && s.vim.mode() == vim::Mode::Normal && s.vim.pending().is_empty();
+    let chord = e.key == Key::Enter && e.mods.cmd && e.mods.shift;
+    if chord || idle && text_key(e) == Some("F") {
+        s.act("pane-full");
         return true;
     }
     false
@@ -2417,6 +2480,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
                 || s.crop_key(e, tx)
                 || s.mark_key(e, tx)
                 || s.view_key(e, tx)
+                || fill_key(s, e)
                 || pane_key(s, e))
     {
         return true;
@@ -2487,6 +2551,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "new-note" | "new-folder" => return s.place_key(e, tx),
         "outline" | "links" => return list_keys(s, e, tx),
         "banner" => return s.banner_key(e, tx),
+        "share" => return s.share_key(e, tx),
         "delete" | "gone" if *key == Key::Enter || text_key(e) == Some("y") => {
             s.act(if s.panel == "delete" {
                 "confirm"
@@ -2596,6 +2661,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if shift { "mkdir" } else { "new" }
     } else if e.mods.ctrl && (e.is_command('s') || held && size_key == "s") {
         "sidebar"
+    } else if e.is_command('s') && shift && editor {
+        "share"
     } else if e.is_command('s') {
         "save"
     } else if e.is_command('t') && shift {
@@ -2654,6 +2721,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             (_, Some("d")) => "delete-note",
             (_, Some("v")) => "visual",
             (_, Some("c")) => "compact",
+            (_, Some("D")) => "dates",
             (_, Some("r")) => "rename-note",
             (_, Some("s")) => "sidebar",
             (_, Some("o" | "l")) => "open",

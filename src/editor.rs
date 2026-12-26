@@ -1139,6 +1139,23 @@ struct Leaf<'a> {
     /// Space above the title, and the picture there if there is one.
     top: f32,
     art: Option<El>,
+    /// Only the title and the text, for a picture of the note.
+    sheet: bool,
+}
+/// A note as it reads, that wide and as tall as it is, with nothing of the page around it.
+pub fn sheet(s: &State, p: Palette, w: f32) -> Option<El> {
+    let at = Leaf {
+        uid: u32::MAX,
+        live: false,
+        note: s.current.as_ref()?,
+        src: &s.edit.text,
+        w,
+        h: 0.,
+        top: 0.,
+        art: None,
+        sheet: true,
+    };
+    Some(leaf(s, p, at))
 }
 /// Copies what is in a block of code.
 fn copy_code(at: usize, words: String, p: Palette) -> El {
@@ -1237,6 +1254,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         h,
         top,
         art,
+        sheet,
     } = at;
     let reading = s.reading || !live;
     let size = s.settings.size;
@@ -1246,7 +1264,11 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         (true, true) => 48.,
         _ => 56.,
     };
-    let width = s.settings.width.min(w - gutter * 2.);
+    let width = if sheet {
+        w
+    } else {
+        s.settings.width.min(w - gutter * 2.)
+    };
     if live {
         s.column.set(width)
     }
@@ -1255,7 +1277,21 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let insert = mode.is_none_or(vim::Mode::typing);
     // Block syntax shows on the cursor's line, inline syntax only where the cursor is.
     let active = (!reading).then_some(s.edit.focus);
-    let own = src.starts_with("# ");
+    // The page's title is the top heading when that is the note's name, and the file's name when not.
+    let own = if sheet {
+        src.starts_with("# ")
+    } else if live {
+        s.headed()
+    } else {
+        workspace::heads(note, src)
+    };
+    // Over a heading that says something else, the name is only a small line.
+    let small = !own && src.starts_with("# ");
+    let name = if small {
+        font((size * 0.84).round(), 440.)
+    } else {
+        font(size * TITLE, 640.)
+    };
     let mut md = styles(src, size, p, active);
     let tone = mode.map_or(p.accent, |m| mode_color(m, p));
     // Every match of the last search, until it is cleared.
@@ -1420,6 +1456,8 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             (h - top
                 - if own && !reading {
                     0.
+                } else if small {
+                    name.size * 1.6 + size * 0.4
                 } else {
                     size * TITLE * 1.6 + size * 0.65
                 })
@@ -1436,7 +1474,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     if s.settings.lines && !reading {
         body = numbers(body, src, s.edit.focus, size, &drawn, p)
     }
-    for (first, words) in codes.into_iter().filter(|_| live) {
+    for (first, words) in codes.into_iter().filter(|_| live || sheet) {
         let copy = copy_code(first.start, src[words].to_owned(), p);
         if reading {
             let name = src[first.clone()].trim().trim_start_matches(['`', '~']);
@@ -1445,7 +1483,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 .h_full()
                 .items_center()
                 .child(code(name, size * 0.8, p.soft).grow(1.).min_w(0.))
-                .child(copy);
+                .children(live.then_some(copy));
             body = body.inline(
                 first.start,
                 rune::InlineBox::new(width, size * 1.5).align(rune::InlineAlign::TextTop),
@@ -1589,23 +1627,28 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         page = page.child(art);
     }
     let mut column = col().w(width).pt(top);
-    let away = top + size * TITLE * 1.3 - 44. / s.settings.zoom;
+    let over = if small { name.size * 1.6 } else { 0. };
+    let away = top + over + size * TITLE * 1.3 - 44. / s.settings.zoom;
     if !own || reading {
-        let big = size * TITLE;
         // Every title has the same line height, so those of neighbouring panes sit level.
         let high = 1.6;
-        let under = if own { 0. } else { size * 0.65 };
-        let face = font(big, 640.).lh(big * high);
+        let under = match (own, small) {
+            (true, _) => 0.,
+            (_, true) => size * 0.4,
+            _ => size * 0.65,
+        };
+        let big = name.size;
+        let face = name.lh(big * high);
         let head = if reading {
-            let name = if own {
+            let words = if own {
                 vault::plain(src.lines().next().unwrap_or(""))
             } else {
                 note.title.clone()
             };
-            text(if name.is_empty() {
+            text(if words.is_empty() {
                 note.title.clone()
             } else {
-                name
+                words
             })
             .key("title")
             .font(face)
@@ -1630,7 +1673,11 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 })
                 .h(big * high)
         };
-        column = column.child(head.color(p.ink).w_full().mb(under))
+        column = column.child(
+            head.color(if small { p.soft } else { p.ink })
+                .w_full()
+                .mb(under),
+        )
     }
     column = column.child(body);
     if ended {
@@ -1642,6 +1689,9 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 .pb(h * 0.3)
                 .child(worlds::emblem(s.theme(), 18., p.soft.alpha(0.55))),
         )
+    }
+    if sheet {
+        return column;
     }
     let view = col()
         .key("page")
@@ -1701,6 +1751,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                     h: high,
                     top: 26.,
                     art: None,
+                    sheet: false,
                 };
                 root = root.child(leaf(s, p, at).absolute(x, bar + y))
             }
@@ -1737,6 +1788,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 44.
             },
             art,
+            sheet: false,
         };
         root = root.child(leaf(s, p, at).absolute(0., bar))
     }

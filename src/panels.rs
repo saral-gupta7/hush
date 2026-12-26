@@ -73,7 +73,7 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Appearance",
             vec![
-                "font", "zoom", "compact", "home-art", "banner", "edge", "art", "weather",
+                "font", "zoom", "compact", "dates", "home-art", "banner", "edge", "art", "weather",
                 "motion", "glass",
             ],
         ),
@@ -97,7 +97,7 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         out[1].1.push("clear")
     }
     if s.model.page == "editor" {
-        let mut rows = vec!["reading", "rename", "note-banner"];
+        let mut rows = vec!["reading", "share", "rename", "note-banner"];
         if s.note_banner().is_some() {
             rows.extend(["frame", "no-note-banner"])
         }
@@ -409,6 +409,11 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "home and the sidebar, smaller and closer",
                 switch(set.compact, p),
             ),
+            "dates" => (
+                "Dates on home",
+                "today’s, and when each note changed",
+                switch(set.dates, p),
+            ),
             "soften" => (
                 "Soft paragraphs",
                 "⌘. dims the ones you aren’t in",
@@ -478,6 +483,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
             ),
             "no-note-banner" => ("Remove the banner", "from this note", el()),
             "reading" => ("Reading mode", "", key("⇧⌘R")),
+            "share" => ("Share as a picture", "to copy or save", key("⇧⌘S")),
             "rename" => ("Rename file", "", el()),
             _ => (
                 if bin() == "Trash" {
@@ -657,6 +663,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
                 },
                 "While typing",
             ),
+            (&["F", "⇧⌘↵"], "Fill the window, and back"),
             (&["⌘W"], "Close"),
         ],
     );
@@ -695,6 +702,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             (&["v"], "Pick several"),
             (&["space"], "Pick, then d"),
             (&["c"], "Compact page"),
+            (&["D"], "Dates"),
             (&["r"], "Rename"),
             (&["f"], "Folders"),
             (&["1", "9"], "Go to a folder"),
@@ -732,6 +740,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             (&["tab", "⇧tab"], "Nest list item"),
             (&["⇧⌘C"], "Copy code block"),
             (&["⇧⌘I"], "Format the note"),
+            (&["⇧⌘S"], "Share as a picture"),
         ],
     );
 
@@ -948,7 +957,7 @@ fn slip(s: &State, kind: &str, p: Palette, w: f32, h: f32) -> El {
         .child(card)
 }
 /// A button of a small dialog that isn't the main one.
-fn quieter(title: &str, id: &'static str, key: &str, p: Palette) -> El {
+pub fn quieter(title: &str, id: &'static str, key: &str, p: Palette) -> El {
     let b = press(title, id)
         .hover_fill(p.hover)
         .child(label(title, 13., 460., p.body));
@@ -978,6 +987,9 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     }
     if kind == "banner" {
         return pictures::menu(s, root, p, w, h);
+    }
+    if kind == "share" {
+        return crate::share::panel(s, root, p, w, h);
     }
     if kind == "outline" || kind == "links" {
         return crate::lists::panel(s, root, p, w, h);

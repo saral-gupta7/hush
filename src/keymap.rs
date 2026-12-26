@@ -44,6 +44,7 @@ const NAMES: &[(&str, &str)] = &[
     ("split-right", "pane-right"),
     ("split-below", "pane-down"),
     ("close-pane", "pane-close"),
+    ("fill-window", "pane-full"),
     ("settings", "more"),
     ("shortcuts", "keys"),
     ("headings", "outline"),

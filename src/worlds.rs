@@ -372,17 +372,8 @@ pub fn over_home(s: &State, w: f32, tall: f32, bar: f32, p: Palette) -> Option<E
     }
     Some(out.child(lights(s, w, tall, bar, p)))
 }
-/// The same picture, low and faint, behind the head of a note. Without a painting it is the sky of the
-/// hour the note was begun at.
-pub fn over_note(s: &State, w: f32, bar: f32, split: bool, p: Palette) -> Option<El> {
-    if !s.settings.art || !split && s.note_banner().is_some() {
-        return None;
-    }
-    let tall = if split {
-        bar + 6.
-    } else {
-        bar + (w * 0.075).clamp(58., 92.)
-    };
+/// The theme's painting, or the sky of the hour the open note was begun, for a strip of this size.
+pub fn painting_for(s: &State, w: f32, tall: f32, p: Palette) -> Option<(Pixels, pictures::Frame)> {
     let (file, y) = match s.painting() {
         Some(painting) => painting,
         None => {
@@ -395,6 +386,20 @@ pub fn over_note(s: &State, w: f32, bar: f32, split: bool, p: Palette) -> Option
         y,
         ..Default::default()
     };
+    Some((px, frame))
+}
+/// The same picture, low and faint, behind the head of a note. Without a painting it is the sky of the
+/// hour the note was begun at.
+pub fn over_note(s: &State, w: f32, bar: f32, split: bool, p: Palette) -> Option<El> {
+    if !s.settings.art || !split && s.note_banner().is_some() {
+        return None;
+    }
+    let tall = if split {
+        bar + 6.
+    } else {
+        bar + (w * 0.075).clamp(58., 92.)
+    };
+    let (px, frame) = painting_for(s, w, tall, p)?;
     Some(
         el().key("page-art")
             .absolute(0., 0.)

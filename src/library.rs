@@ -110,8 +110,10 @@ fn entry(s: &State, i: usize, room: f32, p: Palette) -> El {
         if wide && !compact && s.model.folder.is_empty() {
             line = line.child(code(folder, 12.5, p.soft).w(92.))
         }
-        let size = if compact { 12. } else { 12.5 };
-        line = line.child(code(when(n), size, p.soft).align(rune::Align::End).w(62.))
+        if s.settings.dates {
+            let size = if compact { 12. } else { 12.5 };
+            line = line.child(code(when(n), size, p.soft).align(rune::Align::End).w(62.))
+        }
     }
     let first = i == 0 || s.model.notes[i - 1].group != n.group;
     let titled = first && !s.finding && !command;
@@ -577,7 +579,7 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
     let folder = &s.model.folder;
     let name = if !folder.is_empty() {
         folder.rsplit('/').next().unwrap_or(folder).to_owned()
-    } else if over {
+    } else if over && s.settings.dates {
         let day = chrono::Local::now();
         day.format(if room > 460. {
             "%A, %-d %B"
