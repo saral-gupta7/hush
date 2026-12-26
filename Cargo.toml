@@ -4,12 +4,18 @@ default-members = [".", "sky"]
 
 [package]
 name = "hush"
-version = "2.9.0"
+version = "2.10.0"
 edition = "2024"
 license = "MIT"
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", features = ["native-file-dialog", "text-system-core"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+# Only the parts Hush uses. Web, video, PDF, SVG, spelling and Rune's own dev tools stay out of the app.
+rune = { git = "https://github.com/anomalyco/rune", default-features = false, features = [
+    "aat", "accessibility", "autohint", "bmp", "cpu-boot", "dbus", "desktop-shell", "gif", "icc", "icons", "jpeg",
+    "layer-effects", "macos-standard-menus", "metal-backend", "metal-wgsl-compiler", "native-file-dialog",
+    "partial-damage", "png", "retained-paint", "text-edit", "text-full", "text-selection",
+    "text-system-core", "tt-hinting", "uber-shaders", "virtual-list", "wayland-csd-title", "webp", "x11",
+], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 chrono = "0.4"
@@ -31,9 +37,17 @@ plist = "1"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 
 [target.'cfg(windows)'.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", features = ["windows-system-material"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+rune = { git = "https://github.com/anomalyco/rune", default-features = false, features = ["windows-system-material"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
 # The installer inside the setup file.
 rune-update = { git = "https://github.com/anomalyco/rune", default-features = false, features = ["win-install"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+
+# The tests render without a window.
+[dev-dependencies]
+rune = { git = "https://github.com/anomalyco/rune", default-features = false, features = ["devtools"], rev = "1e5d03304502a6ab1e0d1896f06fcc160400852f" }
+
+[features]
+# `--scene`, `--snap` and the rest of Rune's command line, for pictures of any screen.
+scenes = ["rune/devtools"]
 
 # The icon, the version and the manifest of Hush.exe.
 [build-dependencies]
@@ -52,9 +66,36 @@ file_types = ["md:text/markdown::Editor", "markdown:text/markdown::Editor"]
 [profile.dev]
 debug = 0
 
+# Small first. What runs on every frame, and the pictures, stay fast.
 [profile.release]
+opt-level = "s"
+codegen-units = 1
 strip = true
-lto = "thin"
+lto = "fat"
+
+[profile.release.package.rune-cpu-boot]
+opt-level = 3
+
+[profile.release.package.rune-image]
+opt-level = 3
+
+[profile.release.package.rune-jpeg]
+opt-level = 3
+
+[profile.release.package.rune-layout]
+opt-level = 3
+
+[profile.release.package.rune-motion]
+opt-level = 3
+
+[profile.release.package.rune-paint]
+opt-level = 3
+
+[profile.release.package.rune-shape]
+opt-level = 3
+
+[profile.release.package.sky]
+opt-level = 3
 
 [profile.dev.package.rune-image]
 opt-level = 3

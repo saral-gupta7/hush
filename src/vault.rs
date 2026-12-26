@@ -38,6 +38,8 @@ pub struct Settings {
     pub motion: bool,
     /// Home's notes as a tight list of names.
     pub compact: bool,
+    /// Home says which day it is, and when each note was last touched.
+    pub dates: bool,
     /// While only the page is on show, the paragraphs you aren't in step back.
     pub soften: bool,
     /// Size of the whole interface.
@@ -99,6 +101,7 @@ impl Default for Settings {
             lines: false,
             motion: true,
             compact: false,
+            dates: true,
             soften: true,
             zoom: 1.,
             inside: false,

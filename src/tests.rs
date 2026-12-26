@@ -708,7 +708,7 @@ fn headless_settings_keyboard_and_glass() {
     assert_eq!(win.0.state.panel, "more");
     assert!(!win.0.state.settings.glass);
     // The theme and the grid, then Glass at the end of Appearance.
-    win.type_keys("jjjjjjjjjjj");
+    win.type_keys("jjjjjjjjjjjj");
     win.send(Key::Enter);
     assert!(win.0.state.settings.glass);
     // Let the sheet finish scrolling to the highlighted row.
@@ -717,7 +717,7 @@ fn headless_settings_keyboard_and_glass() {
     }
     win.click("sheet-more/glass");
     assert!(!win.0.state.settings.glass);
-    win.type_keys("kkkkkkkkk");
+    win.type_keys("kkkkkkkkkk");
     win.send(Key::Right);
     assert_eq!(win.0.state.settings.font, "Inter", "h/l steps the font");
     win.type_keys("k");
@@ -4477,4 +4477,173 @@ fn a_save_of_the_keymap_file_is_noticed() {
     fs::write(d.path().join("k~"), "-- two").unwrap();
     fs::rename(d.path().join("k~"), &file).unwrap();
     assert!(told(&m), "a file put in its place");
+}
+
+#[test]
+fn a_pane_fills_the_window_and_gives_it_back() {
+    let d = tempdir().unwrap();
+    let mut win = three(d.path());
+    // On one page F is Vim's, and looks for a letter.
+    win.type_keys("$Fa");
+    assert!(!win.state().panes.full);
+    win.split(false);
+    win.act("open:b.md");
+    win.split(true);
+    win.act("open:c.md");
+    let panes = |win: &Window| {
+        let all = win.state().panes.cols.iter().flatten();
+        all.filter(|p| win.0.find(&format!("pane-{}", p.uid)).is_some())
+            .count()
+    };
+    assert_eq!(panes(&win), 3);
+    win.type_keys("F");
+    for _ in 0..40 {
+        win.step()
+    }
+    assert!(win.state().panes.full);
+    assert_eq!(panes(&win), 1);
+    assert_eq!(win.state().current.as_ref().unwrap().id, "c.md");
+    win.type_keys("F");
+    for _ in 0..40 {
+        win.step()
+    }
+    assert_eq!(panes(&win), 3);
+    // After an operator it is Vim's again, and while typing it is only a letter.
+    let before = win.text().to_owned();
+    win.type_keys("$dFc");
+    assert_ne!(win.text(), before);
+    assert!(!win.state().panes.full);
+    win.type_keys("iF");
+    assert!(!win.state().panes.full);
+    win.press(Key::Enter, "cmd shift");
+    assert!(win.state().panes.full);
+    // Moving to another pane brings them all back, and so does closing this one.
+    win.send(Key::Escape);
+    win.press(Key::Text("h".into()), "ctrl");
+    assert!(!win.state().panes.full);
+    win.type_keys("F");
+    win.send(Key::Command('w'));
+    assert!(!win.state().panes.full);
+    assert_eq!(win.state().panes.count(), 2);
+    win.type_keys("F");
+    win.send(Key::Command('w'));
+    assert!(!win.state().panes.split() && !win.state().panes.full);
+}
+#[test]
+fn a_heading_that_is_the_name_is_said_once() {
+    let note = |title: &str| Note {
+        title: title.into(),
+        ..Default::default()
+    };
+    for (name, text, one) in [
+        ("Plan", "# Plan\n\ntext", true),
+        ("Plan 2", "# plan\n", true),
+        ("Plan", "# **Plan**", true),
+        ("AB test", "# A/B test", true),
+        ("Plan", "# ", true),
+        ("Plan", "# The river\n", false),
+        ("Plan B", "# Plan\n", false),
+        ("Plan", "Plan\n", false),
+        ("Plan", "## Plan\n", false),
+    ] {
+        assert_eq!(workspace::heads(&note(name), text), one, "{name}: {text}")
+    }
+    let d = tempdir().unwrap();
+    let r = d.path().canonicalize().unwrap();
+    fs::write(r.join("Trip.md"), "# Trip\n\nWords").unwrap();
+    let root = r.clone();
+    let mut win = wide(move |s| {
+        s.settings.welcomed = true;
+        s.settings.root = root;
+        s.library = Library::load(&s.settings.root).unwrap();
+        s.act("open:Trip.md")
+    });
+    win.step();
+    win.step();
+    assert!(win.0.find("title").is_none());
+    // Nothing moves while the heading is written. Below it, the name stands over the new heading.
+    win.type_keys("ggA to the sea");
+    assert!(win.0.find("title").is_none());
+    win.send(Key::Escape);
+    win.type_keys("G");
+    win.step();
+    assert!(win.0.find("title").is_some());
+    assert!(r.join("Trip.md").exists(), "the file keeps its name");
+    // The two agree again once the file is given the same name.
+    win.act("rename");
+    win.0.update(|s, _| {
+        s.title = TextEdit::new("Trip to the sea");
+        s.titling = true
+    });
+    win.send(Key::Enter);
+    win.step();
+    assert!(r.join("Trip to the sea.md").exists());
+    assert!(win.0.find("title").is_none());
+}
+#[test]
+fn dates_on_home_can_be_put_away() {
+    let mut win = Window::new();
+    win.act("all");
+    assert!(win.0.state.settings.dates);
+    win.type_keys("D");
+    assert!(!win.0.state.settings.dates);
+    win.act("dates");
+    assert!(win.0.state.settings.dates);
+    let old: vault::Settings = serde_json::from_str("{}").unwrap();
+    assert!(old.dates, "on for those who had Hush before");
+}
+#[test]
+fn a_note_becomes_a_picture() {
+    let d = tempdir().unwrap();
+    let to = d.path().join("note.png");
+    let mut win = wide(|s| {
+        *s = State::demo();
+        s.demo_editor()
+    });
+    win.press(Key::Command('s'), "cmd shift");
+    assert_eq!(win.state().panel, "share");
+    assert!(win.0.find("share-card").is_some());
+    let made = |win: &mut Window, to: &std::path::Path| {
+        let file = to.to_owned();
+        win.0
+            .update(move |s, tx| s.make_picture(share::To::File(file), 2., tx));
+        for _ in 0..6 {
+            win.step()
+        }
+        fs::read(to).unwrap()
+    };
+    let data = made(&mut win, &to);
+    let (w, h, px) =
+        rune::raster_rgba_contain(&data, 9000, 9000, rune::ImageLimits::new()).unwrap();
+    assert_eq!(w, 1280);
+    assert!(h > 1400, "all of the note, not only what fits: {h}");
+    // Nothing shows through, and there is ink all the way down.
+    assert!(px.chunks(4).all(|c| c[3] == 255));
+    let ink = |y0: u32, y1: u32| {
+        let row = (w * 4) as usize;
+        let part = &px[row * y0 as usize..row * y1 as usize];
+        part.chunks(4)
+            .filter(|c| c[..3].iter().all(|v| *v > 90))
+            .count()
+    };
+    assert!(ink(h / 4, h / 2) > 500 && ink(h - 340, h) > 100);
+    assert!(win.state().panel.is_empty(), "it is over once it is saved");
+    if let Some(dir) = std::env::var_os("HUSH_KEEP") {
+        fs::copy(&to, std::path::Path::new(&dir).join("card.png")).unwrap();
+    }
+    // A long note is one picture as well.
+    let mut win = editing(&"# Long\n\nA line of it.\n".repeat(150), 0);
+    win.act("share");
+    let data = made(&mut win, &to);
+    let h = u32::from_be_bytes(data[20..24].try_into().unwrap());
+    assert!(h > 8000, "{h}");
+    // It can be copied, and Escape leaves the note as it was.
+    win.act("share");
+    win.type_keys("bx");
+    assert!(win.state().plain);
+    win.send(Key::Enter);
+    for _ in 0..6 {
+        win.step()
+    }
+    assert!(win.state().toast.as_ref().unwrap().0.contains("copied"));
 }

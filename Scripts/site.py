@@ -1,6 +1,6 @@
 """Everything the site shows: small paintings, and the real app drawn in each of its themes.
 
-    cargo build && python Scripts/site.py [theme ...]     (needs Pillow, NumPy and SciPy)
+    cargo build --features scenes && python Scripts/site.py [theme ...]     (needs Pillow, NumPy and SciPy)
 """
 import json, os, pathlib, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor

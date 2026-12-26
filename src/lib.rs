@@ -16,6 +16,7 @@ mod pictures;
 mod place;
 mod quiet;
 mod rows;
+mod share;
 mod shots;
 mod sidebar;
 mod studio;
@@ -238,6 +239,11 @@ pub struct State {
     /// The open note's name in the page header, and whether it has been typed in.
     title: TextEdit,
     titling: bool,
+    /// The top heading of the open note is its name.
+    named: std::cell::Cell<bool>,
+    /// The picture to share leaves out the art at its head, and it is being made.
+    plain: bool,
+    making: bool,
     /// While reading, the title has gone up out of sight.
     passed: bool,
     search: TextEdit,
@@ -976,10 +982,11 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     let far = right_end - 8.;
     // Keys in words take more room than signs.
     let words = if os::mac() { 0. } else { 34. * k };
+    let filler = if s.panes.split() { 30. } else { 0. };
     let tail =
         far + k * match (editor, field, named) {
-            (true, true, _) => 142.,
-            (true, ..) => 76.,
+            (true, true, _) => 142. + filler,
+            (true, ..) => 76. + filler,
             (_, _, true) => 232.,
             _ => 146.,
         } + if field || named { words } else { 0. };
@@ -1030,8 +1037,23 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         } else {
             rail.tool(&FIND, "bar-find", "Find a note  ⌘K")
         };
+        // Beside its fellows a pane can take the window. The switch is lit while it has it.
+        let full = s.panes.full;
+        let fill = s.panes.split().then(|| {
+            let b = rail.tool(
+                &LARGE,
+                "pane-full",
+                if full {
+                    "Show every pane  F"
+                } else {
+                    "Fill the window  F"
+                },
+            );
+            if full { rail.lit(b) } else { b }
+        });
         right
             .child(find.on_press(|s: &mut State| s.act("find")))
+            .children(fill)
             .child(rail.tool(&SPLIT, "pane-right", "Split to the right  ⌘D"))
     } else {
         // The switch is lit while it is on.
@@ -1462,6 +1484,33 @@ pub fn spec() -> AppSpec<State> {
                 s.settings.sidebar = true;
                 s.model.page = "all".into();
                 s.refresh()
+            }),
+            // A note that isn't called what its heading says.
+            ("named", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                let text = s
+                    .edit
+                    .text
+                    .replacen("Kyoto after dark", "Lanterns on the river", 1);
+                s.edit = TextEdit::new(text);
+                s.edit.set_caret(60)
+            }),
+            ("full", |s| {
+                *s = State::demo();
+                s.demo_splits(&[&[0], &[2, 3]]);
+                s.panes.full = true
+            }),
+            ("no-dates", |s| {
+                *s = State::demo();
+                s.settings.dates = false;
+                s.model.page = "all".into();
+                s.refresh()
+            }),
+            ("share", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.panel = "share".into()
             }),
             // The small window that opens a note in this tab.
             ("here", |s| {

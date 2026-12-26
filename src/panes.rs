@@ -27,6 +27,8 @@ pub struct Grid {
     pub last: u32,
     /// The newest pane opened below another one, not beside it.
     pub below: bool,
+    /// The live pane fills the window, and the others wait behind it.
+    pub full: bool,
     /// The room the panes had when they were last drawn.
     pub room: std::cell::Cell<(f32, f32)>,
 }
@@ -42,6 +44,11 @@ impl Grid {
     }
     /// Every pane with where it goes in a page of this size.
     pub fn rects(&self, w: f32, h: f32) -> Vec<(&Pane, bool, [f32; 4])> {
+        if self.full
+            && let Some(live) = self.live()
+        {
+            return vec![(live, true, [0., 0., w, h])];
+        }
         let wide = w / self.cols.len().max(1) as f32;
         let mut out = vec![];
         for (c, col) in self.cols.iter().enumerate() {
@@ -96,6 +103,7 @@ impl Grid {
         if self.count() < 2 {
             self.last = self.live().map_or(self.last, |p| p.uid);
             self.cols.clear();
+            self.full = false;
             self.at = (0, 0)
         }
     }
@@ -201,6 +209,7 @@ impl State {
         };
         let g = &mut self.panes;
         g.below = below;
+        g.full = false;
         let caret = self.edit.focus;
         if g.cols.is_empty() {
             let (uid, note) = (g.last, id);
@@ -251,6 +260,7 @@ impl State {
         let caret = self.edit.focus;
         let (c, r) = self.panes.at;
         self.panes.cols[c][r].caret = caret;
+        self.panes.full = false;
         self.panes.at = to;
         self.show_pane(tx)
     }
@@ -269,6 +279,18 @@ impl State {
         self.edit.set_caret(self.edit.text.floor_char_boundary(at));
         self.goto("editor", tx)
     }
+    /// Let the live pane have the whole window, or give the others their room back.
+    pub fn fill_pane(&mut self, tx: &mut Tx) {
+        if self.model.page != "editor" || self.splitting.is_some() {
+            return;
+        }
+        if self.panes.split() {
+            self.panel.clear();
+            self.panes.full = !self.panes.full
+        } else {
+            self.notify("There is only one pane   ⌘D opens another", tx)
+        }
+    }
     /// Close the live pane. Its note stays open in its tab.
     pub fn close_pane(&mut self, tx: &mut Tx) {
         let Some(uid) = self.panes.live().map(|p| p.uid) else {
@@ -286,6 +308,7 @@ impl State {
             (to, r.min(self.panes.cols[to].len() - 1))
         };
         let pane = self.panes.cols[next.0][next.1].clone();
+        self.panes.full = false;
         self.panes.at = next;
         self.panes.keep(|p| p.uid != uid);
         if self.panes.split() {
@@ -379,6 +402,8 @@ impl State {
             0.
         };
         let bar = (44. / self.settings.zoom).max(34.);
+        // A place can only be picked with all of them in sight.
+        self.panes.full = false;
         let at = (d.window[0] - left, d.window[1] - bar);
         let aim = self.aim(tab, at);
         self.carried = Some(Carry { tab, at, aim });

@@ -411,7 +411,7 @@ fn way(e: &KeyEvent) -> Option<[f32; 2]> {
 }
 impl State {
     /// Do slow work off the main thread, then finish on it.
-    fn aside<T: Send + 'static>(
+    pub fn aside<T: Send + 'static>(
         &mut self,
         tx: &mut Tx,
         work: impl FnOnce() -> T + Send + 'static,

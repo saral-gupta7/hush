@@ -15,7 +15,8 @@ Your notes stay as plain files in a folder you choose. There is no account, and 
 - **Write.** Markdown is drawn as you type, tables included, and the file stays plain Markdown. ⇧⌘I puts an untidy note in order.
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
 - **Pictures.** Size, crop, turn, write and draw on them, set them side by side, or see one across the window. Your file is never changed.
-- **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six.
+- **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six. `F` fills the window with one and puts them back.
+- **Share.** ⇧⌘S sets a note as a picture, ready to copy or save.
 - **Capture.** A small sheet over any app takes a thought and puts it away.
 - **Vim, built in.** Counts, macros, text objects and the system clipboard, and mappings of your own. Or turn it off and just type.
 - **Your own keys.** Press them in Settings or write them in Lua, for anything Hush can do. Both change the same file.
@@ -107,12 +108,14 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | ⇧⌘L | Headings in this note |
 | ⇧⌘C | Copy the block of code |
 | ⌘Y | Enlarge the picture |
+| ⇧⌘S | Share the note as a picture |
 
 | Window | |
 | --- | --- |
 | ⌃Tab / ⌃⇧Tab, ⌘1–⌘9 | Move between tabs |
 | ⌘D / ⇧⌘D | Split to the right / below |
 | ⌃H ⌃J ⌃K ⌃L, or ⌥⌘ and an arrow | Move between panes |
+| F, or ⇧⌘Return | Fill the window with this pane, and back |
 | ⌘W | Close the pane, or the tab |
 | Drag a tab onto the page | Open it in that half or quarter |
 | ⌘. | Only the page, until pressed again |
@@ -124,7 +127,7 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | ⇧⌘O | Open a folder |
 | ⇧⌘U | Look for a new version, or install it |
 
-On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` asks where a new note goes, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` asks where a new note goes, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `D` hides or shows the dates, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
 
 ## Your own keys
 
@@ -163,6 +166,14 @@ The modes are `n` Normal, `v` Visual, `i` typing, `h` home and `*` anywhere. `<D
 **Signs.** The small sign before a note says what is in it: a page, a picture, code, or a ring that fills as its checkboxes are ticked.
 
 **Splits.** Drag a tab onto the page and the place it would take lights up: a side for half the window, then the top or bottom of a pane for a quarter. Drop it on the middle of a pane to swap the two. ⌘D opens an empty pane on the right and ⇧⌘D one below. Type a few letters in it to choose its note, or Escape to take it away again. You can have up to three across and three down, six in all. ⌃H, ⌃J, ⌃K and ⌃L move between panes in Normal mode, or at any time with Vim off. ⌥⌘ with an arrow always works. ⌘W closes a pane and leaves its note open in a tab.
+
+**One pane, the whole window.** `F` in Normal mode fills the window with the pane you are in, and `F` again brings the others back. ⇧⌘Return does it at any time, with Vim off too, and so does the button at the top. With a count, after an operator, or with no split, `F` is still Vim’s.
+
+**Sharing a note.** ⇧⌘S shows the note as a picture: its banner or the theme’s painting at the top, fading into the page, then the words as Hush draws them. Return copies it, `s` saves a PNG, `b` leaves the art out and Escape closes. Very long notes don’t fit in one picture, and Hush says so.
+
+**Dates.** `D` on home, or *Dates on home* in Settings → Appearance, hides the dates beside your notes.
+
+**Names and headings.** A note is called what its file is called. When its first heading says the same, it is shown once. When it says something else, the name stays above it in small type.
 
 **Quick capture.** ⇧⌘Space opens a small sheet over whatever you are doing. ⌘Return saves it and Escape puts it down with the words still in it. By default it adds to `Inbox.md`; pick a folder in Settings → Capture and each thought becomes a note there. The shortcut can be changed in the same place. Hush has to be running. On Windows and Linux the default is shown in the same place, and on Linux it depends on the desktop: Hush says so if yours doesn’t allow it.
 
@@ -268,13 +279,13 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
-A development build can also draw any screen to a file without opening a window:
+A build with the `scenes` feature can also draw any screen to a file without opening a window:
 
 ```sh
-cargo run --locked -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
+cargo run --locked --features scenes -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `code`, `here`, `launch`, `tables`, `update` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `code`, `here`, `launch`, `tables`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 <details>
 <summary><b>Where things are</b></summary>
@@ -289,6 +300,7 @@ Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `edi
 | `src/quiet.rs` | The hush |
 | `src/library.rs`, `src/sidebar.rs` | Home page and sidebar |
 | `src/panes.rs` | Splits |
+| `src/share.rs` | Notes as pictures to share |
 | `src/pictures.rs`, `src/rows.rs` | Pictures in notes, rows of them, and your own banners |
 | `src/studio.rs`, `sky/src/marks.rs` | Large pictures, marking up, copying and saving them |
 | `src/update.rs` | New versions |
