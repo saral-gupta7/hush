@@ -24,7 +24,11 @@ pub struct Mark {
     pub kind: Kind,
     pub a: [f32; 2],
     pub b: [f32; 2],
+    /// One of `TONES`, or the nearest of them to a colour of its own.
     pub tone: u8,
+    pub ink: Option<[u8; 3]>,
+    /// How thick its line is beside the usual one. Nothing said is as usual.
+    pub wide: f32,
     /// Where a pen went, as shares of the way from `a` to `b`.
     pub path: Vec<[f32; 2]>,
     pub words: String,
@@ -47,7 +51,25 @@ pub const COVER: f32 = 0.36;
 pub fn line(w: f32, h: f32) -> f32 {
     (w.max(h) * 0.0045).max(1.5)
 }
+/// The lines there are to choose from, beside the usual one.
+pub const WIDTHS: [f32; 5] = [0.5, 1., 1.8, 3., 5.];
+/// The one of `TONES` nearest to a colour.
+pub fn nearest(c: [u8; 3]) -> u8 {
+    let far = |t: &[u8; 3]| -> i32 {
+        let by = |k: usize| (t[k] as i32 - c[k] as i32).pow(2);
+        by(0) + by(1) + by(2)
+    };
+    (0..TONES.len())
+        .min_by_key(|i| far(&TONES[*i]))
+        .unwrap_or(0) as u8
+}
 impl Mark {
+    pub fn color(&self) -> [u8; 3] {
+        self.ink.unwrap_or(TONES[self.tone as usize % TONES.len()])
+    }
+    pub fn wide(&self) -> f32 {
+        if self.wide > 0. { self.wide } else { 1. }
+    }
     /// Left, top, right and bottom.
     pub fn bounds(&self) -> [f32; 4] {
         let (a, b) = (self.a, self.b);
@@ -101,12 +123,13 @@ pub fn smooth(p: &[[f32; 2]]) -> Vec<[f32; 2]> {
 }
 /// How thick a pen writes beside other lines.
 pub const PEN: f32 = 1.15;
-/// Where an arrow's shaft ends, and the three corners of its head.
-pub fn arrow(a: [f32; 2], b: [f32; 2], t: f32) -> ([f32; 2], [[f32; 2]; 3]) {
+/// Where an arrow's shaft ends, and the three corners of its head. The head grows more slowly than a
+/// line that is thicker than `usual`.
+pub fn arrow(a: [f32; 2], b: [f32; 2], t: f32, usual: f32) -> ([f32; 2], [[f32; 2]; 3]) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = dx.hypot(dy).max(0.001);
     let (ux, uy) = (dx / len, dy / len);
-    let head = (t * 5.6).min(len * 0.6);
+    let head = (t.min(usual) * 5.6 + (t - usual).max(0.) * 2.6).min(len * 0.6);
     let half = head * 0.52;
     let base = [b[0] - ux * head, b[1] - uy * head];
     let ends = [
@@ -277,9 +300,10 @@ impl Image {
             self.smear(m.bounds())
         }
         let (w, h) = (self.w as f32, self.h as f32);
-        let t = line(w, h);
+        let usual = line(w, h);
         for m in marks {
-            let tone = TONES[m.tone as usize % TONES.len()];
+            let tone = m.color();
+            let t = usual * m.wide();
             let [l, u, r, d] = m.bounds();
             let [l, u, r, d] = [l * w, u * h, r * w, d * h];
             // How far outside the mark's own box a point is.
@@ -306,7 +330,7 @@ impl Image {
                 }
                 Kind::Arrow => {
                     let (a, b) = ([m.a[0] * w, m.a[1] * h], [m.b[0] * w, m.b[1] * h]);
-                    let (end, head) = arrow(a, b, t);
+                    let (end, head) = arrow(a, b, t, usual);
                     let pad = t * 4.;
                     self.blend([l - pad, u - pad, r + pad, d + pad], tone, |p| {
                         (t * 0.6 + 0.5 - to_line(p, a, end)).max(0.5 - to_triangle(p, head))
@@ -449,6 +473,34 @@ mod tests {
         assert_eq!(i.px[(20 * 400 + 20) * 4 + 3], 0, "nowhere else");
         i.draw(&[mark(Kind::Frame, 2)], |_, _| None);
         assert!(i.px[(50 * 400 + 200) * 4 + 1] > 170, "on the edge");
+    }
+    #[test]
+    fn marks_have_their_own_colour_and_width() {
+        let clear = || Image {
+            w: 400,
+            h: 200,
+            px: vec![0; 400 * 200 * 4],
+        };
+        let mark = |wide| Mark {
+            kind: Kind::Frame,
+            a: [0.25, 0.25],
+            b: [0.75, 0.75],
+            ink: Some([10, 20, 200]),
+            wide,
+            ..Default::default()
+        };
+        let rows = |wide| {
+            let mut i = clear();
+            i.draw(&[mark(wide)], |_, _| None);
+            let p = &i.px[(50 * 400 + 200) * 4..][..4];
+            assert!(p[2] > 170 && p[0] < 11, "{p:?}");
+            (0..100)
+                .filter(|y| i.px[(y * 400 + 200) * 4 + 3] > 200)
+                .count()
+        };
+        assert_eq!(rows(0.), rows(1.), "nothing said is the usual width");
+        assert!(rows(5.) >= rows(1.) + 6);
+        assert_eq!((nearest([250, 70, 60]), nearest([240, 240, 250])), (0, 4))
     }
     #[test]
     fn a_pen_draws_where_it_went_and_only_there() {

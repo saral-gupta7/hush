@@ -302,28 +302,52 @@ fn fuzzy_word(title: &str, word: &str) -> Option<(i32, Vec<[usize; 2]>)> {
     hits.reverse();
     Some((score, hits))
 }
-/// The first line of a note that holds the query, cut to fit a row, with the match marked.
+/// The first line of a note that holds the query, cut to fit a row, with the match marked. Where a
+/// picture's file is isn't something the note says, but its caption is.
 fn inside(content: &str, re: &regex::Regex) -> Option<(String, Vec<[usize; 2]>)> {
-    let m = re.find(content)?;
-    let a = content[..m.start()].rfind('\n').map_or(0, |x| x + 1);
-    let b = content[m.end()..]
-        .find('\n')
-        .map_or(content.len(), |x| m.end() + x);
-    let from = content.floor_char_boundary(m.start().saturating_sub(14).max(a));
+    let mut from = 0;
+    while let Some(m) = re.find_at(content, from) {
+        let (a, b) = around(content, m.range());
+        if !content[a..b].contains("![") {
+            return Some(excerpt(content, m.range()));
+        }
+        let line = pictures::worded(&content[a..b], |_| String::new());
+        if let Some(m) = re.find(&line) {
+            return Some(excerpt(&line, m.range()));
+        }
+        from = b.max(m.end() + 1);
+        if from > content.len() {
+            break;
+        }
+    }
+    None
+}
+/// The start and the end of the lines this is in.
+fn around(content: &str, m: std::ops::Range<usize>) -> (usize, usize) {
+    (
+        content[..m.start].rfind('\n').map_or(0, |x| x + 1),
+        content[m.end..]
+            .find('\n')
+            .map_or(content.len(), |x| m.end + x),
+    )
+}
+fn excerpt(content: &str, m: std::ops::Range<usize>) -> (String, Vec<[usize; 2]>) {
+    let (a, b) = around(content, m.clone());
+    let from = content.floor_char_boundary(m.start.saturating_sub(14).max(a));
     let from = if from > a {
-        content[from..m.start()]
+        content[from..m.start]
             .find(' ')
             .map_or(from, |x| from + x + 1)
     } else {
-        a + content[a..m.start()].len() - content[a..m.start()].trim_start().len()
+        a + content[a..m.start].len() - content[a..m.start].trim_start().len()
     };
-    let to = content.ceil_char_boundary((m.end() + 160).min(b));
+    let to = content.ceil_char_boundary((m.end + 160).min(b));
     let lead = if from > a { "…" } else { "" };
-    let at = m.start() - from + lead.len();
-    Some((
+    let at = m.start - from + lead.len();
+    (
         format!("{lead}{}", &content[from..to]),
         vec![[at, at + m.len()]],
-    ))
+    )
 }
 /// Several words that are all in a note, though not next to each other: the line with the first.
 fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
@@ -336,7 +360,8 @@ fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
     let first = inside(content, &words.next()?)?;
     let mut rest = words.peekable();
     rest.peek()?;
-    rest.all(|re| re.is_match(content)).then_some(first)
+    rest.all(|re| inside(content, &re).is_some())
+        .then_some(first)
 }
 pub const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
@@ -371,6 +396,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("larger", "Larger note text"),
     ("smaller", "Smaller note text"),
     ("deep", "Search inside notes"),
+    ("near", "Search this note’s folder"),
     ("close-tab", "Close tab"),
     ("only-tab", "Close other tabs"),
     ("next-tab", "Next tab"),
@@ -395,6 +421,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("rotate", "Rotate the picture"),
     ("flip", "Flip the picture"),
     ("markup", "Mark up the picture"),
+    ("caption", "Caption the picture"),
+    ("border", "Border around the picture"),
+    ("borders", "Toggle borders around all pictures"),
+    ("picture-text", "Show the picture’s text"),
     ("copy-picture", "Copy the picture as shown"),
     ("save-picture", "Save the picture as shown"),
     ("join", "Put the next picture beside this one"),
@@ -598,6 +628,12 @@ impl State {
                 .flatten();
             for n in &self.library.notes {
                 if here && !away && Some(&n.id) == mine.as_ref() {
+                    continue;
+                }
+                if finder
+                    && let Some(at) = &self.within
+                    && !std::path::Path::new(&n.folder).starts_with(at)
+                {
                     continue;
                 }
                 if !finder
@@ -932,6 +968,7 @@ impl State {
         self.reset_title();
         self.raw = None;
         self.cropping = None;
+        self.naming = None;
         self.put_down();
         self.check_panes();
         self.load_images();
@@ -1109,6 +1146,7 @@ impl State {
         }
         match self.panel.as_str() {
             _ if self.recording || self.catching() => None,
+            "" if self.captioning() => Some("caption"),
             "" => match self.model.page.as_str() {
                 "editor" if !self.reading => Some("editor"),
                 "finder" => Some("query"),
@@ -1121,6 +1159,28 @@ impl State {
                 Some("prompt")
             }
             _ => None,
+        }
+    }
+    /// Whether a caption is being written, with nothing over the page.
+    fn captioning(&self) -> bool {
+        self.naming.is_some()
+            && self.model.page == "editor"
+            && self.viewing.is_none()
+            && self.cropping.is_none()
+    }
+    /// The folder of the note that is open under the finder.
+    pub fn near_folder(&self) -> Option<&str> {
+        let n = self.current.as_ref()?;
+        (self.base() == "editor").then_some(n.folder.as_str())
+    }
+    /// How many notes the finder looks through.
+    pub fn within_count(&self) -> usize {
+        match &self.within {
+            Some(at) => {
+                let inside = |n: &&Note| std::path::Path::new(&n.folder).starts_with(at);
+                self.library.notes.iter().filter(inside).count()
+            }
+            None => self.library.notes.len(),
         }
     }
     /// Open the web address, or the note, under the cursor.
@@ -1198,6 +1258,7 @@ impl State {
         self.finding = false;
         if page != "finder" {
             self.model.query.clear();
+            self.within = None;
             self.here = false;
             self.launch = false
         }
@@ -1365,6 +1426,7 @@ impl State {
     }
     pub fn dispatch(&mut self, action: &str, tx: &mut Tx) -> std::io::Result<()> {
         let (cmd, id) = action.split_once(':').unwrap_or((action, ""));
+        self.end_caption(true, tx);
         if matches!(
             cmd,
             "all"
@@ -1483,6 +1545,10 @@ impl State {
                 };
                 self.persist()
             }
+            "borders" => {
+                self.settings.borders = !self.settings.borders;
+                self.persist()
+            }
             "relative" => {
                 let on = match id {
                     "on" => true,
@@ -1541,8 +1607,9 @@ impl State {
                 self.panel.clear();
                 self.enlarge_near(tx)
             }
-            "rotate" | "flip" | "markup" | "join" | "part" | "copy-picture" | "save-picture"
-            | "align-left" | "align-center" | "align-right"
+            "rotate" | "flip" | "markup" | "caption" | "border" | "picture-text" | "join"
+            | "part" | "copy-picture" | "save-picture" | "align-left" | "align-center"
+            | "align-right"
                 if self.model.page == "editor" =>
             {
                 self.panel.clear();
@@ -1553,6 +1620,10 @@ impl State {
                 use pictures::Side;
                 match cmd {
                     "save-picture" => self.save_picture(at, tx),
+                    "picture-text" => {
+                        self.edit.set_caret(at);
+                        self.raw = Some(at)
+                    }
                     "align-left" => self.stand(at, Side::Left, tx),
                     "align-center" => self.stand(at, Side::Center, tx),
                     "align-right" => self.stand(at, Side::Right, tx),
@@ -1561,6 +1632,8 @@ impl State {
                             "rotate" => "r",
                             "flip" => "f",
                             "markup" => "m",
+                            "caption" => "t",
+                            "border" => "b",
                             "join" => "J",
                             "part" => "K",
                             _ => "y",
@@ -1743,6 +1816,25 @@ impl State {
                     self.deep = true
                 }
             }
+            // Names and text, in the folder of the open note.
+            "near" => match self.near_folder().map(str::to_owned) {
+                Some(at) if self.model.page == "finder" => {
+                    self.within = match self.within {
+                        Some(_) => None,
+                        None => Some(at),
+                    };
+                    self.refresh()
+                }
+                Some(at) => {
+                    self.panel.clear();
+                    self.within = Some(at);
+                    self.dispatch("find", tx)?;
+                    self.deep = true
+                }
+                // Home looks through its folder as it is.
+                None if self.model.page == "all" && !self.finding => self.dispatch("deep", tx)?,
+                None => self.dispatch("deep", tx)?,
+            },
             "unfind" => {
                 self.finding = false;
                 self.easy = false;
@@ -1913,7 +2005,10 @@ impl State {
                 }
                 // A note begun in a new pane belongs there.
                 self.fill_split("new");
-                let at = self.model.folder.clone();
+                let at = match self.within.take() {
+                    Some(at) if searched => at,
+                    _ => self.model.folder.clone(),
+                };
                 self.new_note(&at, &title, &first(&title), tx)?;
             }
             "mkdir" => self.ask_place(true, id, tx),
@@ -2540,6 +2635,15 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     if s.marking.as_ref().is_some_and(|m| m.writing.is_some()) {
         return s.mark_key(e, tx);
     }
+    if s.captioning() && s.panel.is_empty() && s.error.is_empty() {
+        if s.caption_key(e, tx) {
+            return true;
+        }
+        // Letters are words. Shortcuts still work, and keep what was written.
+        if !e.mods.cmd && !e.mods.ctrl && !matches!(key, Key::Command(_)) {
+            return false;
+        }
+    }
     if s.record(e, tx)
         || s.error.is_empty()
             && (s.framing_key(e)
@@ -2605,6 +2709,17 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         || s.vim.mode() == vim::Mode::Normal && s.vim.pending().is_empty();
     if s.update.card && *key == Key::Escape && s.panel.is_empty() && idle {
         s.act("update-later");
+        return true;
+    }
+    // Past the start of the query is the folder it is kept to.
+    if *key == Key::Backspace
+        && s.model.page == "finder"
+        && s.panel.is_empty()
+        && s.within.is_some()
+        && s.search.text.is_empty()
+    {
+        s.within = None;
+        s.refresh();
         return true;
     }
     match s.panel.as_str() {
@@ -2688,6 +2803,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         if shift { "outline" } else { "checkbox" }
     } else if e.is_command('k') && shift {
         "deep"
+    } else if e.mods.cmd && e.mods.alt && matches!(size_key, "k" | "˚") {
+        "near"
     } else if e.is_command('k') || e.is_command('t') && !shift {
         "find"
     } else if *key == Key::Tab && e.mods.ctrl

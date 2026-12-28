@@ -111,18 +111,23 @@ fn result(s: &State, i: usize, room: f32, p: Palette) -> El {
     r
 }
 /// The highlighted note as Neovim would show it: numbered lines, lightly coloured, wrapped.
+/// A line of a note with a picture's caption in place of its text.
+fn shown(line: &str) -> std::borrow::Cow<'_, str> {
+    pictures::worded(line, |_| "Picture".into())
+}
 fn preview(n: &Note, find: Option<&regex::Regex>, p: Palette) -> El {
     let mut content = col().w_full().pt(12.).pb(16.).pl(14.).pr(18.);
     let mut fence = false;
     // Opens a few lines above the first match when searching inside notes.
     let from = find
-        .and_then(|re| re.find(&n.content))
-        .map_or(0, |m| n.content[..m.start()].matches('\n').count())
+        .and_then(|re| n.content.lines().position(|l| re.is_match(&shown(l))))
+        .unwrap_or(0)
         .saturating_sub(5);
     // The gutter is as wide as its longest number.
     let last = n.content.lines().count().min(from + 240).max(10);
     let gutter = last.to_string().len() as f32 * 7. + 2.;
     for (i, line) in n.content.lines().enumerate().take(from + 240) {
+        let line = &*if fence { line.into() } else { shown(line) };
         let t = line.trim_start();
         if t.starts_with("```") {
             fence = !fence;
@@ -386,6 +391,7 @@ pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El
         .gap(10.)
         .items_center()
         .child(crate::library::sigil(s, p))
+        .children(place(s, p))
         .child(crate::library::query(s, "query", ask, 14., p).h(18.5))
         .child(crate::library::inside(s, p));
     let body = if m.notes.is_empty() {
@@ -468,6 +474,31 @@ pub fn here(s: &State, base: El, p: Palette, (w, h): (f32, f32), bar: f32) -> El
         .fill(p.bg.alpha(0.45));
     base.child(veil).child(lift(card, p))
 }
+/// The folder that is searched, when it is only one. A press looks everywhere again.
+fn place(s: &State, p: Palette) -> Option<El> {
+    let at = s.within.as_deref()?;
+    let name = match at.rsplit('/').next() {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => s.vault_name(),
+    };
+    Some(
+        row()
+            .key("within")
+            .role("button")
+            .label(format!("Only in {name}"))
+            .help(airy("Search everywhere  ⌥⌘K"))
+            .h(22.)
+            .px(8.)
+            .gap(6.)
+            .radius(6.)
+            .items_center()
+            .fill(p.accent.alpha(0.14))
+            .hover_fill(p.accent.alpha(0.2))
+            .on_press(|s: &mut State| s.act("near"))
+            .child(icon(&FOLDER, 12.).color(p.accent))
+            .child(label(name, 12., 500., p.ink).max_w(150.)),
+    )
+}
 pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let m = &s.model;
     let command = m.query.starts_with('>');
@@ -477,7 +508,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
     let y = ((h - height - 32.) * 0.5).max(46.);
     let show = m.preview && width > 700. && !m.notes.is_empty() && !command;
     let left = if show { (width * 0.62).round() } else { width };
-    let total = s.library.notes.len();
+    let total = s.within_count();
     let count = if command {
         format!("{}", m.notes.len())
     } else {
@@ -499,6 +530,7 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         .gap(9.)
         .items_center()
         .child(crate::library::sigil(s, p))
+        .children(place(s, p))
         .child(field.h(17.2))
         .child(code(count, 11., p.soft))
         .child(crate::library::inside(s, p))
@@ -592,6 +624,14 @@ pub fn notes(s: &State, base: El, p: Palette, w: f32, h: f32) -> El {
         if !command {
             let other = if s.deep { "names only" } else { "inside notes" };
             keys = keys.child(press("⇧⌘K", other, p));
+            if width > 780. && s.near_folder().is_some() {
+                let other = if s.within.is_some() {
+                    "everywhere"
+                } else {
+                    "this folder"
+                };
+                keys = keys.child(press("⌥⌘K", other, p))
+            }
             if width > 640. {
                 keys = keys
                     .child(press("⌘N", "create", p))

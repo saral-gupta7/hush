@@ -543,6 +543,9 @@ fn put(ed: &mut TextEdit, a: usize, b: usize, s: &str) {
     ed.set_caret(a)
 }
 impl Vim {
+    pub fn clipboard(&mut self) -> String {
+        self.clip.get()
+    }
     /// Nothing is half typed, except perhaps a count.
     pub fn ready(&self) -> bool {
         self.command.is_empty() && self.pending.chars().all(|c| c.is_ascii_digit())

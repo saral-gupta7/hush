@@ -2072,8 +2072,9 @@ fn only_the_picture_shows_and_not_its_text() {
     );
     win.type_keys("j");
     assert!(win.state().edit.focus > end);
-    // Return shows its text; moving away hides it again.
-    win.type_keys("k\n");
+    // Its text is shown only when asked for; moving away hides it again.
+    win.type_keys("k");
+    win.act("picture-text");
     assert_eq!(win.state().raw, Some(3));
     assert!(win.state().picture_at(5).is_none());
     win.type_keys("j");
@@ -3370,6 +3371,7 @@ fn a_pose_is_written_into_the_link() {
         turn: 1,
         flip: true,
         side: Side::Center,
+        ..Default::default()
     };
     for (md, crop, out) in [
         (
@@ -3558,10 +3560,14 @@ fn marks_make_a_new_picture_and_leave_the_original() {
     win.type_keys("m");
     assert!(win.state().marking.is_some());
     // A box by keys: put, moved, sized, coloured, then an arrow by hand.
-    win.type_keys("2llJJc");
+    win.type_keys("r");
+    win.send(Key::Right);
+    win.send(Key::Right);
+    win.press(Key::Down, "shift");
+    win.type_keys("c2c");
     let m = &win.state().marking.as_ref().unwrap().marks;
     assert_eq!((m.len(), m[0].tone), (1, 1));
-    win.type_keys("\x1b1xunx2");
+    win.type_keys("\x1baxunxr");
     let (x, y) = win.0.find("mark-sheet").unwrap();
     win.drag((x - 20., y - 20.), (x + 15., y + 10.), true);
     assert_eq!(win.state().marking.as_ref().unwrap().marks.len(), 2);
@@ -3588,7 +3594,7 @@ fn marks_make_a_new_picture_and_leave_the_original() {
     assert_eq!(words(&win), "![A](a-marked-2.png#rotate=90)");
     assert_ne!(fs::read(&made).unwrap(), first);
     // Leaving takes a second press when something would be lost.
-    win.type_keys("m3\x1b\x1b");
+    win.type_keys("mh\x1b\x1b");
     assert!(win.state().marking.is_some());
     win.type_keys("\x1b");
     assert!(win.state().marking.is_none());
@@ -3597,6 +3603,243 @@ fn marks_make_a_new_picture_and_leave_the_original() {
     win.send(Key::Enter);
     win.step();
     assert_eq!(words(&win), "![A](a.jpg#rotate=90)");
+}
+#[test]
+fn a_caption_is_written_into_the_link() {
+    use crate::pictures::{embeds, with_caption, with_file, with_shape, with_width, worded};
+    for (md, cap, out) in [
+        (
+            "![A](a.png)",
+            "By the river",
+            "![A](a.png \"By the river\")",
+        ),
+        (
+            "![A|80](a.png#flip=x \"Old\")",
+            " He said \"go\" (twice) \\o/ ",
+            "![A|80](a.png#flip=x \"He said \\\"go\\\" (twice) \\\\o/\")",
+        ),
+        ("![A](<a b.png>)", "x", "![A](<a b.png> \"x\")"),
+        ("![A](a.png \"Old\")", "", "![A](a.png)"),
+        (
+            "![[a.png|320]]",
+            "By [the] river",
+            "![[a.png|By the river|320]]",
+        ),
+        ("![[a.png]]", "2024", "![[a.png|2024|]]"),
+        ("![[a.png|Old|320]]", "", "![[a.png|320]]"),
+    ] {
+        let new = with_caption(md, cap);
+        assert_eq!(new, out);
+        // It is read back as it was typed, and nothing else that is done to a picture loses it.
+        let read = |md: &str| {
+            let e = embeds(md).next().unwrap();
+            assert_eq!(e.at, 0..md.len());
+            e.cap
+        };
+        let was = read(&new);
+        if !md.starts_with("![[") {
+            assert_eq!(was.as_deref().unwrap_or(""), cap.trim())
+        }
+        let e = embeds(&new).next().unwrap();
+        let pose = crate::pictures::Pose {
+            edge: Some(true),
+            ..e.pose.turned()
+        };
+        assert_eq!(read(&with_shape(&new, e.crop, pose)), was);
+        assert_eq!(read(&with_width(&new, Some(90))), was);
+        assert_eq!(read(&with_width(&with_width(&new, Some(90)), None)), was);
+        assert_eq!(read(&with_file(&new, "b c.png")), was);
+    }
+    let line = "see ![A](a.png \"The (old) bridge\") and ![B](b.png)";
+    assert_eq!(
+        worded(line, |_| "Picture".into()),
+        "see The (old) bridge and Picture"
+    );
+    assert_eq!(vault::plain(line), "see The (old) bridge and B")
+}
+#[test]
+fn captions_are_written_where_they_stand() {
+    let mut win = album("![A|300](moon.jpg)\n\n![B|200](moon.jpg)");
+    let all = win.state().gallery();
+    // By a key on the picture. Letters are words until Return.
+    win.type_keys("t");
+    assert_eq!(win.focused().as_deref(), Some("caption"));
+    win.type_keys("moon (x)");
+    assert!(win.0.find(&format!("picture-{}", all[0])).is_some());
+    win.send(Key::Enter);
+    win.step();
+    assert_eq!(
+        words(&win).lines().next(),
+        Some("![A|300](moon.jpg \"moon (x)\")")
+    );
+    assert!(win.state().naming.is_none());
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    assert_eq!(win.state().raw, None);
+    // Escape leaves it as it was, also when it was opened with a press.
+    win.click(&format!("caption-of-{}", all[0]));
+    assert_eq!(win.focused().as_deref(), Some("caption"));
+    win.type_keys(" and more");
+    win.send(Key::Escape);
+    assert!(words(&win).starts_with("![A|300](moon.jpg \"moon (x)\")"));
+    // Anything else keeps it. One step undoes it.
+    win.send(Key::Enter);
+    win.type_keys("!");
+    win.act("reading");
+    assert!(words(&win).starts_with("![A|300](moon.jpg \"moon (x)!\")"));
+    win.act("reading");
+    win.type_keys("u");
+    assert!(
+        words(&win).starts_with("![A|300](moon.jpg \"moon (x)\")"),
+        "{} {:?}",
+        words(&win),
+        win.focused()
+    );
+    // Emptied, it is gone.
+    win.act("caption");
+    win.press(Key::Command('a'), "cmd");
+    win.send(Key::Backspace);
+    win.send(Key::Enter);
+    assert!(words(&win).starts_with("![A|300](moon.jpg)\n"));
+}
+#[test]
+fn a_thin_line_goes_around_one_picture_or_all_of_them() {
+    let mut win = album("![A|300](moon.jpg)");
+    win.type_keys("b");
+    assert_eq!(words(&win), "![A|300](moon.jpg#align=left&border=1)");
+    let e = |win: &Window| {
+        let s = win.state();
+        s.edge_of(&s.embed_at(s.gallery()[0]).unwrap())
+    };
+    assert!(e(&win));
+    win.type_keys("b");
+    assert_eq!(words(&win), "![A|300](moon.jpg)");
+    win.act("borders");
+    assert!(e(&win));
+    win.type_keys("b");
+    assert_eq!(words(&win), "![A|300](moon.jpg#align=left&border=0)");
+    assert!(!e(&win))
+}
+#[test]
+fn a_mark_has_any_colour_and_width() {
+    let d = tempdir().unwrap();
+    png(&d.path().join("a.jpg"));
+    fs::write(d.path().join("n.md"), "Hi\n\n![A](a.jpg)\n").unwrap();
+    let mut win = on_disk(d.path(), "n.md");
+    developed(&mut win, "a.jpg");
+    let at = win.state().gallery()[0];
+    win.0.update(move |s, tx| {
+        s.edit.set_caret(at);
+        s.vim.reset(true);
+        tx.focus("editor", false)
+    });
+    win.step();
+    let marks = |win: &Window| win.state().marking.as_ref().unwrap().marks.clone();
+    let looks = |all: &[sky::marks::Mark]| -> Vec<_> {
+        all.iter()
+            .map(|m| (m.kind as u8, m.color(), m.wide()))
+            .collect()
+    };
+    // An arrow in a colour of its own, then thicker. A chooser is one step to undo.
+    win.type_keys("mac#12ab9f");
+    assert_eq!(marks(&win)[0].ink, Some([0x12, 0xab, 0x9f]));
+    win.send(Key::Enter);
+    assert!(win.state().marking.as_ref().unwrap().choice.is_none());
+    win.type_keys("c");
+    win.send(Key::Right);
+    win.send(Key::Down);
+    assert_ne!(marks(&win)[0].ink, Some([0x12, 0xab, 0x9f]));
+    win.type_keys("cu");
+    assert_eq!(marks(&win)[0].ink, Some([0x12, 0xab, 0x9f]));
+    win.type_keys("n]]");
+    assert_eq!(marks(&win)[0].wide, 3.);
+    win.type_keys("w4w");
+    assert_eq!(marks(&win)[0].wide, 3.);
+    // The next one is the same, and a letter in a chooser is that tool.
+    win.type_keys("cr");
+    let m = win.state().marking.as_ref().unwrap();
+    assert!(m.choice.is_none() && m.tool == sky::marks::Kind::Frame);
+    assert_eq!((m.marks[1].wide(), m.marks[1].ink), (3., m.pen_for_test()));
+    assert!(m.marks[1].ink.is_some());
+    // With the pointer.
+    win.click("pick-width");
+    win.click("width-0");
+    win.click("pick-ink");
+    win.click("ink-0-0");
+    let m = marks(&win);
+    assert_eq!((m[1].wide, m[1].tone, m[1].ink), (0.5, 4, None));
+    win.send(Key::Escape);
+    win.send(Key::Enter);
+    win.step();
+    assert_eq!(win.state().error, "");
+    // All of it is there when it is drawn on again, and the pen is as it was left.
+    developed(&mut win, "a-marked.png");
+    win.type_keys("m");
+    assert_eq!(looks(&marks(&win)), looks(&m));
+    win.type_keys("a");
+    assert_eq!((marks(&win)[2].wide, marks(&win)[2].tone), (0.5, 4));
+}
+#[test]
+fn a_search_can_keep_to_the_folder_of_the_note() {
+    let d = tempdir().unwrap();
+    for f in ["Trips/Japan", "Work"] {
+        fs::create_dir_all(d.path().join(f)).unwrap();
+    }
+    for (f, md) in [
+        ("Trips/a.md", "lantern"),
+        ("Trips/Japan/b.md", "a lantern too"),
+        ("Work/c.md", "lantern"),
+        (
+            "Trips/d.md",
+            "![x](lantern.png)\n\n![y](z.png \"a red gate\")",
+        ),
+    ] {
+        fs::write(d.path().join(f), md).unwrap();
+    }
+    let mut win = on_disk(d.path(), "Trips/a.md");
+    let ids = |win: &Window| {
+        let mut all: Vec<_> = win
+            .state()
+            .model
+            .notes
+            .iter()
+            .map(|n| n.id.clone())
+            .collect();
+        all.sort();
+        all
+    };
+    win.press(Key::Command('k'), "cmd alt");
+    assert_eq!(win.state().within.as_deref(), Some("Trips"));
+    assert!(win.0.find("within").is_some());
+    win.type_keys("lantern");
+    // What is written in them counts, but not where a picture's file is.
+    assert_eq!(ids(&win), ["Trips/Japan/b.md", "Trips/a.md"]);
+    win.press(Key::Command('k'), "cmd alt");
+    assert_eq!(ids(&win).len(), 3);
+    win.press(Key::Command('k'), "cmd alt");
+    (0..7).for_each(|_| win.send(Key::Backspace));
+    win.type_keys("red gate");
+    assert_eq!(ids(&win), ["Trips/d.md"]);
+    // A note begun from it belongs there.
+    (0..8).for_each(|_| win.send(Key::Backspace));
+    win.type_keys("zebra\n");
+    assert_eq!(win.state().current.as_ref().unwrap().id, "Trips/zebra.md");
+    assert!(win.state().within.is_none());
+    // Backspace on nothing looks everywhere again.
+    win.press(Key::Command('k'), "cmd alt");
+    win.send(Key::Backspace);
+    assert!(win.state().within.is_none() && win.state().model.page == "finder");
+    win.send(Key::Escape);
+    assert_eq!(win.state().model.page, "editor")
+}
+#[test]
+fn a_table_shows_a_caption_and_not_a_link() {
+    let p = State::demo().palette();
+    let cell = |src| editor::cell(src, p).0;
+    assert_eq!(
+        cell("![A](shots/a.png \"The bridge\") **x**"),
+        "The bridge x"
+    );
+    assert_eq!(cell("![A](shots/a.png)"), "a.png")
 }
 #[test]
 fn a_block_of_code_is_copied_by_its_button_and_by_key() {
@@ -3846,7 +4089,7 @@ fn a_picture_dropped_in_the_space_beside_another_joins_it() {
 fn words_and_pen_are_drawn_on_a_picture() {
     use sky::marks::Kind;
     let mut win = album("![A|420](moon.jpg)");
-    win.type_keys("m5");
+    win.type_keys("mt\x1b");
     let (x, y) = win.0.find("mark-sheet").unwrap();
     let press = |win: &mut Window, x: f32, y: f32| {
         win.0.pointer_down(x, y);
@@ -3867,7 +4110,7 @@ fn words_and_pen_are_drawn_on_a_picture() {
         (Kind::Text, "moon 1")
     );
     // The pen keeps the way it went, and its lines stay apart.
-    win.type_keys("6");
+    win.type_keys("p");
     win.drag((x - 30., y + 20.), (x + 40., y + 50.), true);
     win.drag((x + 10., y - 30.), (x + 60., y - 10.), true);
     let m = win.state().marking.as_ref().unwrap();
@@ -3878,7 +4121,7 @@ fn words_and_pen_are_drawn_on_a_picture() {
             .all(|m| m.kind == Kind::Pen && m.path.len() > 1)
     );
     // Words left empty leave nothing behind.
-    win.type_keys("5");
+    win.type_keys("t\x1b");
     press(&mut win, x + 90., y + 60.);
     win.send(Key::Escape);
     assert_eq!(win.state().marking.as_ref().unwrap().marks.len(), 3);

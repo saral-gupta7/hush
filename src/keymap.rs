@@ -38,6 +38,7 @@ const NAMES: &[(&str, &str)] = &[
     ("open-anything", "launch"),
     ("open-here", "here"),
     ("search-inside", "deep"),
+    ("search-folder", "near"),
     ("new-folder", "mkdir"),
     ("folders", "folder"),
     ("open-folder", "vault"),
@@ -67,6 +68,9 @@ const NAMES: &[(&str, &str)] = &[
     ("mark-up-picture", "markup"),
     ("join-picture", "join"),
     ("part-picture", "part"),
+    ("caption-picture", "caption"),
+    ("border-picture", "border"),
+    ("picture-borders", "borders"),
 ];
 /// The name of a command in the file.
 pub fn public(id: &str) -> &str {
@@ -1023,6 +1027,7 @@ impl State {
         let busy = self.cropping.is_some()
             || self.viewing.is_some()
             || self.marking.is_some()
+            || self.naming.is_some()
             || self.framing.is_some();
         match self.model.page.as_str() {
             _ if busy => None,

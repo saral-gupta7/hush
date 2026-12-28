@@ -10,7 +10,7 @@ use std::{
 /// wiki links, links, bare URLs, tags, footnotes and HTML comments.
 static INLINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?x)
+        r#"(?x)
         (?P<code>`{1,3}[^`\n]+?`{1,3})
       | (?P<bi>\*\*\*[^*\n]+\*\*\*)
       | (?P<b>\*\*[^*\n]+\*\*|__[^_\n]+__)
@@ -18,12 +18,12 @@ static INLINE: LazyLock<Regex> = LazyLock::new(|| {
       | (?P<s>~~[^~\n]+~~)
       | (?P<h>==[^=\n]+==)
       | (?P<wiki>!?\[\[[^\]\n]+\]\])
-      | (?P<img>!\[[^\]\n]*\]\([^)\n]+\))
+      | (?P<img>!\[[^\]\n]*\]\((?:[^)"\n]+(?:"(?:\\.|[^"\\\n])*"\s*)?|[^)\n]+)\))
       | (?P<link>\[[^\]\n]*\]\([^)\n]*\))
       | (?P<url>https?://[^\s)>\]]+)
       | (?P<tag>(?:^|\s)\#[\p{L}\p{N}_/-]*\p{L}[\p{L}\p{N}_/-]*)
       | (?P<foot>\[\^[^\]\n]+\])
-      | (?P<html><!--.*?-->)",
+      | (?P<html><!--.*?-->)"#,
     )
     .unwrap()
 });
@@ -82,6 +82,8 @@ struct Styles {
     spans: Vec<Span>,
     hidden: Vec<Range<usize>>,
     fills: Vec<rune::LineFill>,
+    /// Headings with a colour behind them.
+    washes: Vec<Wash>,
     strikes: Vec<Strike>,
     /// Ranges set in another family: the marker fonts that draw bullets, boxes and rules.
     faces: Vec<Face>,
@@ -94,11 +96,83 @@ struct Styles {
     /// How far in each line stands, and the rows it wraps to.
     lays: Vec<rune::LineLayout>,
 }
+/// The colour behind a heading: where its line and its words begin, where they end, and how large they are.
+struct Wash {
+    from: usize,
+    words: Range<usize>,
+    tone: Color,
+    scale: f32,
+    weight: f32,
+}
+/// How far down its row a line of words stands.
+const REST: f32 = 0.72;
+/// Colour that is strongest where a heading begins and gone before its line ends. Behind every row it
+/// wraps to it is one piece. A field and a page being read hold it in different ways.
+fn washed(
+    mut body: El,
+    washes: &[Wash],
+    src: &str,
+    (size, width): (f32, f32),
+    // The cursor, in a field. Its line shows the marks as well.
+    at: Option<usize>,
+    p: Palette,
+) -> El {
+    for w in washes {
+        // Measured the way it is set: as large words in the text's own face.
+        let face = font(size, 400.).lh(size * 1.6);
+        let how = rune::text::RichLayoutOptions::new().wrap_anywhere();
+        let (words, mut spans) = match at {
+            Some(at) if (w.from..=w.words.end).contains(&at) => {
+                (src[w.from..w.words.end].to_owned(), vec![])
+            }
+            _ => {
+                let (words, spans, _) = cell(&src[w.words.clone()], p);
+                (words, spans)
+            }
+        };
+        let all = Span::new(0, words.len());
+        spans.insert(0, all.weight(w.weight).size(size * w.scale));
+        let high = rune::text::measure_with(&words, &spans, face, Some(width - 0.5), how).1;
+        let line = size * w.scale * 1.6;
+        let rows = (high / line).round().max(1.);
+        let fade = [
+            (0., 1.),
+            (0.2, 0.94),
+            (0.38, 0.78),
+            (0.56, 0.53),
+            (0.74, 0.27),
+            (0.89, 0.08),
+            (1., 0.),
+        ];
+        let long = width + BAND;
+        let paint = |top: f32| {
+            el().absolute(-BAND, top)
+                .size(long, line * rows)
+                .radius(6.)
+                .inert()
+                .linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    fade.map(|(at, k)| (at, w.tone.alpha(w.tone.a * k))),
+                )
+        };
+        body = if at.is_some() {
+            body.line_widget(w.from, 0.01, el().child(paint(-line)))
+        } else {
+            let slot = rune::InlineBox::new(0.01, 1.).align(rune::InlineAlign::Baseline);
+            body.inline(w.words.start, slot, el().child(paint(1. - line * REST)))
+        }
+    }
+    body
+}
 /// A line through a range, in a colour of its own if it has one.
 pub type Strike = (usize, usize, Option<Color>);
 /// The words of a table's cell as they are read, with their looks.
 pub fn cell(src: &str, p: Palette) -> (String, Vec<Span>, Vec<Strike>) {
     let mut md = Styles::default();
+    // A cell has no room for a picture, so its caption or its name stands for it.
+    let src = &*crate::pictures::worded(src, |e| {
+        e.file.rsplit('/').next().unwrap_or(&e.file).to_owned()
+    });
     inline(&mut md, src, 0, src.len(), None, p);
     for (i, _) in src.match_indices("\\|") {
         md.hidden.push(i..i + 1)
@@ -160,7 +234,8 @@ pub fn lays_for_test(src: &str, size: f32, step: f32, p: Palette) -> Vec<rune::L
 }
 #[cfg(test)]
 pub fn bands_for_test(src: &str, p: Palette) -> usize {
-    styles(src, 16., 24., p, None).fills.len()
+    let md = styles(src, 16., 24., p, None);
+    md.fills.len() + md.washes.len()
 }
 /// How far the band behind a heading stands out past its words.
 pub const BAND: f32 = 12.;
@@ -175,6 +250,8 @@ fn panel(from: usize, to: usize, c: Color) -> rune::LineFill {
 fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
 }
+/// How heavy each of them is.
+const WEIGHTS: [f32; 6] = [520., 510., 500., 500., 500., 490.];
 /// The title's size beside the text.
 const TITLE: f32 = 1.7;
 /// How wide the blank at the start of a line is, in columns. A tab is four of them.
@@ -444,12 +521,17 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
         let level = text.bytes().take_while(|v| *v == b'#').count();
         if (1..=6).contains(&level) && text[level..].starts_with(' ') {
             let content = body + level + 1;
-            // A band across the page. It stands out past the words on both sides, and keeps to its line.
-            if let Some(c) = p.tints.heads[level - 1].filter(|_| content < b) {
-                out.fills
-                    .push(rune::LineFill::new(a, b).bg(c).radius(6.).outset_x(BAND))
+            let first = level == 1 && a == 0 && body == 0;
+            if let Some(tone) = p.tints.heads[level - 1].filter(|_| content < b) {
+                out.washes.push(Wash {
+                    from: a,
+                    words: content..b,
+                    tone,
+                    scale: if first { TITLE } else { heading_scale(level) },
+                    weight: if first { 500. } else { WEIGHTS[level - 1] },
+                })
             }
-            if level == 1 && a == 0 && body == 0 {
+            if first {
                 out.hidden.push(0..content);
                 if content < b {
                     out.spans.push(
@@ -471,7 +553,7 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
             if content < b {
                 out.spans.push(
                     Span::new(content, b)
-                        .weight([520., 510., 500., 500., 500., 490.][level - 1])
+                        .weight(WEIGHTS[level - 1])
                         .size(size * heading_scale(level))
                         .color(if level >= 5 { p.soft } else { p.ink }),
                 )
@@ -1302,9 +1384,9 @@ pub fn sheet(s: &State, p: Palette, w: f32) -> Option<El> {
     Some(leaf(s, p, at))
 }
 /// A few lines as a note would have them.
-pub fn excerpt(src: &str, size: f32, step: f32, p: Palette) -> El {
+pub fn excerpt(src: &str, (size, step): (f32, f32), width: f32, p: Palette) -> El {
     let md = styles(src, size, step, p, None);
-    rich(src.to_owned(), md.spans)
+    let body = rich(src.to_owned(), md.spans)
         .font(font(size, 400.).lh(size * 1.6))
         .color(p.body)
         .conceal(md.hidden)
@@ -1312,7 +1394,8 @@ pub fn excerpt(src: &str, size: f32, step: f32, p: Palette) -> El {
         .line_layouts(md.lays)
         .span_families(md.faces)
         .wrap_anywhere()
-        .w_full()
+        .w_full();
+    washed(body, &md.washes, src, (size, width), None, p)
 }
 /// Copies what is in a block of code.
 fn copy_code(at: usize, words: String, p: Palette) -> El {
@@ -1609,6 +1692,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     // What is folded away takes everything drawn over it along.
     if !folded.is_empty() {
         md.fills.retain(|f| !gone(f.start as usize));
+        md.washes.retain(|w| !gone(w.from));
         md.embeds.retain(|r| !gone(r.start));
         md.codes.retain(|c| !gone(c.0.start));
         md.tables.retain(|r| !gone(r.start));
@@ -1682,7 +1766,8 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     if own && s.cuts.contains("name") {
         let end = src.find('\n').map_or(src.len(), |x| x + 1);
         md.hidden.push(0..end);
-        md.fills.retain(|f| f.start > 0)
+        md.fills.retain(|f| f.start > 0);
+        md.washes.retain(|w| w.from > 0)
     }
     md.hidden.extend(folded.iter().map(|f| f.1.clone()));
     // A code block being read begins with a line of its own: its language, and a way to copy it.
@@ -1764,6 +1849,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
     }
+    body = washed(body, &md.washes, src, (size, width), active, p);
     if !reading {
         let at = s.edit.focus;
         body = beside(body, s, src, (size, width, spare), at, (&drawn, &folded), p)
@@ -1844,7 +1930,14 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 wide += rows::GAP
             }
             let mut pic = match &look {
-                Look::Ready(px) => crate::pictures::show(px, e.crop, e.pose, (x, y)),
+                Look::Ready(px) => {
+                    let pic = crate::pictures::show(px, e.crop, e.pose, (x, y));
+                    if s.edge_of(&e) {
+                        crate::pictures::ringed(pic, (x, y), p.ink.alpha(0.42))
+                    } else {
+                        pic
+                    }
+                }
                 Look::Wait => el().size(x, y).radius(6.).fill(p.ink.alpha(0.05)),
             }
             .key(if live {
@@ -1856,7 +1949,10 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             if live {
                 // A press makes it as large as the window. A drag takes it somewhere else.
                 pic = pic
-                    .on_press(move |s: &mut State| s.enlarge(start))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        s.end_caption(true, tx);
+                        s.enlarge(start)
+                    })
                     .cursor(rune::Cursor::ZoomIn);
                 if !reading {
                     pic = pic.on_drag(move |s: &mut State, d: &mut rune::Drag, tx| {
@@ -1890,6 +1986,24 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 _ => (pic, y, x),
             };
             debug_assert!(end <= foot);
+            // The caption of a picture that has its line to itself can be wider than it is.
+            let free = if alone && bare {
+                (width - broad).max(0.)
+            } else {
+                0.
+            };
+            let room = match side {
+                Side::Left => (0., free),
+                Side::Center => (free * 0.5, free * 0.5),
+                Side::Right => (free, 0.),
+            };
+            let (pic, high) = if s.cropping.is_some_and(|c| live && c.at == start) {
+                (pic, high)
+            } else {
+                let look = (size, live && !reading, p);
+                let cap = e.cap.as_deref();
+                crate::pictures::captioned(s, start, (pic, broad, high), cap, room, look)
+            };
             tall = tall.max(high);
             wide += broad;
             line = line.child(pic)

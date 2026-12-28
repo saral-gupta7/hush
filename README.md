@@ -10,7 +10,7 @@
 
 Your notes stay as plain files in a folder you choose. There is no account, and everything works offline. The only thing Hush asks the internet for is whether there is a newer version, and you can turn that off.
 
-- **Find.** ⌘K and a few letters open any note. ⇧⌘K looks inside all of them. If nothing matches, Return creates the note.
+- **Find.** ⌘K and a few letters open any note. ⇧⌘K looks inside all of them, and ⌥⌘K only in the folder of the note you are in. If nothing matches, Return creates the note.
 - **Start.** ⌘N asks where the note goes. Two letters and Tab are enough for a folder.
 - **Write.** Markdown is drawn as you type, tables included, and the file stays plain Markdown. ⇧⌘I puts an untidy note in order.
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
@@ -91,6 +91,7 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | --- | --- |
 | ⌘K | Find a note by name |
 | ⇧⌘K | Search the text inside notes |
+| ⌥⌘K | Search the open note’s folder |
 | ⌘0 | A small list of notes and commands |
 | ⌘O | Open a note in this tab |
 | ⌘N / ⇧⌘N | New note / folder, after asking where |
@@ -192,15 +193,19 @@ The modes are `n` Normal, `v` Visual, `i` typing, `h` home and `*` anywhere. `<D
 | `<` `>` | To the left, centre or right | Drag it sideways |
 | `J` `K` | Put the next picture beside it, or give it its own line | Drag it onto another; drag the gap to change the split |
 | `h` `j` `k` `l` | Along a row, and off its ends to the rest of the note | |
+| `t` or Return | Write a caption under it | The last button, or click the caption |
+| `b` | A thin line around it, or none | |
 | `m` | Mark it up | The second button |
 | `y` or ⌘C | Copy it as it is shown | |
-| Return, `x` | Show its text, remove it | |
+| `x` | Remove it | |
 
 With Vim off, ⌘Y opens the picture and the same letters work there, along with `s` to save a copy as it is shown. ⇧⌘P lists all of these by name.
 
-**Marking up.** `1` to `4` put down an arrow, a box, a highlight or a blur. `5` or `t` writes: type, then Return. ⇧Return starts a new line, and `i`, or a click with the text tool, changes the words later. `6` or `p` is a pen to draw with. The arrows move what you picked, ⇧ with an arrow sizes it, `c` changes its colour, Tab picks the next, `x` removes it and `u` undoes. Or choose a tool and drag. Return saves the whole thing as a new picture beside the original, such as `photo-marked.png`, and shows that one. Mark it again later and the marks are still separate. A blur is an average of what was under it, so the detail isn’t in the new file. It is still in the original.
+**Captions and borders.** A caption stands under its picture, small and centred, and wraps with it. Return keeps what you typed, Escape drops it, and an empty one goes away. *Picture borders* in Settings → Writing puts a thin line around every picture, and `b` still decides for one. The link behind a picture is never shown while you write; *Show the picture’s text* in ⇧⌘P brings it up when you want to edit it by hand.
 
-**How it is written.** A crop is `photo.png#xywh=percent:10,0,50,50`, and a turn adds `&rotate=90`. Pictures in a row are on one line of the note. Other apps show the whole picture.
+**Marking up.** Each tool answers to its first letter, only while you are marking up: `a` arrow, `r` rectangle, `h` highlight, `b` blur, `t` text and `p` pen. After `t`, type and press Return; ⇧Return starts a new line, and `i`, or a click with the text tool, changes the words later. `c` opens the colours: `1` to `5` for the usual ones, the arrows for any other, or `#` and a hex code. `w` opens five widths for arrows, rectangles and the pen, and `[` `]` go thinner and thicker without it. Colour and width change the mark you picked and stay for the next ones. The arrow keys move what you picked, ⇧ with an arrow sizes it, Tab picks the next, `x` removes it and `u` undoes. Or choose a tool and drag. Return saves the whole thing as a new picture beside the original, such as `photo-marked.png`, and shows that one. Mark it again later and the marks are still separate. A blur is an average of what was under it, so the detail isn’t in the new file. It is still in the original.
+
+**How it is written.** A crop is `photo.png#xywh=percent:10,0,50,50`, and a turn adds `&rotate=90`. A border is `#align=left&border=1`. A caption is the link’s title, `![](photo.png "By the river")`, or `![[photo.png|By the river]]`. Pictures in a row are on one line of the note. Other apps show the whole picture.
 
 **Formatting.** ⇧⌘I, or `:format`, puts the note in order: even indents, one kind of bullet, numbers that count, a blank line around headings, and tables in straight columns. What it says stays as it was, code and front matter are left alone, and `u` or ⌘Z takes it back. To have it done each time you save with ⌘S or leave a note you changed, turn on *Format on save* in Settings → Writing. It is off to begin with.
 
@@ -226,7 +231,7 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
 
-**Searching.** ⌘0 opens a small list over whatever you are in, with notes and commands together. Return opens, and ⌘Return opens in this tab. ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. With Vim on, a keymap of yours for Escape, such as `jk`, goes from the search to its results: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
+**Searching.** ⌘0 opens a small list over whatever you are in, with notes and commands together. Return opens, and ⌘Return opens in this tab. ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. ⌥⌘K does the same in the folder of the note you are in and the folders inside it; press it again, or Backspace on an empty search, to look everywhere. With Vim on, a keymap of yours for Escape, such as `jk`, goes from the search to its results: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
 
 **When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
 
@@ -295,7 +300,7 @@ A build with the `scenes` feature can also draw any screen to a file without ope
 cargo run --locked --features scenes -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `code`, `here`, `launch`, `tables`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `markup-ink`, `markup-width`, `captions`, `captions-read`, `captions-share`, `headings`, `folder-search`, `code`, `here`, `launch`, `tables`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 <details>
 <summary><b>Where things are</b></summary>
