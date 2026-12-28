@@ -80,7 +80,8 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Writing",
             vec![
-                "size", "indent", "lines", "relative", "tidy", "blink", "soften", "vim", "counts",
+                "size", "indent", "lines", "relative", "borders", "tidy", "blink", "soften", "vim",
+                "counts",
             ],
         ),
         ("Colours", vec!["head-tone", "bold-tone", "italic-tone"]),
@@ -393,6 +394,11 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 stepper(pictures::edge_name(&set.edge), "edge", p),
             ),
             "lines" => ("Line numbers", ":set nu", switch(set.lines, p)),
+            "borders" => (
+                "Picture borders",
+                "a thin line, or b on one picture",
+                switch(set.borders, p),
+            ),
             "relative" => (
                 "Relative numbers",
                 "counted from the cursor, :set rnu",
@@ -531,12 +537,12 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
         c = c.child(setting(s, id, title, &airy(detail), right, p))
     }
     if sections(s)[section_at(s)].0 == "Colours" {
-        c = c.child(sample(s, p))
+        c = c.child(sample(s, p, width))
     }
     c
 }
 /// A few lines of a note in the colours chosen, so they can be judged where they are chosen.
-fn sample(s: &State, p: Palette) -> El {
+fn sample(s: &State, p: Palette, width: f32) -> El {
     const WORDS: &str = "## A heading\nWith **bold words** and *slanted ones* in a line.\n### One under it\n- It keeps to its own line";
     col()
         .key("tone-sample")
@@ -548,7 +554,12 @@ fn sample(s: &State, p: Palette) -> El {
         .fill(p.bg)
         .border(1., p.line)
         .inert()
-        .child(editor::excerpt(WORDS, 14., s.settings.indent, p))
+        .child(editor::excerpt(
+            WORDS,
+            (14., s.settings.indent),
+            width - 58.,
+            p,
+        ))
 }
 /// Settings: headers down the side, the chosen section's rows beside them.
 fn sheet(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
@@ -669,6 +680,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             (&["⌘0"], "Open anything"),
             (if mac { &["⌘O"] } else { &["⌥O"] }, "Open in this tab"),
             (&["⇧⌘K"], "Search inside notes"),
+            (&["⌥⌘K"], "Search this note’s folder"),
             (&["⇧⌘P"], "Commands"),
             (&["⌘N"], "New note"),
             (&["⇧⌘N"], "New folder"),
@@ -812,10 +824,25 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             (&["c"], "Crop"),
             (&["r", "f"], "Rotate, flip"),
             (&["m"], "Mark up"),
+            (&["t", "↵"], "Caption"),
+            (&["b"], "Thin border"),
             (&["y", "⌘C"], "Copy as shown"),
             (&["J", "K"], "Join a row, leave it"),
             (&["h", "j", "k", "l"], "Along a row"),
             (&["<", ">"], "Left, centre, right"),
+        ],
+    );
+    group(
+        "Marking up a picture",
+        &[
+            (&["a", "r"], "Arrow, rectangle"),
+            (&["h", "b"], "Highlight, blur"),
+            (&["t", "p"], "Text, pen"),
+            (&["c"], "Colour"),
+            (&["w", "[", "]"], "Width, thinner, thicker"),
+            (&["tab"], "Next mark"),
+            (&["←", "→"], "Move it, ⇧ for its size"),
+            (&["x", "u"], "Remove, undo"),
         ],
     );
     let mut both = [left, out.take()];

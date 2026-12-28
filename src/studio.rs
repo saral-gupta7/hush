@@ -3,7 +3,7 @@ use super::*;
 use crate::pictures::{Look, Part, Pose, WHOLE, show, with_file};
 use rune::text::{SystemFontFamily, SystemFontStyle, SystemTextEngine};
 use rune::{LineCap, Shape};
-use sky::marks::{self, Image, Kind, Mark, TONES};
+use sky::marks::{self, Image, Kind, Mark, TONES, WIDTHS};
 use std::path::{Path, PathBuf};
 
 /// Sides no picture is read larger than when it is copied, saved or drawn on.
@@ -35,6 +35,17 @@ struct Memory {
     /// What only words and pen strokes have, by their place in the list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     more: Vec<More>,
+    /// Marks with a colour or a width of their own. A Hush from before these passes over them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    looks: Vec<Looks>,
+}
+#[derive(serde::Serialize, Deserialize)]
+struct Looks {
+    of: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ink: Option<[u8; 3]>,
+    #[serde(default)]
+    wide: f32,
 }
 #[derive(serde::Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -54,6 +65,96 @@ const KINDS: [Kind; 6] = [
     Kind::Text,
     Kind::Pen,
 ];
+/// The letter that takes up each of them.
+const KEYS: [&str; 6] = ["a", "r", "h", "b", "t", "p"];
+/// The thinnest and the thickest line, beside the usual one.
+const THIN: f32 = WIDTHS[0];
+const THICK: f32 = WIDTHS[4];
+/// Whether a mark is made of a line, which can be thicker or thinner.
+fn lined(k: Kind) -> bool {
+    matches!(k, Kind::Arrow | Kind::Frame | Kind::Pen)
+}
+/// The colour and the width that were last used, kept from one picture to the next.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub struct Pen {
+    tone: u8,
+    ink: Option<[u8; 3]>,
+    /// 0 is the usual one.
+    wide: f32,
+}
+impl Pen {
+    fn color(&self) -> [u8; 3] {
+        self.mark().color()
+    }
+    fn wide(&self) -> f32 {
+        self.mark().wide()
+    }
+    fn mark(&self) -> Mark {
+        Mark {
+            tone: self.tone,
+            ink: self.ink,
+            wide: self.wide,
+            ..Default::default()
+        }
+    }
+}
+/// What is being chosen over the toolbar.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Choice {
+    Ink,
+    Width,
+}
+/// The chooser's colours: a row of greys, then every hue from pale to deep.
+const ACROSS: usize = 12;
+const DOWN: usize = 8;
+fn shade(across: usize, down: usize) -> [u8; 3] {
+    if down == 0 {
+        return [(255. * (1. - across as f32 / (ACROSS - 1) as f32)).round() as u8; 3];
+    }
+    let light = [0.88, 0.76, 0.65, 0.55, 0.45, 0.34, 0.22][(down - 1).min(6)];
+    let hue = across as f32 / ACROSS as f32 * 6.;
+    let full = (1. - (2. * light - 1f32).abs()) * 0.94;
+    let mid = full * (1. - (hue % 2. - 1.).abs());
+    let [a, b, c] = match hue as usize {
+        0 => [full, mid, 0.],
+        1 => [mid, full, 0.],
+        2 => [0., full, mid],
+        3 => [0., mid, full],
+        4 => [mid, 0., full],
+        _ => [full, 0., mid],
+    };
+    [a, b, c].map(|v| ((v + light - full * 0.5) * 255.).round() as u8)
+}
+/// Where in the chooser the colour nearest to this one is.
+fn place(c: [u8; 3]) -> (usize, usize) {
+    let far = |(x, y): (usize, usize)| -> i32 {
+        let s = shade(x, y);
+        (0..3).map(|k| (s[k] as i32 - c[k] as i32).pow(2)).sum()
+    };
+    (0..ACROSS * DOWN)
+        .map(|i| (i % ACROSS, i / ACROSS))
+        .min_by_key(|p| far(*p))
+        .unwrap_or_default()
+}
+fn written(c: [u8; 3]) -> String {
+    format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+/// A colour from its hex code, with or without the sign, in six digits or in three.
+fn coded(t: &str) -> Option<[u8; 3]> {
+    let t = t.trim().trim_start_matches('#');
+    if !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let all: Vec<u8> = t
+        .chars()
+        .filter_map(|c| Some(c.to_digit(16)? as u8))
+        .collect();
+    match all[..] {
+        [r, g, b] => Some([r * 17, g * 17, b * 17]),
+        [a, b, c, d, e, f] => Some([a * 16 + b, c * 16 + d, e * 16 + f]),
+        _ => None,
+    }
+}
 fn remember(from: &str, marks: &[Mark]) -> String {
     let more = marks
         .iter()
@@ -68,6 +169,16 @@ fn remember(from: &str, marks: &[Mark]) -> String {
             flip: m.flip,
         })
         .collect();
+    let looks = marks
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.ink.is_some() || m.wide() != 1.)
+        .map(|(of, m)| Looks {
+            of,
+            ink: m.ink,
+            wide: m.wide(),
+        })
+        .collect();
     let marks = marks
         .iter()
         .map(|m| {
@@ -76,7 +187,13 @@ fn remember(from: &str, marks: &[Mark]) -> String {
         })
         .collect();
     let from = from.to_owned();
-    serde_json::to_string(&Memory { from, marks, more }).unwrap_or_default()
+    let memory = Memory {
+        from,
+        marks,
+        more,
+        looks,
+    };
+    serde_json::to_string(&memory).unwrap_or_default()
 }
 /// The original of a marked picture and its marks, when the original is still beside it.
 fn recall(path: &Path) -> Option<(PathBuf, Vec<Mark>)> {
@@ -101,6 +218,14 @@ fn recall(path: &Path) -> Option<(PathBuf, Vec<Mark>)> {
             m.words = x.words;
             m.size = x.size.clamp(0.002, 1.);
             (m.turn, m.flip) = (x.turn % 4, x.flip)
+        }
+    }
+    for x in memory.looks {
+        if let Some(m) = marks.get_mut(x.of) {
+            m.ink = x.ink;
+            if x.wide.is_finite() && x.wide > 0. {
+                m.wide = x.wide.clamp(THIN, THICK)
+            }
         }
     }
     marks.retain(|m| {
@@ -213,8 +338,7 @@ fn lettered(words: &str, size: f32, tone: [u8; 3]) -> Option<Image> {
 }
 /// A mark's words the way they stand on the picture itself, which may be turned on the page.
 fn letters(m: &Mark, (w, h): (f32, f32)) -> Option<Image> {
-    let tone = TONES[m.tone as usize % TONES.len()];
-    let up = lettered(&m.words, m.size * w.max(h), tone)?;
+    let up = lettered(&m.words, m.size * w.max(h), m.color())?;
     let back = up.posed(WHOLE, false, (4 - m.turn) % 4);
     Some(if m.flip {
         back.posed(WHOLE, true, 0)
@@ -232,8 +356,14 @@ pub struct Marking {
     was: Vec<Mark>,
     past: Vec<Vec<Mark>>,
     pub pick: Option<usize>,
-    tool: Kind,
-    tone: u8,
+    pub tool: Kind,
+    pub pen: Pen,
+    /// The open chooser, where in its colours the keys are, and the code being typed there.
+    pub choice: Option<Choice>,
+    spot: (usize, usize),
+    typed: Option<String>,
+    /// The mark this chooser has already changed, so all of it is one step to undo.
+    chosen: Option<usize>,
     /// The picked mark came from a key and hasn't been touched.
     fresh: bool,
     warned: bool,
@@ -257,6 +387,10 @@ fn lettering(m: &Mark) -> bool {
     m.kind == Kind::Text
 }
 impl Marking {
+    #[cfg(test)]
+    pub fn pen_for_test(&self) -> Option<[u8; 3]> {
+        self.pen.ink
+    }
     fn step(&mut self) {
         self.past.push(self.marks.clone());
         self.warned = false
@@ -275,22 +409,157 @@ impl Marking {
     fn add(&mut self, kind: Kind, a: [f32; 2], b: [f32; 2]) {
         self.step();
         let (a, b) = (self.source(a), self.source(b));
-        let tone = if kind == Kind::Light && self.tone == 0 {
-            1
-        } else {
-            self.tone
-        };
+        // A highlight is yellow until another colour is chosen.
+        let plain = kind == Kind::Light && self.pen.tone == 0 && self.pen.ink.is_none();
         self.marks.push(Mark {
             kind,
             a,
             b,
-            tone,
+            tone: if plain { 1 } else { self.pen.tone },
+            ink: self.pen.ink,
+            wide: if lined(kind) { self.pen.wide } else { 0. },
             size: WORDS,
             turn: self.pose.turn,
             flip: self.pose.flip,
             ..Default::default()
         });
         self.pick = Some(self.marks.len() - 1)
+    }
+    /// The look on show in the toolbar: the picked mark's, or the one the next mark will have.
+    fn look(&self) -> Pen {
+        let picked = self.pick.and_then(|i| self.marks.get(i));
+        picked.map_or(self.pen, |m| Pen {
+            tone: m.tone,
+            ink: m.ink,
+            wide: if lined(m.kind) { m.wide } else { self.pen.wide },
+        })
+    }
+    /// Change the picked mark's look, and that of the ones to come. While a chooser is open all of its
+    /// changes to a mark are undone together.
+    fn restyle(&mut self, how: impl Fn(&mut Pen)) {
+        how(&mut self.pen);
+        let Some(i) = self.pick.filter(|i| *i < self.marks.len()) else {
+            return;
+        };
+        let mut look = self.look();
+        how(&mut look);
+        if look == self.look() {
+            return;
+        }
+        if self.choice.is_none() || self.chosen != Some(i) {
+            self.step();
+            self.chosen = Some(i)
+        }
+        self.fresh = false;
+        let m = &mut self.marks[i];
+        (m.tone, m.ink) = (look.tone, look.ink);
+        if lined(m.kind) {
+            m.wide = look.wide
+        }
+    }
+    fn paint(&mut self, c: [u8; 3]) {
+        let tone = marks::nearest(c);
+        let ink = (TONES[tone as usize] != c).then_some(c);
+        self.restyle(|p| (p.tone, p.ink) = (tone, ink))
+    }
+    fn choose(&mut self, what: Option<Choice>) {
+        self.choice = what;
+        self.chosen = None;
+        self.typed = None;
+        self.spot = place(self.look().color())
+    }
+    /// The next of the widths there are, up or down from this one.
+    fn widen(&mut self, up: bool) {
+        let now = self.look().wide();
+        let next = if up {
+            WIDTHS.iter().find(|w| **w > now + 0.01)
+        } else {
+            WIDTHS.iter().rev().find(|w| **w < now - 0.01)
+        };
+        if let Some(w) = next {
+            self.restyle(|p| p.wide = *w)
+        }
+    }
+    /// Keys while a chooser is open. Anything that isn't about it closes it and goes on its way.
+    fn choice_key(&mut self, e: &KeyEvent, pasted: impl FnOnce() -> String) -> bool {
+        let Some(what) = self.choice else {
+            return false;
+        };
+        if e.is_command('v') && what == Choice::Ink {
+            if let Some(c) = coded(&pasted()) {
+                self.paint(c);
+                self.spot = place(c);
+                self.typed = None
+            }
+            return true;
+        }
+        if e.mods.cmd || matches!(e.key, Key::Command(_)) {
+            return false;
+        }
+        let key = letter(e);
+        if let Some(t) = &mut self.typed {
+            match &e.key {
+                Key::Escape => self.typed = None,
+                Key::Backspace => {
+                    if t.pop().is_none() {
+                        self.typed = None
+                    }
+                }
+                Key::Enter => {
+                    if let Some(c) = coded(t) {
+                        self.paint(c)
+                    }
+                    self.choose(None)
+                }
+                _ if t.len() < 6 && key.len() == 1 && key.as_bytes()[0].is_ascii_hexdigit() => {
+                    t.push_str(&key.to_uppercase());
+                    if t.len() == 6
+                        && let Some(c) = coded(t)
+                    {
+                        self.paint(c);
+                        self.spot = place(c)
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+        let step = arrows(e);
+        match (&e.key, what) {
+            (Key::Escape | Key::Enter, _) => self.choose(None),
+            (_, Choice::Ink) if key == "c" => self.choose(None),
+            (_, Choice::Width) if key == "w" => self.choose(None),
+            (_, Choice::Ink) if key == "#" => self.typed = Some(String::new()),
+            (_, _) if matches!(key, "1" | "2" | "3" | "4" | "5") => {
+                let n = key.parse::<usize>().unwrap_or(1) - 1;
+                match what {
+                    Choice::Ink => {
+                        self.paint(TONES[n]);
+                        self.spot = place(TONES[n])
+                    }
+                    Choice::Width => self.restyle(|p| p.wide = WIDTHS[n]),
+                }
+            }
+            (_, Choice::Width) if step.is_some() => {
+                let [x, y] = step.unwrap_or_default();
+                self.widen(x > 0. || y < 0.)
+            }
+            (_, Choice::Ink) if step.is_some() => {
+                let [x, y] = step.unwrap_or_default();
+                let to = |v: usize, by: f32, n: usize| {
+                    (v as isize + by as isize).clamp(0, n as isize - 1) as usize
+                };
+                self.spot = (to(self.spot.0, x, ACROSS), to(self.spot.1, y, DOWN));
+                self.paint(shade(self.spot.0, self.spot.1))
+            }
+            _ => {
+                if KEYS.contains(&key) || matches!(key, "x" | "d" | "i" | "e") {
+                    self.choose(None)
+                }
+                return false;
+            }
+        }
+        true
     }
     /// Make a mark as large as its words are, from its own top left corner.
     fn fit(&mut self, i: usize) {
@@ -399,14 +668,23 @@ fn letter(e: &KeyEvent) -> &str {
         _ => "",
     }
 }
+fn arrows(e: &KeyEvent) -> Option<[f32; 2]> {
+    Some(match e.key {
+        Key::Left => [-1., 0.],
+        Key::Right => [1., 0.],
+        Key::Up => [0., -1.],
+        Key::Down => [0., 1.],
+        _ => return None,
+    })
+}
 /// Left, right, up or down, by the arrows or Vim's letters.
 fn way(e: &KeyEvent) -> Option<[f32; 2]> {
-    Some(match (&e.key, letter(e)) {
-        (Key::Left, _) | (_, "h" | "H") => [-1., 0.],
-        (Key::Right, _) | (_, "l" | "L") => [1., 0.],
-        (Key::Up, _) | (_, "k" | "K") => [0., -1.],
-        (Key::Down, _) | (_, "j" | "J") => [0., 1.],
-        _ => return None,
+    arrows(e).or(match letter(e) {
+        "h" | "H" => Some([-1., 0.]),
+        "l" | "L" => Some([1., 0.]),
+        "k" | "K" => Some([0., -1.]),
+        "j" | "J" => Some([0., 1.]),
+        _ => None,
     })
 }
 impl State {
@@ -576,8 +854,8 @@ impl State {
             (_, "n") => self.view_step(1.),
             (_, "p") => self.view_step(-1.),
             (_, "s") => self.save_picture(at, tx),
-            (_, key @ ("r" | "f" | "m" | "y" | "c")) => {
-                if key == "c" {
+            (_, key @ ("r" | "f" | "m" | "y" | "c" | "b" | "t")) => {
+                if matches!(key, "c" | "t") {
                     self.leave_view()
                 }
                 self.picture_do(key, at, tx);
@@ -622,7 +900,11 @@ impl State {
             past: vec![],
             pick: None,
             tool: Kind::Arrow,
-            tone: 0,
+            pen: self.pen,
+            choice: None,
+            spot: (0, 0),
+            typed: None,
+            chosen: None,
             fresh: false,
             warned: false,
             held: None,
@@ -688,6 +970,7 @@ impl State {
     /// Keep what was drawn as a picture beside the original, and show that one in the note.
     pub fn end_marks(&mut self, keep: bool, tx: &mut Tx) {
         let Some(m) = self.marking.take() else { return };
+        self.pen = m.pen;
         if !keep || m.marks == m.was {
             return;
         }
@@ -786,17 +1069,22 @@ impl State {
             return self.words_key(e, tx);
         }
         tx.instant();
+        let vim = &mut self.vim;
+        if m.choice_key(e, || vim.clipboard()) {
+            return true;
+        }
         if e.is_command('z') || letter(e) == "u" {
             if let Some(past) = m.past.pop() {
                 m.marks = past;
-                m.pick = None
+                m.pick = None;
+                m.chosen = None
             }
             return true;
         }
         if e.mods.cmd || matches!(e.key, Key::Command(_)) {
             return true;
         }
-        if let Some(by) = way(e) {
+        if let Some(by) = arrows(e) {
             if m.pick.is_some() {
                 if !m.fresh {
                     m.step()
@@ -808,14 +1096,14 @@ impl State {
         match (&e.key, letter(e)) {
             (Key::Enter, _) => self.end_marks(true, tx),
             (Key::Escape, _) => self.leave_marks(tx),
-            (_, n @ ("1" | "2" | "3" | "4")) => {
-                m.tool = KINDS[n.parse::<usize>().unwrap_or(1) - 1];
+            (_, key @ ("a" | "r" | "h" | "b")) => {
+                m.tool = KINDS[KEYS.iter().position(|k| *k == key).unwrap_or(0)];
                 // Each new one a little further down, so they don't hide one another.
                 let off = (m.marks.len() % 5) as f32 * 0.05;
                 m.add(m.tool, [0.36, 0.3 + off], [0.62, 0.5 + off]);
                 m.fresh = true
             }
-            (_, "5" | "t") => {
+            (_, "t") => {
                 m.tool = Kind::Text;
                 let off = (m.marks.len() % 5) as f32 * 0.08;
                 m.add(m.tool, [0.4, 0.3 + off], [0.4, 0.3 + off]);
@@ -824,7 +1112,7 @@ impl State {
                 self.begin_words(i, tx)
             }
             // The pen waits for the pointer.
-            (_, "6" | "p") => {
+            (_, "p") => {
                 m.tool = Kind::Pen;
                 m.pick = None
             }
@@ -841,10 +1129,9 @@ impl State {
                     m.pick = Some(m.pick.map_or(0, |i| (i + by) % n))
                 }
             }
-            (_, "c") => {
-                let tone = m.pick.map_or(m.tone, |i| m.marks[i].tone);
-                self.mark_tone((tone + 1) % TONES.len() as u8)
-            }
+            (_, "c") => m.choose(Some(Choice::Ink)),
+            (_, "w") => m.choose(Some(Choice::Width)),
+            (_, key @ ("[" | "]")) => m.widen(key == "]"),
             (Key::Backspace | Key::Delete, _) | (_, "x" | "d") => {
                 if let Some(i) = m.pick.take() {
                     m.step();
@@ -862,6 +1149,9 @@ impl State {
         if m.writing.is_some() {
             return self.end_words(tx);
         }
+        if m.choice.is_some() {
+            return m.choose(None);
+        }
         if m.pick.take().is_some() {
             return;
         }
@@ -870,14 +1160,6 @@ impl State {
             return self.notify("esc again to leave without saving", tx);
         }
         self.end_marks(false, tx)
-    }
-    fn mark_tone(&mut self, tone: u8) {
-        let Some(m) = &mut self.marking else { return };
-        m.tone = tone;
-        if let Some(i) = m.pick {
-            m.step();
-            m.marks[i].tone = tone
-        }
     }
     /// A drag over the picture: it moves the mark it began on, or draws a new one.
     fn mark_drag(&mut self, d: &rune::Drag, (w, h): (f32, f32), tx: &mut Tx) {
@@ -895,17 +1177,27 @@ impl State {
             }
         }
         let Some(m) = &mut self.marking else { return };
+        if d.phase == rune::Phase::Down && m.choice.is_some() {
+            // This press only closes the chooser.
+            m.choose(None);
+            m.spent = true
+        }
         if m.spent {
             m.spent = d.phase != rune::Phase::Up;
             return;
         }
         let tap = d.dx.hypot(d.dy) < 5.;
+        // Half of a mark's line as it is on screen, and a little air.
+        let [_, _, cw, ch] = m.pose.seen(m.crop);
+        let usual = marks::line(w / cw, h / ch);
+        let slack = move |m: &Mark| usual * m.wide() * 0.5 + 4.;
         match d.phase {
             rune::Phase::Down => {
                 let p = at(from[0], from[1]);
                 let near = |mark: &Mark| {
                     let (a, b) = (m.seen(mark.a), m.seen(mark.b));
-                    let e = [10. / w, 10. / h];
+                    let e = slack(mark).max(10.);
+                    let e = [e / w, e / h];
                     (0..2).all(|k| p[k] > a[k].min(b[k]) - e[k] && p[k] < a[k].max(b[k]) + e[k])
                 };
                 let picked = m.pick.filter(|i| *i < m.marks.len());
@@ -1004,7 +1296,8 @@ impl State {
                                     let q = m.seen(q);
                                     ((q[0] - p[0]) * w).hypot((q[1] - p[1]) * h)
                                 };
-                                mark.kind == Kind::Pen && mark.track().any(|q| far(q) < 9.)
+                                mark.kind == Kind::Pen
+                                    && mark.track().any(|q| far(q) < slack(mark).max(9.))
                             };
                             m.pick = m.marks.iter().rposition(on);
                             match m.pick {
@@ -1037,7 +1330,8 @@ impl Marking {
         let long = (long * 2.).round();
         let mut drawn = self.drawn.borrow_mut();
         let like = |x: &Mark| {
-            (&x.words, x.tone, x.size, x.turn, x.flip) == (&m.words, m.tone, m.size, m.turn, m.flip)
+            (&x.words, x.color(), x.size, x.turn, x.flip)
+                == (&m.words, m.color(), m.size, m.turn, m.flip)
         };
         if let Some(i) = drawn.iter().position(|x| x.1 == long as u32 && like(&x.0)) {
             return Some(drawn[i].2.clone());
@@ -1051,11 +1345,13 @@ impl Marking {
         Some(px)
     }
 }
+fn tint(c: [u8; 3]) -> Color {
+    hex(&format!("#{}", written(c))).unwrap()
+}
 /// A mark as the page draws it. The one that is saved is drawn the same way into the picture.
 fn mark(m: &Marking, i: usize, px: &Pixels, (w, h): (f32, f32)) -> El {
     let this = &m.marks[i];
-    let c = TONES[this.tone as usize % TONES.len()];
-    let tone = hex(&format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).unwrap();
+    let tone = tint(this.color());
     let point = |p: [f32; 2]| {
         let [x, y] = m.seen(p);
         [x * w, y * h]
@@ -1065,7 +1361,8 @@ fn mark(m: &Marking, i: usize, px: &Pixels, (w, h): (f32, f32)) -> El {
     let (bw, bh) = ((a[0] - b[0]).abs(), (a[1] - b[1]).abs());
     // As thick as it will be on the whole picture.
     let [_, _, cw, ch] = m.pose.seen(m.crop);
-    let thick = marks::line(w / cw, h / ch);
+    let usual = marks::line(w / cw, h / ch);
+    let thick = usual * this.wide();
     let part = el().absolute(l, t).size(bw.max(1.), bh.max(1.)).inert();
     match this.kind {
         Kind::Frame => el()
@@ -1107,7 +1404,7 @@ fn mark(m: &Marking, i: usize, px: &Pixels, (w, h): (f32, f32)) -> El {
             None => part,
         },
         Kind::Arrow => {
-            let (end, head) = marks::arrow(a, b, thick);
+            let (end, head) = marks::arrow(a, b, thick, usual);
             el().absolute(0., 0.).size(w, h).inert().shape(
                 Shape::new()
                     .line(a, end, thick * 1.2, LineCap::Round, tone)
@@ -1126,6 +1423,12 @@ fn cell(
     named: bool,
 ) -> El {
     let white = hex("#ffffff").unwrap();
+    let sign = sign.map(|i| icon(i, 15.).color(white.alpha(if on { 1. } else { 0.78 })));
+    signed(id, sign, what, keys, on, named)
+}
+/// The same, for a sign that is drawn here.
+fn signed(id: String, sign: Option<El>, what: &str, keys: &str, on: bool, named: bool) -> El {
+    let white = hex("#ffffff").unwrap();
     let mut c = row()
         .key(id)
         .role("button")
@@ -1142,12 +1445,162 @@ fn cell(
         c = c.fill(white.alpha(0.16))
     }
     if let Some(sign) = sign {
-        c = c.child(icon(sign, 15.).color(white.alpha(if on { 1. } else { 0.78 })))
+        c = c.child(sign)
     }
     if named {
         c = c.child(label(what, 12.5, 480., white.alpha(0.88)))
     }
     c.child(chord(keys, 11.5, white.alpha(0.5)))
+}
+/// A line as thick as this width is, on something small.
+fn stroke(wide: f32, long: f32, c: Color) -> El {
+    let thick = (wide * 2.).clamp(1., 10.);
+    el().size(long, thick).radius(thick * 0.5).fill(c)
+}
+/// The room a chooser takes over its button.
+fn over(key: &str, (w, h): (f32, f32), white: Color) -> El {
+    el().key(key.to_owned())
+        .absolute(46. - w * 0.5, -h - 10.)
+        .size(w, h)
+        .radius(10.)
+        .fill(hex("#16181b").unwrap())
+        .border(1., white.alpha(0.12))
+        .shadow(8., 28., hex("#000000").unwrap().alpha(0.5))
+        .transition(Transition::opacity())
+        // A press between the colours isn't one outside.
+        .on_press(|_: &mut State| {})
+}
+/// The colours to choose from.
+fn inks(m: &Marking, white: Color) -> El {
+    const CELL: f32 = 18.;
+    const AIR: f32 = 12.;
+    let now = m.look().color();
+    let wide = ACROSS as f32 * CELL;
+    let mut all = over("inks", (wide + AIR * 2., DOWN as f32 * CELL + 90.), white);
+    for (n, c) in TONES.iter().enumerate() {
+        let on = *c == now;
+        let c = *c;
+        all = all.child(
+            row()
+                .key(format!("tone-{n}"))
+                .role("button")
+                .label(["Red", "Yellow", "Green", "Blue", "White"][n])
+                .absolute(AIR + n as f32 * wide / 5., 8.)
+                .size(wide / 5., 28.)
+                .gap(6.)
+                .center()
+                .radius(6.)
+                .hover_fill(white.alpha(0.08))
+                .on_press(move |s: &mut State| s.mark_ink(c))
+                .child(
+                    el().size(13., 13.)
+                        .radius(6.5)
+                        .fill(tint(c))
+                        .border(if on { 2. } else { 0. }, white)
+                        .scale(if on { 1.25 } else { 1. }),
+                )
+                .child(chord(&(n + 1).to_string(), 11., white.alpha(0.5))),
+        )
+    }
+    let top = 44.;
+    let mut grid = el()
+        .absolute(AIR, top)
+        .size(wide, DOWN as f32 * CELL)
+        .clip_rounded(5.);
+    for i in 0..ACROSS * DOWN {
+        let (x, y) = (i % ACROSS, i / ACROSS);
+        let c = shade(x, y);
+        grid = grid.child(
+            el().key(format!("ink-{x}-{y}"))
+                .absolute(x as f32 * CELL, y as f32 * CELL)
+                .size(CELL, CELL)
+                .fill(tint(c))
+                .on_press(move |s: &mut State| s.mark_ink(c)),
+        )
+    }
+    all = all.child(grid);
+    let (x, y) = m.spot;
+    if shade(x, y) == now {
+        all = all.child(
+            el().absolute(AIR + x as f32 * CELL - 1., top + y as f32 * CELL - 1.)
+                .size(CELL + 2., CELL + 2.)
+                .radius(4.)
+                .inert()
+                .fill(tint(now))
+                .border(2., white),
+        )
+    }
+    let code = m.typed.clone().unwrap_or(written(now));
+    let faint = white.alpha(if m.typed.is_some() { 0.95 } else { 0.72 });
+    all.child(
+        row()
+            .key("ink-code")
+            .role("button")
+            .label("Colour code")
+            .absolute(AIR, top + DOWN as f32 * CELL + 8.)
+            .size(wide, 30.)
+            .px(8.)
+            .gap(8.)
+            .radius(6.)
+            .items_center()
+            .hover_fill(white.alpha(0.06))
+            .on_press(|s: &mut State| {
+                if let Some(m) = &mut s.marking {
+                    m.typed = Some(String::new())
+                }
+            })
+            .child(chord("#", 12., white.alpha(0.5)))
+            .child(label(code, 12.5, 500., faint))
+            .child(
+                el().size(1.5, 13.)
+                    .fill(white.alpha(if m.typed.is_some() { 0.9 } else { 0. })),
+            )
+            .child(space())
+            .child(chord("←↑↓→", 11., white.alpha(0.4))),
+    )
+}
+/// The lines to choose from.
+fn widths(m: &Marking, white: Color) -> El {
+    const EACH: f32 = 46.;
+    let now = m.look().wide();
+    let mut all = over("widths", (EACH * 5. + 12., 62.), white);
+    for (n, wide) in WIDTHS.into_iter().enumerate() {
+        let on = (wide - now).abs() < 0.01;
+        all = all.child(
+            col()
+                .key(format!("width-{n}"))
+                .role("button")
+                .label(["Fine", "Usual", "Medium", "Thick", "Heavy"][n])
+                .absolute(6. + n as f32 * EACH, 6.)
+                .size(EACH, 50.)
+                .center()
+                .radius(6.)
+                .fill(white.alpha(if on { 0.14 } else { 0. }))
+                .hover_fill(white.alpha(if on { 0.14 } else { 0.07 }))
+                .on_press(move |s: &mut State| {
+                    if let Some(m) = &mut s.marking {
+                        m.restyle(|p| p.wide = wide)
+                    }
+                })
+                .child(col().h(20.).center().child(stroke(
+                    wide,
+                    24.,
+                    white.alpha(if on { 1. } else { 0.75 }),
+                )))
+                .child(chord(&(n + 1).to_string(), 11., white.alpha(0.5))),
+        )
+    }
+    all
+}
+impl State {
+    /// A colour picked with the pointer.
+    fn mark_ink(&mut self, c: [u8; 3]) {
+        if let Some(m) = &mut self.marking {
+            m.typed = None;
+            m.paint(c);
+            m.spot = place(c)
+        }
+    }
 }
 /// The field words are typed in. It is clear: the letters over it are drawn as they will be saved, and
 /// so is the cursor between them.
@@ -1213,7 +1666,11 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         .fill(black.alpha(0.93))
         .transition(Transition::opacity());
     let mut sheet = if s.marking.is_some() {
-        sheet
+        sheet.on_press(|s: &mut State| {
+            if let Some(m) = &mut s.marking {
+                m.choose(None)
+            }
+        })
     } else {
         sheet.on_press(|s: &mut State| s.leave_view())
     };
@@ -1235,7 +1692,11 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
             .absolute((w - size.0) * 0.5, PAD.1 + (ph - size.1) * 0.5)
             .size(size.0, size.1)
             .label(e.alt.clone())
-            .child(show(px, e.crop, e.pose, size));
+            .child(if s.edge_of(&e) && s.marking.is_none() {
+                pictures::ringed(show(px, e.crop, e.pose, size), size, white.alpha(0.4))
+            } else {
+                show(px, e.crop, e.pose, size)
+            });
         if let Some(m) = &s.marking {
             let mut over = el().absolute(0., 0.).size(size.0, size.1).clip_rounded(6.);
             let blurs = |b: bool| move |i: &usize| (m.marks[*i].kind == Kind::Blur) == b;
@@ -1283,7 +1744,11 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
     }
     let all = s.gallery();
     let i = all.iter().position(|x| *x == at).unwrap_or(0);
-    let alt = if e.alt.is_empty() { "Picture" } else { &e.alt };
+    let alt = match (&e.cap, &e.alt) {
+        (Some(cap), _) => cap,
+        (_, alt) if !alt.is_empty() => alt,
+        _ => "Picture",
+    };
     let mut head = row()
         .absolute(0., 0.)
         .size(w, 44. / s.settings.zoom)
@@ -1309,7 +1774,7 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         let named = w > 980.;
         let tools: [(&'static Icon, &str); 6] = [
             (&ARROW, "Arrow"),
-            (&FRAME, "Box"),
+            (&FRAME, "Rectangle"),
             (&LIGHT, "Highlight"),
             (&SMEAR, "Blur"),
             (&LETTER, "Text"),
@@ -1317,11 +1782,11 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         ];
         for (n, (sign, what)) in tools.into_iter().enumerate() {
             let on = m.tool == KINDS[n];
-            let key = (n + 1).to_string();
             foot = foot.child(
-                cell(format!("tool-{n}"), Some(sign), what, &key, on, named).on_press(
+                cell(format!("tool-{n}"), Some(sign), what, KEYS[n], on, named).on_press(
                     move |s: &mut State| {
                         if let Some(m) = &mut s.marking {
+                            m.choose(None);
                             m.tool = KINDS[n];
                             m.pick = None
                         }
@@ -1330,31 +1795,40 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
             )
         }
         foot = foot.child(el().size(1., 16.).mx(8.).fill(white.alpha(0.16)));
-        let now = m
-            .pick
-            .and_then(|i| m.marks.get(i))
-            .map_or(m.tone, |x| x.tone);
-        for (n, c) in TONES.iter().enumerate() {
-            let tone = hex(&format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).unwrap();
-            let on = n == now as usize;
-            foot = foot.child(
-                row()
-                    .key(format!("tone-{n}"))
-                    .role("button")
-                    .label(["Red", "Yellow", "Green", "Blue", "White"][n])
-                    .size(24., 30.)
-                    .center()
-                    .on_press(move |s: &mut State| s.mark_tone(n as u8))
-                    .child(
-                        el().size(12., 12.)
-                            .radius(6.)
-                            .fill(tone)
-                            .border(if on { 2. } else { 0. }, white)
-                            .scale(if on { 1.35 } else { 1. }),
-                    ),
-            )
+        let look = m.look();
+        for what in [Choice::Ink, Choice::Width] {
+            let on = m.choice == Some(what);
+            let (id, name, key, sign) = match what {
+                Choice::Ink => (
+                    "pick-ink",
+                    "Colour",
+                    "c",
+                    el().size(13., 13.)
+                        .radius(6.5)
+                        .fill(tint(look.color()))
+                        .border(1., white.alpha(0.35)),
+                ),
+                Choice::Width => ("pick-width", "Width", "w", stroke(look.wide(), 14., white)),
+            };
+            let mut c = signed(id.into(), Some(sign), name, key, on, named).on_press(
+                move |s: &mut State| {
+                    if let Some(m) = &mut s.marking {
+                        m.choose((m.choice != Some(what)).then_some(what))
+                    }
+                },
+            );
+            if on {
+                c = c.label(format!("Close {}", name.to_lowercase()))
+            }
+            let mut spot = el().child(c);
+            if on {
+                spot = spot.child(match what {
+                    Choice::Ink => inks(m, white),
+                    Choice::Width => widths(m, white),
+                })
+            }
+            foot = foot.child(spot)
         }
-        foot = foot.child(chord("c", 11.5, white.alpha(0.5)).pl(4.));
         head = head
             .child(
                 cell("marks-save".into(), None, "Save", "↵", true, true)
@@ -1365,8 +1839,9 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
                     .on_press(|s: &mut State, tx: &mut Tx| s.end_marks(false, tx)),
             )
     } else {
-        let named = w > 660.;
-        let all: [(&'static Icon, &str, &'static str); 6] = [
+        let named = w > 760.;
+        let all: [(&'static Icon, &str, &'static str); 7] = [
+            (&QUOTE, "Caption", "t"),
             (&TURN, "Rotate", "r"),
             (&FLIP, "Flip", "f"),
             (&CROP, "Crop", "c"),
@@ -1434,13 +1909,15 @@ impl State {
                 (Kind::Text, 4, [0.24, 0.68], [0.24, 0.68]),
                 (Kind::Pen, 1, [0.6, 0.6], [0.9, 0.8]),
             ] {
-                m.tone = tone;
+                m.pen.tone = tone;
                 m.add(kind, a, b);
                 let i = m.marks.len() - 1;
                 if kind == Kind::Text {
                     m.marks[i].words = "Wait here".into();
                     m.fit(i)
                 } else if kind == Kind::Pen {
+                    m.marks[i].ink = Some(shade(9, 3));
+                    m.marks[i].wide = WIDTHS[2];
                     m.marks[i].path = (0..=40)
                         .map(|i| {
                             let t = i as f32 / 40.;
@@ -1450,7 +1927,16 @@ impl State {
                 }
             }
             m.pick = Some(m.marks.len() - 2);
-            m.tool = Kind::Arrow
+            m.tool = Kind::Arrow;
+            m.pen = Pen::default()
+        }
+    }
+    /// The same with a chooser open.
+    pub fn demo_choice(&mut self, what: Choice) {
+        self.demo_marks();
+        if let Some(m) = &mut self.marking {
+            m.pick = Some(4);
+            m.choose(Some(what))
         }
     }
 }

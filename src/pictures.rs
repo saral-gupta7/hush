@@ -24,7 +24,7 @@ pub const CLOSE: f32 = 4.;
 
 static EMBED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"!\[([^\]\n]*)\]\(([^)\n]+)\)|!\[\[([^\]\n|#]+(?:#(?:xywh|rotate|flip|align)=[^\]\n|]*)?)(?:\|([^\]\n]*))?\]\]",
+        r#"!\[([^\]\n]*)\]\(([^)"\n]+(?:"(?:\\.|[^"\\\n])*"\s*)?|[^)\n]+)\)|!\[\[([^\]\n|#]+(?:#(?:xywh|rotate|flip|align|border)=[^\]\n|]*)?)(?:\|([^\]\n]*))?\]\]"#,
     )
     .unwrap()
 });
@@ -35,23 +35,27 @@ pub fn is_picture(name: &str) -> bool {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
     )
 }
-/// A picture written into a note: where, what file, its caption, and a width if one was given.
+/// A picture written into a note: where, what file, what it shows in words, the caption under it, and a
+/// width if one was given.
 pub struct Embed {
     pub at: Range<usize>,
     pub file: String,
     pub alt: String,
+    pub cap: Option<String>,
     pub wide: Option<f32>,
     /// The part of it to show, as shares of its width and height.
     pub crop: Option<Part>,
     pub pose: Pose,
 }
-/// How a picture is turned, and where in the column it stands.
+/// How a picture is turned, where in the column it stands, and whether it has a line around it. With
+/// nothing said about that, the settings decide.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Pose {
     /// Quarter turns clockwise, after it is mirrored.
     pub turn: u8,
     pub flip: bool,
     pub side: Side,
+    pub edge: Option<bool>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Side {
@@ -98,7 +102,7 @@ pub const WHOLE: Part = [0., 0., 1., 1.];
 /// How a crop is written after a file's name. It is the web's own way to name a part of a picture, and
 /// the rest is written in the same manner, so an app that doesn't know them shows the picture whole.
 const PART: &str = "xywh=percent:";
-const TAGS: [&str; 4] = ["#xywh=", "#rotate=", "#flip=", "#align="];
+const TAGS: [&str; 5] = ["#xywh=", "#rotate=", "#flip=", "#align=", "#border="];
 /// A file's name, the part of it that was asked for, and how it is turned.
 fn part(file: &str) -> (&str, Option<Part>, Pose) {
     let Some(at) = TAGS.iter().filter_map(|t| file.find(t)).min() else {
@@ -131,6 +135,7 @@ fn part(file: &str) -> (&str, Option<Part>, Pose) {
                 ("flip", "x") => pose.flip = true,
                 ("align", "center") => pose.side = Side::Center,
                 ("align", "right") => pose.side = Side::Right,
+                ("border", v @ ("0" | "1")) => pose.edge = Some(v == "1"),
                 _ => {}
             }
         }
@@ -174,6 +179,13 @@ pub fn with_shape(md: &str, crop: Option<Part>, pose: Pose) -> String {
         Side::Left => {}
         Side::Center => spec.push("align=center".into()),
         Side::Right => spec.push("align=right".into()),
+    }
+    if let Some(edge) = pose.edge {
+        // A Hush from before borders only knows an address by one of the others at its start.
+        if spec.is_empty() {
+            spec.push("align=left".into())
+        }
+        spec.push(format!("border={}", edge as u8))
     }
     let spec = if spec.is_empty() {
         String::new()
@@ -225,7 +237,8 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
         if let Some(file) = c.get(2) {
             let file = file.as_str().trim();
             // A title can follow the address, and angle brackets can hold it.
-            let file = file.split(" \"").next().unwrap_or(file);
+            let (file, title) = file.split_once(" \"").unwrap_or((file, ""));
+            let cap = title.strip_suffix('"').map(unquoted);
             let (file, crop, pose) = part(file.trim_matches(['<', '>']));
             let file = decode(file);
             if file.contains("://") {
@@ -238,7 +251,8 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
             return Some(Embed {
                 at,
                 file,
-                alt: alt.into(),
+                alt: alt.trim_end_matches('\\').into(),
+                cap: cap.filter(|c| !c.trim().is_empty()),
                 wide,
                 crop,
                 pose,
@@ -246,27 +260,100 @@ pub fn embeds(text: &str) -> impl Iterator<Item = Embed> + '_ {
         }
         let (file, crop, pose) = part(c[3].trim());
         let file = file.to_owned();
+        // `|320`, `|a caption`, or both.
+        let (cap, wide) = c.get(4).map_or((None, None), |w| labels(w.as_str()));
         is_picture(&file).then(|| Embed {
             at,
             alt: file.clone(),
-            // `|320`, `|a caption`, or both.
-            wide: c
-                .get(4)
-                .and_then(|w| w.as_str().rsplit('|').next()?.trim().parse().ok()),
+            cap: cap.map(str::to_owned),
+            wide: wide.and_then(|w| w.trim().parse().ok()),
             crop,
             pose,
             file,
         })
     })
 }
+/// The caption and the width that follow a name in Obsidian's form.
+fn labels(rest: &str) -> (Option<&str>, Option<&str>) {
+    let number = |t: &str| t.trim().parse::<f32>().is_ok();
+    let (cap, wide) = match rest.rsplit_once('|') {
+        Some((cap, n)) if number(n) => (cap, Some(n)),
+        // One that is only a number has a mark after it, so it isn't taken for a width.
+        Some((cap, "")) => (cap, None),
+        _ if number(rest) => ("", Some(rest)),
+        _ => (rest, None),
+    };
+    (Some(cap).filter(|c| !c.trim().is_empty()), wide)
+}
+/// Obsidian's form, put together again.
+fn wiki(name: &str, cap: Option<&str>, wide: Option<&str>) -> String {
+    let mut out = format!("![[{name}");
+    if let Some(cap) = cap {
+        out += &format!("|{cap}");
+        if wide.is_none() && cap.trim().parse::<f32>().is_ok() {
+            out.push('|')
+        }
+    }
+    if let Some(w) = wide {
+        out += &format!("|{w}")
+    }
+    out + "]]"
+}
+fn unwiki(md: &str) -> Option<(&str, &str)> {
+    let body = md.strip_prefix("![[")?;
+    let body = body.strip_suffix("]]").unwrap_or(body);
+    Some(body.split_once('|').unwrap_or((body, "")))
+}
+fn unquoted(t: &str) -> String {
+    let mut out = String::new();
+    let mut all = t.chars().peekable();
+    while let Some(c) = all.next() {
+        match (c, all.peek()) {
+            ('\\', Some('"' | '\\')) => out.extend(all.next()),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+/// A picture's text with other words under it, or with none.
+pub fn with_caption(md: &str, cap: &str) -> String {
+    let cap = cap.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((name, rest)) = unwiki(md) {
+        let cap = cap.replace(['|', '[', ']'], "");
+        let cap = Some(cap.trim()).filter(|c| !c.is_empty());
+        return wiki(name, cap, labels(rest).1);
+    }
+    let mut end = address(md).end;
+    if md[end..].starts_with('>') {
+        end += 1
+    }
+    if cap.is_empty() {
+        return format!("{})", &md[..end]);
+    }
+    let cap = cap.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("{} \"{cap}\")", &md[..end])
+}
+/// A line as it reads, with a picture's caption, or else these words, where its text is.
+pub fn worded(line: &str, other: fn(&Embed) -> String) -> std::borrow::Cow<'_, str> {
+    if !line.contains("![") {
+        return line.into();
+    }
+    let (mut out, mut from) = (String::new(), 0);
+    for e in embeds(line) {
+        out += &line[from..e.at.start];
+        out += &e.cap.clone().unwrap_or_else(|| other(&e));
+        from = e.at.end
+    }
+    (out + &line[from..]).into()
+}
 /// A picture's text with another width in it, or with none.
 pub fn with_width(md: &str, wide: Option<u32>) -> String {
-    let (head, body, tail) = if let Some(rest) = md.strip_prefix("![[") {
-        ("![[", rest.trim_end_matches("]]"), "]]")
-    } else {
-        let end = md.find("](").unwrap_or(md.len());
-        ("![", md.get(2..end).unwrap_or(""), &md[end..])
-    };
+    if let Some((name, rest)) = unwiki(md) {
+        let wide = wide.map(|w| w.to_string());
+        return wiki(name, labels(rest).0, wide.as_deref());
+    }
+    let end = md.find("](").unwrap_or(md.len());
+    let (head, body, tail) = ("![", md.get(2..end).unwrap_or(""), &md[end..]);
     let name = match body.rsplit_once('|') {
         Some((name, n)) if n.trim().parse::<f32>().is_ok() => name,
         _ => body,
@@ -317,6 +404,137 @@ pub fn show(px: &Pixels, crop: Option<Part>, pose: Pose, (x, y): (f32, f32)) -> 
             .size(big_w, big_h)
             .pixels_fit(px, rune::SurfaceFit::Fill),
     )
+}
+/// A very thin line around a picture.
+pub fn ringed(pic: El, (x, y): (f32, f32), c: Color) -> El {
+    el().size(x, y).child(pic).child(
+        el().absolute(0., 0.)
+            .size(x, y)
+            .radius(6.)
+            .inert()
+            .border(0.5, c),
+    )
+}
+/// The air between a picture and its caption, and the least room one has under a small picture.
+const AIR: f32 = 9.;
+const SLIGHT: f32 = 180.;
+/// A picture with its caption under it, small and in soft ink, centred on it. It keeps to the picture's
+/// width, unless that is slight and there is `room` on both sides of it. The second value is the height of
+/// both.
+pub fn captioned(
+    s: &State,
+    start: usize,
+    (pic, x, y): (El, f32, f32),
+    cap: Option<&str>,
+    room: (f32, f32),
+    (size, press, p): (f32, bool, Palette),
+) -> (El, f32) {
+    let typing = press && s.naming == Some(start);
+    let words = match cap {
+        _ if typing => s.prompt.text.as_str(),
+        Some(cap) => cap,
+        None => return (pic, y),
+    };
+    const ASK: &str = "Write a caption";
+    let face = font((size * 0.82).max(10.), 420.).lh((size * 0.82).max(10.) * 1.5);
+    let most = x.max(SLIGHT.min(x + room.0 + room.1));
+    let how = rune::text::RichLayoutOptions::new().wrap_anywhere();
+    let seen = if words.is_empty() { ASK } else { words };
+    let (w, h) = rune::text::measure_with(seen, &[], face, Some(most), how);
+    let wide = (w.ceil() + if typing { 6. } else { 1. }).min(most.max(1.));
+    let left = ((x - wide) * 0.5).clamp(-room.0, (room.1 + x - wide).max(-room.0));
+    let high = h.max(face.size * 1.5).ceil();
+    let under = el().absolute(left, y + AIR).size(wide, high);
+    let under = if typing {
+        under.child(
+            text_input(&s.prompt, face)
+                .key("caption")
+                .label("Caption")
+                .autofocus()
+                .placeholder(ASK, p.soft.alpha(0.6))
+                .color(p.body)
+                .align(rune::Align::Center)
+                .caret(p.accent, p.accent.alpha(0.24))
+                .caret_style(rune::CaretStyle::new().width(2.).radius(0.5))
+                .caret_blink(s.settings.blink)
+                .on_edit(|s: &mut State| &mut s.prompt)
+                .on_input_key(workspace::keys)
+                .on_focus_lost(|s: &mut State, tx| s.end_caption(true, tx))
+                .w(wide)
+                .h(high),
+        )
+    } else {
+        let mut words = text(words.to_owned())
+            .font(face)
+            .color(p.soft)
+            .wrap_anywhere()
+            .align(rune::Align::Center)
+            .w(wide);
+        if press {
+            words = words
+                .key(format!("caption-of-{start}"))
+                .cursor(rune::Cursor::Text)
+                .on_press(move |s: &mut State, tx: &mut Tx| s.begin_caption(start, tx))
+        }
+        under.child(words)
+    };
+    let tall = y + AIR + high;
+    (el().size(x, tall).child(pic).child(under), tall)
+}
+impl State {
+    /// Whether a picture has a line around it.
+    pub fn edge_of(&self, e: &Embed) -> bool {
+        e.pose.edge.unwrap_or(self.settings.borders)
+    }
+    /// Write under a picture, where the words will be.
+    pub fn begin_caption(&mut self, at: usize, tx: &mut Tx) {
+        if self.naming.is_some() {
+            self.end_caption(true, tx)
+        }
+        let Some(e) = self.embed_at(at).filter(|_| !self.reading) else {
+            return;
+        };
+        self.raw = None;
+        self.viewing = None;
+        self.cropping = None;
+        self.edit.set_caret(at);
+        self.prompt = TextEdit::new(e.cap.as_deref().unwrap_or(""));
+        self.prompt.set_caret(self.prompt.text.len());
+        self.naming = Some(at);
+        tx.focus_when_shown("caption", false);
+        tx.scroll_into_view("caption")
+    }
+    pub fn end_caption(&mut self, keep: bool, tx: &mut Tx) {
+        let Some(at) = self.naming.take() else { return };
+        let words = std::mem::take(&mut self.prompt).text.clone();
+        let Some(e) = self.embed_at(at).filter(|_| keep) else {
+            return;
+        };
+        if e.cap.as_deref().unwrap_or("") != words.trim() {
+            let r = at..at + e.at.end;
+            let md = with_caption(&self.edit.text[r.clone()], &words);
+            self.replace_picture(r, &md, tx)
+        }
+    }
+    /// Keys while a caption is written.
+    pub fn caption_key(&mut self, e: &KeyEvent, tx: &mut Tx) -> bool {
+        match e.key {
+            Key::Enter | Key::Tab => self.end_caption(true, tx),
+            Key::Escape => self.end_caption(false, tx),
+            _ => return false,
+        }
+        tx.instant();
+        true
+    }
+    /// Give a picture a thin line around it, or take it away.
+    pub fn edge_picture(&mut self, at: usize, tx: &mut Tx) {
+        let Some(e) = self.embed_at(at) else { return };
+        let on = !self.edge_of(&e);
+        let edge = (on != self.settings.borders).then_some(on);
+        let r = at..at + e.at.end;
+        let md = with_shape(&self.edit.text[r.clone()], e.crop, Pose { edge, ..e.pose });
+        self.replace_picture(r, &md, tx)
+    }
 }
 /// The narrowest a picture can be dragged.
 const SMALL: f32 = 60.;
@@ -385,7 +603,11 @@ pub fn framed(
         e = e.child(ring.border(1.5, tone))
     }
     if held.is_none() && x > 90. && y > 60. {
-        let many = if x > 150. { 3 } else { 1 };
+        let many = match x {
+            x if x > 180. => 4,
+            x if x > 150. => 3,
+            _ => 1,
+        };
         let wide = many as f32 * 28. + 4.;
         e = e.child(
             el().key("tools")
@@ -840,7 +1062,7 @@ impl State {
             Key::Delete => at == r.start,
             _ if typing || !self.vim.pending().is_empty() => false,
             Key::Enter => {
-                self.raw = Some(r.start);
+                self.begin_caption(r.start, tx);
                 return true;
             }
             Key::Left | Key::Up => return self.along_row(r.start, false),
@@ -877,6 +1099,8 @@ impl State {
             "r" => self.pose_picture(at, Pose::turned, tx),
             "f" => self.pose_picture(at, Pose::mirrored, tx),
             "m" => self.begin_marks(at),
+            "t" => self.begin_caption(at, tx),
+            "b" => self.edge_picture(at, tx),
             "y" => self.copy_picture(at, tx),
             "c" => {
                 self.begin_crop(at);
@@ -1584,10 +1808,11 @@ fn text_of(e: &KeyEvent) -> &str {
 }
 /// What can be done to a picture under the pointer or the cursor, in its corner.
 fn tools(at: usize, on: bool, many: usize, p: Palette) -> El {
-    let all: [(&'static Icon, &str, &str, &str); 3] = [
+    let all: [(&'static Icon, &str, &str, &str); 4] = [
         (&CROP, "crop", "Crop  c", "c"),
         (&PENCIL, "mark", "Mark up  m", "m"),
         (&LARGE, "view", "Enlarge  space", " "),
+        (&QUOTE, "caption", "Caption  t", "t"),
     ];
     let mut bar = row()
         .h(32.)

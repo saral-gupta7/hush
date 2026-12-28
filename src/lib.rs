@@ -337,6 +337,8 @@ pub struct State {
     trail: Vec<String>,
     /// This search reads the text of notes as well as their names.
     deep: bool,
+    /// The only folder this search looks in.
+    within: Option<String>,
     /// The search field is in Normal mode, and when its last `j` was typed.
     easy: bool,
     last_j: Option<f64>,
@@ -361,6 +363,9 @@ pub struct State {
     /// The picture that fills the window, and what is being drawn on it.
     viewing: Option<usize>,
     marking: Option<studio::Marking>,
+    pen: studio::Pen,
+    /// The picture whose caption is being written.
+    naming: Option<usize>,
     /// A tab on its way from the bar to a place on the page.
     carried: Option<panes::Carry>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
@@ -1454,6 +1459,52 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.demo_picture("![Moon over the river|420](moon.jpg)");
                 s.demo_marks()
+            }),
+            ("markup-ink", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon over the river|420](moon.jpg)");
+                s.demo_choice(studio::Choice::Ink)
+            }),
+            ("markup-width", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon over the river|420](moon.jpg)");
+                s.demo_choice(studio::Choice::Width)
+            }),
+            // Pictures with captions: one, a small one with a line around it, and a row.
+            ("captions", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon|420](moon.jpg \"The moon over the Kamo, a little after nine\")\n\n![Moon|110](moon.jpg#align=center&border=1 \"The same one, from the bridge at Shijo\")\n\n![Moon](moon.jpg#xywh=percent:18,10,56,74 \"Closer\") ![Moon](moon.jpg#border=1 \"All of it, with the houses along the water and the last train on its way home\")")
+            }),
+            // The same looks on a page being read, and in a picture of it.
+            ("captions-read", |s| {
+                *s = State::demo();
+                s.demo_picture("## Along the water, from the first bridge to the last one before the station\n\n![Moon|300](moon.jpg#align=center&border=1 \"The moon over the Kamo\")\n\n### Later");
+                s.settings.head_tone = tones::LEVELS.into();
+                s.reading = true
+            }),
+            ("captions-share", |s| {
+                *s = State::demo();
+                s.demo_picture("## Along the water\n\n![Moon|300](moon.jpg#align=center&border=1 \"The moon over the Kamo\")\n\n### Later");
+                s.settings.head_tone = tones::LEVELS.into();
+                s.panel = "share".into()
+            }),
+            ("headings", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(
+                    "# Two days in Kyoto\n\nA first line.\n\n## Getting there without changing trains, and what to do on the way\n\nWords under it.\n\n### By the river\n\nMore words.\n\n#### Later\n\nThe last of them.\n\n##### Smaller\n\n###### Smallest\n",
+                );
+                s.settings.head_tone = tones::LEVELS.into();
+                s.edit.set_caret(24)
+            }),
+            ("folder-search", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.previous = "editor".into();
+                s.model.page = "finder".into();
+                s.within = Some("Travel".into());
+                s.deep = true;
+                s.refresh()
             }),
             // A block of code, and the word that there is a new version.
             ("code", |s| {

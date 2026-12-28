@@ -212,6 +212,12 @@ pub static RINGS: [Icon; 5] = [
         body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="m8.3 12.3 2.6 2.5 4.8-5.3"/></g>"##,
     },
 ];
+/// Words under a picture.
+pub static QUOTE: Icon = Icon {
+    name: "hush-quote",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="4.5" width="16" height="9.5" rx="1.500"/><path d="M7.500 19h9"/></g>"##,
+};
 /// Words on a picture.
 pub static LETTER: Icon = Icon {
     name: "hush-letter",

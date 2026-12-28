@@ -36,6 +36,8 @@ pub struct Settings {
     pub lines: bool,
     /// They count from the line of the cursor.
     pub relative: bool,
+    /// A thin line around every picture that doesn't say otherwise.
+    pub borders: bool,
     /// Colours by their names in `tones::TONES`: the band behind headings, and the words in bold and italics.
     pub head_tone: String,
     pub bold_tone: String,
@@ -108,6 +110,7 @@ impl Default for Settings {
             clear: 45.,
             lines: false,
             relative: false,
+            borders: false,
             head_tone: "none".into(),
             bold_tone: "none".into(),
             italic_tone: "none".into(),
@@ -592,6 +595,14 @@ pub fn plain(line: &str) -> String {
     } else {
         LIST.replace(t, "")
     };
+    let t = crate::pictures::worded(&t, |e| {
+        // In Obsidian's form there is only the file.
+        if e.alt == e.file {
+            String::new()
+        } else {
+            e.alt.clone()
+        }
+    });
     let t = LINK.replace_all(&t, |c: &regex::Captures| {
         c.get(1).or(c.get(2)).map_or("", |m| m.as_str()).to_owned()
     });

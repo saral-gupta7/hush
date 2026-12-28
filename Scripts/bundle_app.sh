@@ -5,12 +5,12 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 NAME="Hush"
 ID="xyz.srlgpta.hush"
-VERSION="2.11.0"
+VERSION="2.12.0"
 # A preview installs beside the released app, with its own name and preferences.
 if [[ "${1:-}" == "--preview" ]]; then
   NAME="Hush Preview"
   ID="xyz.srlgpta.hush.preview"
-  VERSION="2.11.0"
+  VERSION="2.12.0"
   export HUSH_PREVIEW=1
 else
   unset HUSH_PREVIEW
