@@ -1354,10 +1354,15 @@ pub fn paragraph(text: &str, at: usize) -> Range<usize> {
     }
     a..b
 }
-/// One page: the open note, or in a split one of the others, which only shows its text.
+/// One page: the open note, or in a split one of the others. Those take no keys, but are set exactly like
+/// the open one, so nothing moves when the keyboard comes or goes.
 struct Leaf<'a> {
     uid: u32,
     live: bool,
+    /// It is read, not written in.
+    reading: bool,
+    /// The cursor, and the other end of what is selected.
+    at: (usize, usize),
     note: &'a Note,
     src: &'a str,
     w: f32,
@@ -1373,6 +1378,8 @@ pub fn sheet(s: &State, p: Palette, w: f32) -> Option<El> {
     let at = Leaf {
         uid: u32::MAX,
         live: false,
+        reading: true,
+        at: (0, 0),
         note: s.current.as_ref()?,
         src: &s.edit.text,
         w,
@@ -1625,6 +1632,8 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let Leaf {
         uid,
         live,
+        reading,
+        at: (focus, anchor),
         note,
         src,
         w,
@@ -1633,18 +1642,11 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         art,
         sheet,
     } = at;
-    let reading = s.reading || !live;
     let size = s.settings.size;
     // Equal margins left and right, the column never wider than the window allows.
     // What stands beside the text has room of its own, so none of it comes near an edge.
     let numbered = s.settings.lines && !reading;
-    let near = MARGIN
-        + 16.
-        + if numbered || !live && s.settings.lines {
-            figures(src, size)
-        } else {
-            0.
-        };
+    let near = MARGIN + 16. + if numbered { figures(src, size) } else { 0. };
     let narrow = w < s.settings.width + near * 2.;
     let far = if narrow { MARGIN + 4. } else { near };
     let width = if sheet {
@@ -1661,7 +1663,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     let mode = s.settings.vim.then(|| s.vim.mode());
     let insert = mode.is_none_or(vim::Mode::typing);
     // Block syntax shows on the cursor's line, inline syntax only where the cursor is.
-    let active = (!reading).then_some(s.edit.focus);
+    let active = (!reading).then_some(focus);
     // In a picture of the note, a top heading that is its name stands for both.
     let own = sheet && src.starts_with("# ") && workspace::heads(note, src);
     let folded = s.hidden(&note.id, src);
@@ -1714,7 +1716,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         let Some(look) = s.look(&note.folder, &e.file) else {
             continue;
         };
-        let raw = !reading && s.raw == Some(range.start);
+        let raw = live && !reading && s.raw == Some(range.start);
         let on = !reading && !raw && held == Some(range.start);
         if !raw {
             md.hidden.push(range.clone())
@@ -1729,7 +1731,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     for run in runs.iter().filter(|r| r.len() > 1) {
         let whole = !pictures[run.clone()]
             .iter()
-            .any(|x| !reading && s.raw == Some(x.0.start));
+            .any(|x| live && !reading && s.raw == Some(x.0.start));
         for pair in spots[run.clone()].windows(2).filter(|_| whole) {
             md.hidden.push(pair[0].end..pair[1].start)
         }
@@ -1780,7 +1782,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     // A table is drawn as one, unless the cursor or the selection is in it.
     let (mut tables, mut drawn) = (vec![], vec![]);
     for r in std::mem::take(&mut md.tables) {
-        let (lo, hi) = s.edit.range();
+        let (lo, hi) = (focus.min(anchor), focus.max(anchor));
         if !reading && lo <= r.end && hi >= r.start {
             continue;
         }
@@ -1800,6 +1802,13 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     }
     let mut body = if reading {
         rich(src.to_owned(), md.spans).font(style).selectable(live)
+    } else if !live {
+        // The same field without the keyboard: any other kind of text has lines of other heights.
+        s.panes
+            .idle(uid, src, |edit| text_input(edit, style))
+            .key("idle")
+            .decorations(md.spans)
+            .inert()
     } else {
         text_input(&s.edit, style)
             .key("editor")
@@ -1828,7 +1837,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             .decorations(md.spans)
     };
     // A note being read ends with the theme's sign, the way a story in a magazine does.
-    let ended = reading && live;
+    let ended = reading && !sheet;
     body = body
         .conceal(md.hidden)
         .line_fills(md.fills)
@@ -1842,20 +1851,27 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         // The text reaches the foot of the page, so a click anywhere under it lands in it.
         .min_h(if ended { 0. } else { (h - top - NAME).max(0.) })
         .pb(if ended { size * 3. } else { h * 0.4 });
-    if !reading {
+    if live && !reading {
         // `zz` and its kin scroll to this.
-        let at = s.edit.focus.min(src.len());
+        let at = focus.min(src.len());
         body = body.text_highlight(
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
     }
     body = washed(body, &md.washes, src, (size, width), active, p);
     if !reading {
-        let at = s.edit.focus;
-        body = beside(body, s, src, (size, width, spare), at, (&drawn, &folded), p)
+        body = beside(
+            body,
+            s,
+            src,
+            (size, width, spare),
+            focus,
+            (&drawn, &folded),
+            p,
+        )
     }
-    for (first, words) in codes.into_iter().filter(|_| live || sheet) {
-        let copy = copy_code(first.start, src[words].to_owned(), p);
+    for (first, words) in codes {
+        let copy = live.then(|| copy_code(first.start, src[words].to_owned(), p));
         if reading {
             let name = src[first.clone()].trim().trim_start_matches(['`', '~']);
             let line = row()
@@ -1863,7 +1879,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 .h_full()
                 .items_center()
                 .child(code(name, size * 0.8, p.soft).grow(1.).min_w(0.))
-                .children(live.then_some(copy));
+                .children(copy);
             body = body.inline(
                 first.start,
                 rune::InlineBox::new(width, size * 1.5).align(rune::InlineAlign::TextTop),
@@ -1876,7 +1892,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 first.end,
                 0.5,
                 el().size(width, 0.5)
-                    .child(copy.absolute(width - 26., 0.25 - line * 0.5 - 13.)),
+                    .children(copy.map(|c| c.absolute(width - 26., 0.25 - line * 0.5 - 13.))),
             )
         }
     }
@@ -2125,9 +2141,16 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
                 root = root.child(panes::arrive(s, pane.uid, wide, high, page).absolute(x, bar + y))
             }
             if let Some((note, src)) = s.pane_text(&pane.note) {
+                let caret = src.floor_char_boundary(pane.caret.min(src.len()));
                 let at = Leaf {
                     uid: pane.uid,
                     live,
+                    reading: s.pane_reads(&pane.note),
+                    at: if live {
+                        (s.edit.focus, s.edit.anchor)
+                    } else {
+                        (caret, caret)
+                    },
                     note,
                     src,
                     w: wide,
@@ -2156,6 +2179,8 @@ pub fn view(s: &State, p: Palette, w: f32, h: f32, bar: f32) -> El {
         let at = Leaf {
             uid: s.panes.last,
             live: true,
+            reading: s.reading,
+            at: (s.edit.focus, s.edit.anchor),
             note,
             src: &s.edit.text,
             w,
