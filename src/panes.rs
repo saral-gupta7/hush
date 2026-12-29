@@ -84,6 +84,8 @@ pub struct Grid {
     pub full: bool,
     /// The room the panes had when they were last drawn.
     pub room: std::cell::Cell<(f32, f32)>,
+    /// The words of the panes without the keyboard, as fields hold them.
+    idle: std::cell::RefCell<std::collections::HashMap<u32, TextEdit>>,
 }
 impl Grid {
     pub fn split(&self) -> bool {
@@ -91,6 +93,17 @@ impl Grid {
     }
     pub fn count(&self) -> usize {
         self.cols.iter().map(Vec::len).sum()
+    }
+    /// Draw the words of a pane without the keyboard from a field of its own. The note's own field may be
+    /// the live one, or still think that it has the keyboard.
+    pub fn idle(&self, uid: u32, src: &str, draw: impl FnOnce(&TextEdit) -> El) -> El {
+        let mut all = self.idle.borrow_mut();
+        all.retain(|k, _| *k == uid || self.cols.iter().flatten().any(|p| p.uid == *k));
+        let kept = all.entry(uid).or_default();
+        if kept.text != src {
+            *kept = TextEdit::new(src.to_owned())
+        }
+        draw(kept)
     }
     pub fn live(&self) -> Option<&Pane> {
         self.cols.get(self.at.0)?.get(self.at.1)
@@ -494,6 +507,14 @@ impl State {
             .collect();
         self.panes
             .keep(|p| p.note.is_empty() || open.contains(&p.note))
+    }
+    /// Whether an open note is being read.
+    pub(crate) fn pane_reads(&self, id: &str) -> bool {
+        if self.current.as_ref().is_some_and(|n| n.id == id) {
+            return self.reading;
+        }
+        let mut tabs = (0..self.tabs.len()).filter(|&i| self.tab_note(i).id == id);
+        tabs.next().is_some_and(|i| self.tabs[i].reading)
     }
     /// A note's text as it stands, saved or not.
     pub(crate) fn pane_text(&self, id: &str) -> Option<(&Note, &str)> {

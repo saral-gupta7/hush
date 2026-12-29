@@ -1671,6 +1671,27 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.demo_splits(&[&[0], &[2, 3]])
             }),
+            // Two long notes with a picture each, the cursor some way down.
+            ("splits-pictures", |s| {
+                *s = State::demo();
+                s.settings.lines = true;
+                s.demo_splits(&[&[0], &[2]]);
+                let file = std::path::PathBuf::from("/sample/moon.jpg");
+                s.pics.put(
+                    &file,
+                    false,
+                    worlds::photo("railway").unwrap_or_else(sample),
+                );
+                for i in [0, 2] {
+                    let key = (s.library.notes[i].folder.clone(), "moon.jpg".into());
+                    s.found.insert(key, file.clone());
+                }
+                let words = "- Leetcode does polling.\n\n![A|420](moon.jpg \"Polling\")\n- Usually every *three* seconds.\n\n## Sockets\n\n| Kind | Way |\n| --- | --- |\n| Socket | Both |\n\n```rust\nlet a = 1;\n```\n\n- [ ] Try it\n";
+                s.edit = TextEdit::new(words);
+                for t in &mut s.tabs {
+                    t.edit = TextEdit::new(words)
+                }
+            }),
             ("choosing", |s| {
                 *s = State::demo();
                 s.demo_editor();

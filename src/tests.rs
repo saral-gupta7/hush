@@ -5146,3 +5146,165 @@ fn the_banner_is_a_button_on_the_page() {
     win.act("reading");
     assert!(win.0.find("name-banner").is_none(), "reading has no tools");
 }
+
+/// A long note with everything whose lines are drawn in a way of their own.
+fn motley(name: &str) -> String {
+    let long = "words that go on for long enough to be set in more than one row of a narrow pane ";
+    let mut out = format!("# {name}\n\nIntro\n\n- One\n    - Two\n\n");
+    for i in 0..6 {
+        out += &format!(
+            "## Part {i}\n\n- **Bold** {long}\n\n![{name}{i}](moon.jpg \"A caption\")\n- Under it\n\n\
+             > Quoted {long}\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```rust\nlet a = 1;\n```\n\n\
+             - [ ] To do\n- [ ] More, with `code`\n\n---\n\n{long}\n\n"
+        )
+    }
+    out
+}
+/// Two of those side by side, the second one live.
+fn steady() -> (tempfile::TempDir, Window) {
+    let d = tempdir().unwrap();
+    let root = d.path().canonicalize().unwrap();
+    let moon = root.join("moon.jpg");
+    png(&moon);
+    for name in ["left", "right"] {
+        fs::write(root.join(format!("{name}.md")), motley(name)).unwrap()
+    }
+    let mut win = wide(move |s| {
+        s.settings.welcomed = true;
+        s.settings.lines = true;
+        s.settings.hints = 9;
+        s.settings.root = root;
+        s.library = Library::load(&s.settings.root).unwrap();
+        s.model.page = "all".into();
+        s.refresh();
+        s.act("open:left.md")
+    });
+    for _ in 0..3 {
+        win.step()
+    }
+    win.press(Key::Command('d'), "cmd");
+    win.act("open:right.md");
+    developed(&mut win, "moon.jpg");
+    settle(&mut win);
+    (d, win)
+}
+/// Long enough for anything that glides to have arrived.
+fn settle(win: &mut Window) {
+    for _ in 0..40 {
+        win.step()
+    }
+}
+/// Where the pages, their pictures and their numbers are.
+fn places(win: &Window) -> Vec<(String, [i32; 4])> {
+    let whole = |r: [f32; 4]| r.map(|v| (v * 2.).round() as i32);
+    let mut out = vec![];
+    for e in win.0.elements() {
+        if e.exiting || e.rect[0] < 0. {
+            continue;
+        }
+        let number = |t: &String| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+        let side = if e.rect[0] < 590. { "left" } else { "right" };
+        if e.key.as_deref() == Some("page") {
+            out.push((
+                format!("{side} page"),
+                whole([0., 0., e.scrolled[0], e.scrolled[1]]),
+            ))
+        } else if let Some(l) = e.label.as_ref().filter(|l| {
+            l.strip_prefix("left")
+                .or(l.strip_prefix("right"))
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+        }) {
+            out.push((format!("picture {l}"), whole(e.rect)))
+        } else if let Some(t) = e.text.as_ref().filter(|t| number(t)) {
+            out.push((format!("{side} line {t}"), whole(e.rect)))
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+#[test]
+fn panes_stand_still_when_the_keyboard_moves() {
+    let (_d, mut win) = steady();
+    // Wherever the cursor is, in sight or scrolled away from.
+    for (at, wheel) in [
+        ("Intro", 0.),
+        ("To do", 0.),
+        ("| 1 |", 0.),
+        ("let a", 0.),
+        ("Under", 900.),
+    ] {
+        for side in ["h", "l"] {
+            win.press(Key::Text(side.into()), "ctrl");
+            win.0.update(move |s, tx| {
+                let i = s.edit.text.rfind(at).unwrap();
+                s.edit.set_caret(i);
+                tx.scroll_center("cursor")
+            });
+            settle(&mut win);
+            if wheel > 0. {
+                win.0
+                    .wheel(if side == "h" { 300. } else { 900. }, 400., wheel);
+                settle(&mut win)
+            }
+        }
+        let before = places(&win);
+        assert!(before.iter().any(|x| x.0 == "picture left5"));
+        // The pages really are scrolled, all but the first time.
+        let top = |side: &str| {
+            let name = format!("picture {side}0");
+            before.iter().find(|x| x.0 == name).unwrap().1[1]
+        };
+        assert!(at == "Intro" || top("left") < 0 && top("right") < 0);
+        for way in ["h", "l", "click left", "click right"] {
+            match way {
+                "click left" => {
+                    win.0.pointer_down(300., 400.);
+                    win.0.pointer_up(300., 400.)
+                }
+                "click right" => {
+                    win.0.pointer_down(900., 400.);
+                    win.0.pointer_up(900., 400.)
+                }
+                _ => win.press(Key::Text(way.into()), "ctrl"),
+            }
+            // In the frames that follow, and once everything is still.
+            for frames in [1, 1, 40] {
+                for _ in 0..frames {
+                    win.step()
+                }
+                let after = places(&win);
+                let moved: Vec<_> = before
+                    .iter()
+                    .filter(|b| !after.contains(b))
+                    .map(|b| (b, after.iter().find(|a| a.0 == b.0)))
+                    .take(6)
+                    .collect();
+                assert!(
+                    moved.is_empty(),
+                    "cursor at {at}, wheel {wheel}, {way}: {moved:#?}"
+                );
+            }
+            let left = way == "h" || way == "click left";
+            let id = &win.state().current.as_ref().unwrap().id;
+            assert_eq!(id, if left { "left.md" } else { "right.md" });
+        }
+    }
+}
+#[test]
+fn a_pane_being_read_stands_still_too() {
+    let (_d, mut win) = steady();
+    win.act("reading");
+    settle(&mut win);
+    assert!(win.state().reading);
+    // As far down as it goes, where a page of another length would have to move.
+    win.0.wheel(900., 400., 90000.);
+    settle(&mut win);
+    let before = places(&win);
+    assert!(before.iter().any(|x| x.0 == "picture right5"));
+    for side in ["h", "l"] {
+        win.press(Key::Text(side.into()), "ctrl");
+        settle(&mut win);
+        assert_eq!(before, places(&win), "went {side}");
+    }
+}
