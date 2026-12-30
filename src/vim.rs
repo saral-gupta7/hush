@@ -504,8 +504,7 @@ fn parse(keys: &str, visual: bool) -> Parse {
     }
     c.what = match k {
         'g' => format!("g{}", key!()),
-        'f' | 'F' | 't' | 'T' | '\'' | '`' => format!("{k}{}", key!()),
-        ']' | '[' => format!("{k}{}", key!()),
+        'f' | 'F' | 't' | 'T' | '\'' | '`' | ']' | '[' => format!("{k}{}", key!()),
         _ if MOTIONS.contains(k) => k.into(),
         _ if c.op.is_some() => return Parse::Bad,
         'r' | 'm' | '@' | 'q' | 'z' | 'Z' => format!("{k}{}", key!()),
@@ -1362,6 +1361,7 @@ impl Vim {
             ('g', Some('T')) => *act = "prev-tab".into(),
             ('g', Some('x' | 'd' | 'f')) => *act = "follow".into(),
             (' ', _) if what == " mr" => *act = "reading".into(),
+            ('?', _) => *act = "keys".into(),
             (':', _) => {
                 self.command = if c.count > 0 {
                     format!(":.,.+{}", c.count - 1)
@@ -1370,7 +1370,7 @@ impl Vim {
                 };
                 self.recall = self.history.len()
             }
-            ('/' | '?', _) => {
+            ('/', _) => {
                 self.command = k.into();
                 self.recall = self.history.len()
             }

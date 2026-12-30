@@ -1,11 +1,13 @@
 //! Hush. Shared by the desktop app and Rune's headless renderer.
 #![forbid(unsafe_code)]
 mod binds;
+mod blocks;
 mod editor;
 mod finder;
 mod folds;
 mod jot;
 mod keymap;
+mod kinds;
 mod library;
 mod lists;
 mod meter;
@@ -244,8 +246,6 @@ pub struct State {
     /// The open note's name in the page header, and whether it has been typed in.
     title: TextEdit,
     titling: bool,
-    /// The top heading of the open note is its name.
-    named: std::cell::Cell<bool>,
     /// The picture to share leaves out the art at its head, and it is being made.
     plain: bool,
     making: bool,
@@ -368,6 +368,8 @@ pub struct State {
     naming: Option<usize>,
     /// A tab on its way from the bar to a place on the page.
     carried: Option<panes::Carry>,
+    /// The first tab on show, when there isn't room for all of them.
+    strip: std::cell::Cell<usize>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
     dark: bool,
     stirred: (f64, usize, usize),
@@ -550,6 +552,25 @@ impl State {
             let at = ["  - Say", "## Horizontal"].map(|w| text.find(w).unwrap_or(0));
             self.set_folds(&id, &at)
         }
+    }
+    /// A page with a block of each of these kinds.
+    fn demo_blocks(&mut self, ids: &[&str]) {
+        self.demo_editor();
+        let mut text = String::from("# Kyoto, on foot\n\nWhat to keep in mind for the week.\n\n");
+        for (i, id) in ids.iter().enumerate() {
+            let name = blocks::find(id).map_or("", |k| k.name);
+            text += &match i % 3 {
+                0 => format!(
+                    "> [!{id}] {name}\n> The gates are empty **before seven**, and the light comes in from the side. After that the whole city seems to walk up the same hill.\n\n"
+                ),
+                1 => format!(
+                    "> [!{id}] {name}\n> - Take the first train\n> - Bring *cash* for the market\n\n"
+                ),
+                _ => format!("> [!{id}] Keep the last evening free\n\n"),
+            }
+        }
+        self.edit = TextEdit::new(text);
+        self.edit.set_caret(20)
     }
     /// A sample page with a picture in it, and the cursor on the picture.
     fn demo_picture(&mut self, md: &str) {
@@ -912,7 +933,9 @@ impl Rail {
 /// close button takes the dot's place under the pointer. The open one always shows its own.
 fn tab(s: &State, i: usize, on: bool, most: f32, rail: Rail) -> El {
     let Rail { k, p } = rail;
-    let name = s.tab_note(i).title.clone();
+    let note = s.tab_note(i);
+    // By its note, not its place: when another one closes, this one is still itself.
+    let (id, name) = (note.id.clone(), note.title.clone());
     let dirty = s.dirty.is_some() && s.current.is_some() && i == s.tab;
     let (show, close) = (format!("tab:{i}"), format!("close-tab:{i}"));
     let gone = close.clone();
@@ -930,7 +953,7 @@ fn tab(s: &State, i: usize, on: bool, most: f32, rail: Rail) -> El {
     }
     slot = slot.child(
         row()
-            .key(format!("shut-{i}"))
+            .key(format!("shut-{id}"))
             .role("button")
             .label(format!("Close {name}"))
             .absolute(0., 0.)
@@ -944,7 +967,8 @@ fn tab(s: &State, i: usize, on: bool, most: f32, rail: Rail) -> El {
     );
     let mut cell = rail
         .cell()
-        .key(format!("tab-{i}"))
+        .key(format!("tab-{id}"))
+        .frame_motion(panes::glide())
         .role("tab")
         .label(name.clone())
         .max_w(most)
@@ -969,7 +993,8 @@ fn tab(s: &State, i: usize, on: bool, most: f32, rail: Rail) -> El {
         label(
             &name,
             12.5 * k,
-            if on { 540. } else { 450. },
+            // Open or not it is as wide, so its neighbours stay where they are.
+            500.,
             if on { p.ink } else { p.body.alpha(0.82) },
         )
         // A short name still leaves the button at the end.
@@ -1049,7 +1074,10 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
         let fit = ((room / (112. * k)) as usize).clamp(1, count);
         let room = if count > fit { room - 34. * k } else { room };
         let most = (room / fit as f32 - 2. * k).clamp(68. * k, 200. * k);
-        let from = (s.tab + 1).saturating_sub(fit).min(count - fit);
+        // The ones on show stay on show. The strip only moves to bring in the open one.
+        let from = s.strip.get().clamp((s.tab + 1).saturating_sub(fit), s.tab);
+        let from = from.min(count - fit);
+        s.strip.set(from);
         let mut strip = row()
             .key("tabs")
             .role("tablist")
@@ -1073,6 +1101,7 @@ fn toolbar(s: &State, p: Palette, w: f32, h: f32) -> El {
     if editor {
         left = left.child(
             rail.tool(&PLUS, "bar-new", "New note  ⌘N")
+                .frame_motion(panes::glide())
                 .on_press(|s: &mut State| s.act("new")),
         )
     }
@@ -1444,6 +1473,39 @@ pub fn spec() -> AppSpec<State> {
             ("cropped", |s| {
                 *s = State::demo();
                 s.demo_picture("![Moon|420](moon.jpg#xywh=percent:18,10,56,74)")
+            }),
+            // Pictures among the items of lists, and one that is dimmed.
+            ("picture-list", |s| {
+                *s = State::demo();
+                s.demo_picture("- The first bridge\n![Moon|260](moon.jpg)\n- ![Moon|200](moon.jpg#align=left&dim=40)\n- The last one\n  1. ![Moon|120](moon.jpg)\n\nWords right over it\n![Moon|200](moon.jpg)\nand right under it.")
+            }),
+            ("blocks", |s| {
+                *s = State::demo();
+                s.demo_blocks(&["idea", "warning", "key", "travel", "todo", "dream"])
+            }),
+            ("blocks-read", |s| {
+                *s = State::demo();
+                s.demo_blocks(&["food", "goal", "music", "quote", "garden", "party"]);
+                s.reading = true
+            }),
+            ("blocks-light", |s| {
+                *s = State::demo();
+                s.settings.theme = "hush-light".into();
+                s.apply_theme();
+                s.demo_blocks(&["tip", "decision", "deadline", "example", "health", "book"])
+            }),
+            ("block-picker", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.pick = 6;
+                s.panel = "blocks".into()
+            }),
+            // Cropping while it is large.
+            ("cropping-large", |s| {
+                *s = State::demo();
+                s.demo_picture("![Moon over the river|420](moon.jpg)");
+                s.enlarge(s.edit.focus);
+                s.begin_crop(s.edit.focus)
             }),
             // Three pictures in two rows, one of them turned.
             ("row", |s| {

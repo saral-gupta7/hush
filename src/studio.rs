@@ -816,6 +816,7 @@ impl State {
         }
     }
     fn leave_view(&mut self) {
+        self.cropping = None;
         if let Some(at) = self.viewing.take()
             && !self.reading
         {
@@ -854,8 +855,11 @@ impl State {
             (_, "n") => self.view_step(1.),
             (_, "p") => self.view_step(-1.),
             (_, "s") => self.save_picture(at, tx),
-            (_, key @ ("r" | "f" | "m" | "y" | "c" | "b" | "t")) => {
-                if matches!(key, "c" | "t") {
+            (_, "d") => {
+                self.picture_do("D", at, tx);
+            }
+            (_, key @ ("r" | "f" | "m" | "y" | "c" | "b" | "t" | "D")) => {
+                if key == "t" {
                     self.leave_view()
                 }
                 self.picture_do(key, at, tx);
@@ -1658,6 +1662,8 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         .modal_tx(true, |s: &mut State, tx| {
             if s.marking.is_some() {
                 s.leave_marks(tx)
+            } else if s.cropping.is_some() {
+                s.end_crop(false, tx)
             } else {
                 s.leave_view()
             }
@@ -1665,7 +1671,11 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         .backdrop_blur(BackdropBlur::new(24.))
         .fill(black.alpha(0.93))
         .transition(Transition::opacity());
-    let mut sheet = if s.marking.is_some() {
+    let cut = s.cropping.filter(|c| c.at == at);
+    let mut sheet = if cut.is_some() {
+        // A press beside the frame isn't the end of it.
+        sheet.on_press(|_: &mut State| {})
+    } else if s.marking.is_some() {
         sheet.on_press(|s: &mut State| {
             if let Some(m) = &mut s.marking {
                 m.choose(None)
@@ -1682,7 +1692,13 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         },
     };
     let (pw, ph) = ((w - PAD.0 * 2.).max(80.), (h - PAD.1 - PAD.2).max(80.));
-    if let Some(px) = &px {
+    if let (Some(px), Some(mut c)) = (&px, cut) {
+        let (x, y) = pictures::shape(px, None, c.pose);
+        let k = (pw / x).min(ph / y).min(3.);
+        c.size = (x * k, y * k);
+        let left = ((w - x * k) * 0.5, PAD.1 + (ph - y * k) * 0.5);
+        sheet = sheet.child(pictures::cropper(c, px).absolute(left.0, left.1))
+    } else if let Some(px) = &px {
         let (x, y) = pictures::shape(px, e.crop, e.pose);
         // A small one isn't blown up until it is only squares.
         let k = (pw / x).min(ph / y).min(3.);
@@ -1692,10 +1708,16 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
             .absolute((w - size.0) * 0.5, PAD.1 + (ph - size.1) * 0.5)
             .size(size.0, size.1)
             .label(e.alt.clone())
-            .child(if s.edge_of(&e) && s.marking.is_none() {
-                pictures::ringed(show(px, e.crop, e.pose, size), size, white.alpha(0.4))
-            } else {
+            .child(if s.marking.is_some() {
                 show(px, e.crop, e.pose, size)
+            } else if s.edge_of(&e) {
+                pictures::ringed(
+                    show(px, e.crop, s.pose_of(&e), size),
+                    size,
+                    white.alpha(0.4),
+                )
+            } else {
+                show(px, e.crop, s.pose_of(&e), size)
             });
         if let Some(m) = &s.marking {
             let mut over = el().absolute(0., 0.).size(size.0, size.1).clip_rounded(6.);
@@ -1770,7 +1792,20 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
         .size(w, PAD.2)
         .gap(2.)
         .center();
-    if let Some(m) = &s.marking {
+    if cut.is_some() {
+        for (id, what, key, on) in [
+            ("crop-done", "Crop", "↵", true),
+            ("crop-whole", "Whole", "0", false),
+            ("crop-cancel", "Cancel", "esc", false),
+        ] {
+            foot = foot.child(cell(id.into(), None, what, key, on, true).on_press(
+                move |s: &mut State, tx: &mut Tx| match id {
+                    "crop-whole" => s.crop_whole(),
+                    _ => s.end_crop(id == "crop-done", tx),
+                },
+            ))
+        }
+    } else if let Some(m) = &s.marking {
         let named = w > 980.;
         let tools: [(&'static Icon, &str); 6] = [
             (&ARROW, "Arrow"),
@@ -1839,13 +1874,14 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
                     .on_press(|s: &mut State, tx: &mut Tx| s.end_marks(false, tx)),
             )
     } else {
-        let named = w > 760.;
-        let all: [(&'static Icon, &str, &'static str); 7] = [
+        let named = w > 860.;
+        let all: [(&'static Icon, &str, &'static str); 8] = [
             (&QUOTE, "Caption", "t"),
             (&TURN, "Rotate", "r"),
             (&FLIP, "Flip", "f"),
             (&CROP, "Crop", "c"),
             (&PENCIL, "Mark up", "m"),
+            (&DIM, "Dim", "d"),
             (&COPY, "Copy", "y"),
             (&SAVE, "Save", "s"),
         ];
@@ -1867,7 +1903,7 @@ pub fn view(s: &State, root: El, w: f32, h: f32) -> El {
                 .on_press(|s: &mut State| s.leave_view()),
         )
     }
-    if all.len() > 1 && s.marking.is_none() {
+    if all.len() > 1 && s.marking.is_none() && cut.is_none() {
         for (id, x, by) in [("large-prev", 10., -1.), ("large-next", w - 46., 1.)] {
             let mut sign = icon(&BACK, 16.).color(white.alpha(0.7));
             if by > 0. {

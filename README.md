@@ -15,6 +15,7 @@ Your notes stay as plain files in a folder you choose. There is no account, and 
 - **Write.** Markdown is drawn as you type, tables included, and the file stays plain Markdown. ⇧⌘I puts an untidy note in order.
 - **Hush.** Keep typing and everything but your words fades. ⌘. leaves only the page until you press it again.
 - **Pictures.** Size, crop, turn, write and draw on them, set them side by side, or see one across the window. Your file is never changed.
+- **Blocks.** ⇧⌘E puts what matters in a panel with a colour and a small drawing. There are thirty-six kinds, from Idea and Warning to Recipe and Travel.
 - **Split.** ⌘D opens a page beside this one and asks which note it should hold, up to six. Drag the line between two to size them. `F` fills the window with one and puts them back.
 - **Fold.** `z` closes a heading or a list item over what is under it, and `za` does all of them.
 - **Colour.** Give headings a band across the page, and bold and italics a colour, from fourteen that suit the theme you are in.
@@ -83,7 +84,7 @@ Every painting is original and drawn by the scripts in `Scripts/art`.
 
 ## Shortcuts
 
-Press ⌘/ in the app for the full list, written with your system’s keys.
+Press `?` in Normal mode, on home or while reading, or ⌘/ anywhere, for the full list, written with your system’s keys.
 
 On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ctrl keys Vim already uses, such as Ctrl+D and Ctrl+O, stay Vim’s, so Alt does these instead: Alt+D and Alt+Shift+D split, Alt+O opens a note in this tab, Alt+B is bold, Alt with an arrow moves between panes, and Alt with `=`, `−` or `0` sizes the text.
 
@@ -110,6 +111,7 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | ⇧⌘B | Change, size or remove this note’s banner |
 | ⇧⌘L | Headings in this note |
 | ⇧⌘C | Copy the block of code |
+| ⇧⌘E | Insert a block |
 | ⌘Y | Enlarge the picture |
 | ⇧⌘S | Share the note as a picture |
 | `z` / `za` | Fold what the cursor is in / everything, and back |
@@ -136,7 +138,7 @@ On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n`
 
 ## Your own keys
 
-In Settings, under Keymaps, choose New keymap. Press the keys, then type a few letters of what they should do: a command, a note, a theme, some text, or other keys. The new one is at the top of the shortcuts, on ⌘/.
+In Settings, under Keymaps, choose New keymap. Press the keys, then type a few letters of what they should do: a command, a note, a theme, some text, or other keys. The new one is at the top of the shortcuts, on `?`.
 
 The same keymaps are lines of Lua in `~/.config/hush/keymaps.lua`, or `%APPDATA%\Hush\keymaps.lua` on Windows. Hush reads the file again when you save it.
 
@@ -186,15 +188,16 @@ The modes are `n` Normal, `v` Visual, `i` typing, `h` home and `*` anywhere. `<D
 
 | Key | | Or |
 | --- | --- | --- |
-| Space | See it across the window. ← and → go to the next one, Escape closes | Click it, or ⌘Y |
+| Return or Space | See it across the window. ← and → go to the next one, Escape closes | Click it, or ⌘Y |
 | `+` `-` `=` | Larger, smaller, its usual size | Drag any corner; double-click one for the usual size |
-| `c` | Crop: arrows move the frame, ⇧ with an arrow sizes it | The first button in its corner |
+| `c` | Crop it where you see it, on the page or across the window: arrows move the frame, ⇧ with an arrow sizes it | The first button in its corner |
 | `r` `f` | Rotate, flip | |
 | `<` `>` | To the left, centre or right | Drag it sideways |
 | `J` `K` | Put the next picture beside it, or give it its own line | Drag it onto another; drag the gap to change the split |
 | `h` `j` `k` `l` | Along a row, and off its ends to the rest of the note | |
-| `t` or Return | Write a caption under it | The last button, or click the caption |
+| `t` | Write a caption under it | The last button, or click the caption |
 | `b` | A thin line around it, or none | |
+| `D` | Dim it in three steps, then back | |
 | `m` | Mark it up | The second button |
 | `y` or ⌘C | Copy it as it is shown | |
 | `x` | Remove it | |
@@ -203,9 +206,13 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **Captions and borders.** A caption stands under its picture, small and centred, and wraps with it. Return keeps what you typed, Escape drops it, and an empty one goes away. *Picture borders* in Settings → Writing puts a thin line around every picture, and `b` still decides for one. The link behind a picture is never shown while you write; *Show the picture’s text* in ⇧⌘P brings it up when you want to edit it by hand.
 
+**Dimming.** A picture with a white background can be too bright on a dark page. `D` takes one down by 20, 40 or 60 percent, never further, so it can always be made out. *Dim pictures* in Settings → Writing does it for all of them, and `D` still decides for one.
+
 **Marking up.** Each tool answers to its first letter, only while you are marking up: `a` arrow, `r` rectangle, `h` highlight, `b` blur, `t` text and `p` pen. After `t`, type and press Return; ⇧Return starts a new line, and `i`, or a click with the text tool, changes the words later. `c` opens the colours: `1` to `5` for the usual ones, the arrows for any other, or `#` and a hex code. `w` opens five widths for arrows, rectangles and the pen, and `[` `]` go thinner and thicker without it. Colour and width change the mark you picked and stay for the next ones. The arrow keys move what you picked, ⇧ with an arrow sizes it, Tab picks the next, `x` removes it and `u` undoes. Or choose a tool and drag. Return saves the whole thing as a new picture beside the original, such as `photo-marked.png`, and shows that one. Mark it again later and the marks are still separate. A blur is an average of what was under it, so the detail isn’t in the new file. It is still in the original.
 
-**How it is written.** A crop is `photo.png#xywh=percent:10,0,50,50`, and a turn adds `&rotate=90`. A border is `#align=left&border=1`. A caption is the link’s title, `![](photo.png "By the river")`, or `![[photo.png|By the river]]`. Pictures in a row are on one line of the note. Other apps show the whole picture.
+**How it is written.** A crop is `photo.png#xywh=percent:10,0,50,50`, and a turn adds `&rotate=90`. A border is `#align=left&border=1`, and dimming is `#align=left&dim=40`. A caption is the link’s title, `![](photo.png "By the river")`, or `![[photo.png|By the river]]`. Pictures in a row are on one line of the note. Other apps show the whole picture.
+
+**Blocks.** ⇧⌘E opens the kinds with their colours and drawings. Type a few letters or use the arrows, and Return puts it in. With lines selected they go inside it, and with the cursor in a block its kind changes; pressing its sign does that too. In the file it is a callout, `> [!idea] A title`, which Obsidian and GitHub also read, and Obsidian’s own names, such as `bug` and `abstract`, work here.
 
 **Formatting.** ⇧⌘I, or `:format`, puts the note in order: even indents, one kind of bullet, numbers that count, a blank line around headings, and tables in straight columns. What it says stays as it was, code and front matter are left alone, and `u` or ⌘Z takes it back. To have it done each time you save with ⌘S or leave a note you changed, turn on *Format on save* in Settings → Writing. It is off to begin with.
 
@@ -235,7 +242,7 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **When you ask.** ⇧⌘P also has *Headings in this note* (⇧⌘L), *Notes that link here* and *Today’s note*, which goes into a Journal or Daily folder if you have one.
 
-**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and keeps the name you give it, or takes one from its first line if you gave none. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`.
+**Files.** Hush shows `.md` and `.markdown` files only, and skips hidden files, symlinks and attachment folders. A new note goes into the folder you are looking at and keeps the name you give it, or takes one from its first line if you gave none. To rename a note, click its title and type; Return saves the new name and Escape keeps the old one. Pasted and dropped images go into `attachments/`. One put into a list or a heading takes the line below, so the bullet keeps its words.
 
 **Saving** is automatic. If a file changed on disk while you were editing, Hush keeps your text and offers to save a copy. If an open note is deleted elsewhere, it offers to restore it.
 
@@ -248,7 +255,7 @@ If your notes folder goes missing, for example because a drive isn’t connected
 <details>
 <summary><b>Markdown</b></summary>
 
-Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and callouts such as `> [!TIP]` are drawn as you type. An opening `# Title` is set large at the top of the page. Marks come back when the cursor touches them. Return continues a list, and Return on an empty item ends it. Tables are set in columns, with the alignment their second line asks for, and turn back to text when the cursor is in them.
+Headings, emphasis, highlights, links, wiki links, tags, quotes, code, front matter and [blocks](#guide) are drawn as you type. An opening `# Title` is set large at the top of the page. Marks come back when the cursor touches them. Return continues a list, and Return on an empty item ends it. Tables are set in columns, with the alignment their second line asks for, and turn back to text when the cursor is in them.
 
 </details>
 
@@ -300,7 +307,7 @@ A build with the `scenes` feature can also draw any screen to a file without ope
 cargo run --locked --features scenes -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `markup-ink`, `markup-width`, `captions`, `captions-read`, `captions-share`, `headings`, `folder-search`, `code`, `here`, `launch`, `tables`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `markup-ink`, `markup-width`, `captions`, `captions-read`, `captions-share`, `picture-list`, `cropping-large`, `blocks`, `blocks-read`, `blocks-light`, `block-picker`, `headings`, `folder-search`, `code`, `here`, `launch`, `tables`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 <details>
 <summary><b>Where things are</b></summary>
@@ -323,6 +330,7 @@ Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `edi
 | `src/lists.rs` | Headings, links, today's note and empty folders |
 | `src/editor.rs`, `src/tables.rs`, `src/vim.rs` | Markdown drawing, tables and Vim |
 | `src/keymap.rs`, `src/binds.rs` | Your own keys: the Lua file, and the windows in Settings |
+| `src/blocks.rs`, `src/kinds.rs` | Blocks, and their kinds, colours and drawings |
 | `src/tidy.rs` | The formatter |
 | `src/finder.rs`, `src/panels.rs` | Finder, settings, pickers and dialogs |
 | `src/welcome.rs` | First run and the missing-folder page |

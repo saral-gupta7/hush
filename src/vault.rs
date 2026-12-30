@@ -38,6 +38,8 @@ pub struct Settings {
     pub relative: bool,
     /// A thin line around every picture that doesn't say otherwise.
     pub borders: bool,
+    /// How much light is taken from every picture that doesn't say otherwise, in hundredths.
+    pub dim: u8,
     /// Colours by their names in `tones::TONES`: the band behind headings, and the words in bold and italics.
     pub head_tone: String,
     pub bold_tone: String,
@@ -111,6 +113,7 @@ impl Default for Settings {
             lines: false,
             relative: false,
             borders: false,
+            dim: 0,
             head_tone: "none".into(),
             bold_tone: "none".into(),
             italic_tone: "none".into(),

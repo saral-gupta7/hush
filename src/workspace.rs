@@ -14,6 +14,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
     s.wake = Some(wake);
     s.settings = Settings::load();
     s.settings.size = s.settings.size.clamp(11., 28.);
+    s.settings.dim = s.settings.dim.min(pictures::DARKEST);
     s.settings.width = s.settings.width.clamp(540., 940.);
     // Two that used to come with the app. Code keeps a face of its own.
     if ["Geist Mono", "Paper Mono"].contains(&s.settings.font.as_str()) {
@@ -350,18 +351,18 @@ fn excerpt(content: &str, m: std::ops::Range<usize>) -> (String, Vec<[usize; 2]>
     )
 }
 /// Several words that are all in a note, though not next to each other: the line with the first.
-fn scattered(content: &str, q: &str) -> Option<(String, Vec<[usize; 2]>)> {
-    let mut words = q.split_whitespace().filter_map(|w| {
-        regex::RegexBuilder::new(&regex::escape(w))
-            .case_insensitive(true)
-            .build()
-            .ok()
-    });
-    let first = inside(content, &words.next()?)?;
-    let mut rest = words.peekable();
-    rest.peek()?;
-    rest.all(|re| inside(content, &re).is_some())
-        .then_some(first)
+fn scattered(content: &str, words: &[regex::Regex]) -> Option<(String, Vec<[usize; 2]>)> {
+    let [first, rest @ ..] = words else {
+        return None;
+    };
+    // The cheap question first. One word was looked for already.
+    if rest.is_empty() || !words.iter().all(|re| re.is_match(content)) {
+        return None;
+    }
+    let found = inside(content, first)?;
+    rest.iter()
+        .all(|re| inside(content, re).is_some())
+        .then_some(found)
 }
 pub const COMMANDS: &[(&str, &str)] = &[
     ("home", "Home"),
@@ -401,6 +402,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("only-tab", "Close other tabs"),
     ("next-tab", "Next tab"),
     ("prev-tab", "Previous tab"),
+    ("blocks", "Insert a block"),
     ("checkbox", "Turn line into a checkbox"),
     ("task", "Tick the checkbox"),
     ("save", "Save now"),
@@ -424,6 +426,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("caption", "Caption the picture"),
     ("border", "Border around the picture"),
     ("borders", "Toggle borders around all pictures"),
+    ("dim", "Dim the picture"),
     ("picture-text", "Show the picture’s text"),
     ("copy-picture", "Copy the picture as shown"),
     ("save-picture", "Save the picture as shown"),
@@ -618,14 +621,19 @@ impl State {
                 .collect()
         } else {
             let mut found = Vec::new();
+            let plain = |words: &str| {
+                regex::RegexBuilder::new(&regex::escape(words))
+                    .case_insensitive(true)
+                    .build()
+                    .ok()
+            };
             let text = (self.deep && q.chars().count() > 1)
-                .then(|| {
-                    regex::RegexBuilder::new(&regex::escape(&q))
-                        .case_insensitive(true)
-                        .build()
-                        .ok()
-                })
+                .then(|| plain(&q))
                 .flatten();
+            let words: Vec<_> = match text {
+                Some(_) => q.split_whitespace().filter_map(plain).collect(),
+                None => vec![],
+            };
             for n in &self.library.notes {
                 if here && !away && Some(&n.id) == mine.as_ref() {
                     continue;
@@ -655,7 +663,7 @@ impl State {
                     // Names answer to letters in order. When text counts too, they have to hold the
                     // words themselves, or stray letters would bury the notes that do.
                     line = text.as_ref().and_then(|re| {
-                        inside(&n.content, re).or_else(|| scattered(&n.content, &q))
+                        inside(&n.content, re).or_else(|| scattered(&n.content, &words))
                     });
                     let title = n.title.to_lowercase();
                     let named = text.is_none() || q.split_whitespace().all(|w| title.contains(w));
@@ -960,11 +968,6 @@ impl State {
         self.current = Some(t.note.clone());
         self.vim.reset(self.settings.vim);
         self.vim.leave_note();
-        self.named.set(
-            self.current
-                .as_ref()
-                .is_some_and(|n| heads(n, &self.edit.text)),
-        );
         self.reset_title();
         self.raw = None;
         self.cropping = None;
@@ -1057,22 +1060,6 @@ impl State {
             _ => &self.tabs[i].note,
         }
     }
-    /// Whether the open note's top heading is its name, so that the name isn't said twice. While that
-    /// heading is being written nothing moves: it is looked at again once the cursor has left it.
-    pub fn headed(&self) -> bool {
-        let Some(n) = &self.current else {
-            return false;
-        };
-        let src = &self.edit.text;
-        let first = src.find('\n').unwrap_or(src.len());
-        if !src.starts_with("# ") {
-            self.named.set(false)
-        } else if self.reading || self.edit.focus > first {
-            self.named
-                .set(self.auto.as_ref() == Some(&n.id) || heads(n, src))
-        }
-        self.named.get()
-    }
     /// Whether the header shows the file name, because the top heading doesn't.
     pub fn named_by_file(&self) -> bool {
         self.model.page == "editor" && !self.reading
@@ -1153,7 +1140,7 @@ impl State {
                 "all" if self.finding => Some("home-query"),
                 _ => None,
             },
-            "theme" | "font" => Some("pick-query"),
+            "theme" | "font" | "blocks" => Some("pick-query"),
             "capture" => Some("capture"),
             "rename" | "new-note" | "new-folder" | "folder" | "keymaps" | "keymap" => {
                 Some("prompt")
@@ -1491,6 +1478,8 @@ impl State {
                 }
             }
             "today" => self.today(tx)?,
+            "blocks" => self.open_blocks(tx),
+            "block" => self.insert_block(id, tx),
             "outline" | "links" => self.open_list(cmd, tx),
             "goto" => {
                 self.panel.clear();
@@ -1547,6 +1536,11 @@ impl State {
             }
             "borders" => {
                 self.settings.borders = !self.settings.borders;
+                self.persist()
+            }
+            "dim-all" => {
+                let now = self.settings.dim as i32 + if id == "-1" { -10 } else { 10 };
+                self.settings.dim = now.clamp(0, pictures::DARKEST as i32) as u8;
                 self.persist()
             }
             "relative" => {
@@ -1607,8 +1601,8 @@ impl State {
                 self.panel.clear();
                 self.enlarge_near(tx)
             }
-            "rotate" | "flip" | "markup" | "caption" | "border" | "picture-text" | "join"
-            | "part" | "copy-picture" | "save-picture" | "align-left" | "align-center"
+            "rotate" | "flip" | "markup" | "caption" | "border" | "dim" | "picture-text"
+            | "join" | "part" | "copy-picture" | "save-picture" | "align-left" | "align-center"
             | "align-right"
                 if self.model.page == "editor" =>
             {
@@ -1634,6 +1628,7 @@ impl State {
                             "markup" => "m",
                             "caption" => "t",
                             "border" => "b",
+                            "dim" => "D",
                             "join" => "J",
                             "part" => "K",
                             _ => "y",
@@ -2542,9 +2537,8 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         match row {
             "theme" | "themes" => s.cycle_theme(side),
             "font" => s.cycle_font(side),
-            "jot-to" | "edge" | "clear" | "indent" | "head-tone" | "bold-tone" | "italic-tone" => {
-                s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 }))
-            }
+            "jot-to" | "edge" | "clear" | "indent" | "dim-all" | "head-tone" | "bold-tone"
+            | "italic-tone" => s.act(&format!("{row}:{}", if side > 0 { 1 } else { -1 })),
             "size" => s.act(if side > 0 { "larger" } else { "smaller" }),
             "zoom" => s.act(if side > 0 { "zoom-in" } else { "zoom-out" }),
             _ => return false,
@@ -2553,7 +2547,7 @@ fn settings_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if e.key == Key::Enter || text_key(e) == Some(" ") {
         match row {
-            "themes" | "size" | "zoom" | "clear" | "indent" => {}
+            "themes" | "size" | "zoom" | "clear" | "indent" | "dim-all" => {}
             // Return opens the folder dialog; the arrows go through the vault's own folders.
             "jot-to" => s.act("jot-pick"),
             _ => s.act(row),
@@ -2617,6 +2611,7 @@ fn easy_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "l" | "o" => s.act("open"),
         "p" => s.act("pinNote"),
         "q" => s.act(if s.finding { "unfind" } else { "close" }),
+        "?" => s.act("keys"),
         "i" | "a" | "A" | "I" | "/" => s.easy = false,
         _ => {}
     }
@@ -2732,6 +2727,7 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "new-note" | "new-folder" => return s.place_key(e, tx),
         "outline" | "links" => return list_keys(s, e, tx),
         "banner" => return s.banner_key(e, tx),
+        "blocks" => return s.blocks_key(e, tx),
         "share" => return s.share_key(e, tx),
         "delete" | "gone" if *key == Key::Enter || text_key(e) == Some("y") => {
             s.act(if s.panel == "delete" {
@@ -2820,6 +2816,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "copy-code"
     } else if e.is_command('i') && shift && editor {
         "format"
+    } else if e.is_command('e') && shift && editor {
+        "blocks"
     } else if e.is_command('y') && editor {
         "view"
     } else if e.is_command('w') && editor {
@@ -2934,6 +2932,8 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         }
     } else if editor && *key == Key::Escape && s.reading {
         "reading"
+    } else if editor && s.reading && text_key(e) == Some("?") {
+        "keys"
     } else {
         ""
     };
