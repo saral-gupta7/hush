@@ -250,3 +250,15 @@ pub static DOWN: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></g>"#,
 };
+/// Less light.
+pub static DIM: Icon = Icon {
+    name: "hush-dim",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 8a4 4 0 0 1 0 8Z" fill="currentColor"/><path d="M12 3v1.500M12 19.500V21M3 12h1.500M19.500 12H21M5.600 5.600l1.100 1.100M17.300 17.300l1.100 1.100M18.400 5.600l-1.100 1.100M6.700 17.300l-1.100 1.100"/></g>"#,
+};
+/// A panel with words in it.
+pub static BLOCK: Icon = Icon {
+    name: "hush-block",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="3.500" y="5" width="17" height="14" rx="3"/><circle cx="8" cy="9.500" r="1"/><path d="M11.500 9.500H16M7.500 14.500H14"/></g>"#,
+};

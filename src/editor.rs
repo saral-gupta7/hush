@@ -43,6 +43,19 @@ pub fn image_data(path: &Path) -> std::io::Result<Vec<u8>> {
     }
     fs::read(path)
 }
+/// Write a picture at the cursor. In a list or a heading it goes on a line of its own under the item, which
+/// keeps its mark and its words.
+pub fn put_picture(ed: &mut TextEdit, md: &str) {
+    let (lo, hi) = ed.range();
+    let (a, b) = line_at(&ed.text, lo);
+    let line = &ed.text[a..b];
+    if lo == hi && !fenced(&ed.text, a) && (item(line) || level(line).is_some()) {
+        ed.set_caret(b);
+        ed.insert(&format!("\n{md}"))
+    } else {
+        ed.insert(md)
+    }
+}
 impl State {
     fn attach(&mut self, data: &[u8], ext: &str, tx: &mut Tx) {
         if self.demo {
@@ -51,7 +64,7 @@ impl State {
         let Some(n) = &self.current else { return };
         match vault::attach(&self.settings.root, &n.id, data, ext) {
             Ok(md) => {
-                self.edit.insert(&md);
+                put_picture(&mut self.edit, &md);
                 self.changed(tx);
                 self.load_images()
             }
@@ -91,6 +104,8 @@ struct Styles {
     embeds: Vec<Range<usize>>,
     /// Blocks of code: their first line, and what is in them.
     codes: Vec<(Range<usize>, Range<usize>)>,
+    /// Quotes with a kind, which have a panel and a sign.
+    blocks: Vec<blocks::Spot>,
     /// Tables, from their first line to the end of their last.
     tables: Vec<Range<usize>>,
     /// How far in each line stands, and the rows it wraps to.
@@ -104,19 +119,52 @@ struct Wash {
     scale: f32,
     weight: f32,
 }
+/// Something that hangs in a text: under the line that this place is in, or among its words.
+struct Hung {
+    at: usize,
+    how: Hold,
+    what: El,
+}
+enum Hold {
+    Under(f32),
+    Among(rune::InlineBox),
+}
+impl Hung {
+    fn under(at: usize, tall: f32, what: El) -> Self {
+        let how = Hold::Under(tall);
+        Self { at, how, what }
+    }
+    fn among(at: usize, slot: rune::InlineBox, what: El) -> Self {
+        let how = Hold::Among(slot);
+        Self { at, how, what }
+    }
+    /// It takes no room, but what is in it can be drawn anywhere around it.
+    fn point(at: usize, what: El) -> Self {
+        let slot = rune::InlineBox::new(0.01, 1.).align(rune::InlineAlign::Baseline);
+        Self::among(at, slot, what)
+    }
+}
+/// Hang everything in a text. A field takes all of it before its colours and hidden marks: it sets the whole
+/// text again for each thing it is given, and does that quickly only while there is nothing else.
+fn hang(body: El, all: Vec<Hung>) -> El {
+    all.into_iter().fold(body, |body, h| match h.how {
+        Hold::Under(tall) => body.line_widget(h.at, tall, h.what),
+        Hold::Among(slot) => body.inline(h.at, slot, h.what),
+    })
+}
 /// How far down its row a line of words stands.
 const REST: f32 = 0.72;
 /// Colour that is strongest where a heading begins and gone before its line ends. Behind every row it
 /// wraps to it is one piece. A field and a page being read hold it in different ways.
 fn washed(
-    mut body: El,
+    out: &mut Vec<Hung>,
     washes: &[Wash],
     src: &str,
     (size, width): (f32, f32),
     // The cursor, in a field. Its line shows the marks as well.
     at: Option<usize>,
     p: Palette,
-) -> El {
+) {
     for w in washes {
         // Measured the way it is set: as large words in the text's own face.
         let face = font(size, 400.).lh(size * 1.6);
@@ -155,14 +203,12 @@ fn washed(
                     fade.map(|(at, k)| (at, w.tone.alpha(w.tone.a * k))),
                 )
         };
-        body = if at.is_some() {
-            body.line_widget(w.from, 0.01, el().child(paint(-line)))
+        out.push(if at.is_some() {
+            Hung::under(w.from, 0.01, el().child(paint(-line)))
         } else {
-            let slot = rune::InlineBox::new(0.01, 1.).align(rune::InlineAlign::Baseline);
-            body.inline(w.words.start, slot, el().child(paint(1. - line * REST)))
-        }
+            Hung::point(w.words.start, el().child(paint(1. - line * REST)))
+        })
     }
-    body
 }
 /// A line through a range, in a colour of its own if it has one.
 pub type Strike = (usize, usize, Option<Color>);
@@ -197,27 +243,6 @@ pub fn cell(src: &str, p: Palette) -> (String, Vec<Span>, Vec<Strike>) {
     let strikes = md.strikes.into_iter().map(|(a, b, c)| (to[a], to[b], c));
     (words, spans, strikes.collect())
 }
-/// Obsidian callout colours, softened toward the theme.
-fn callout_color(kind: &str, p: Palette) -> Color {
-    let base = match kind {
-        "note" | "info" | "todo" => "#7aa2f7",
-        "tip" | "hint" | "important" => "#4fc4b6",
-        "success" | "check" | "done" => "#86c27a",
-        "question" | "help" | "faq" => "#e2bd5f",
-        "warning" | "caution" | "attention" => "#e9995a",
-        "failure" | "fail" | "missing" | "danger" | "error" | "bug" => "#e5707a",
-        "example" => "#b49af0",
-        "abstract" | "summary" | "tldr" => "#5cbfd6",
-        "quote" | "cite" => return p.soft,
-        _ => return p.accent,
-    };
-    let c = hex(base).unwrap();
-    if p.light {
-        c.mix(p.ink, 0.38)
-    } else {
-        c.mix(p.body, 0.12)
-    }
-}
 #[cfg(test)]
 pub fn styles_for_test(
     src: &str,
@@ -239,13 +264,13 @@ pub fn bands_for_test(src: &str, p: Palette) -> usize {
 }
 /// How far the band behind a heading stands out past its words.
 pub const BAND: f32 = 12.;
-/// The panel behind a callout.
+/// The panel behind a block.
 fn panel(from: usize, to: usize, c: Color) -> rune::LineFill {
     rune::LineFill::new(from, to)
-        .bg(c.alpha(0.1))
-        .radius(6.)
-        .outset_x(12.)
-        .outset_y(5.)
+        .bg(c.alpha(0.09))
+        .radius(9.)
+        .outset_x(14.)
+        .outset_y(9.)
 }
 fn heading_scale(level: usize) -> f32 {
     [1.55, 1.32, 1.16, 1.06, 1., 1.][level.clamp(1, 6) - 1]
@@ -433,61 +458,43 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
         }
         // Block quotes and callouts.
         let mut body = a + indent;
-        if trimmed.starts_with('>') {
-            let mut rest = trimmed;
-            while let Some(r) = rest.strip_prefix('>') {
-                rest = r.strip_prefix(' ').unwrap_or(r);
-            }
-            body = b - rest.len();
-            if !show {
-                out.hidden.push(a..body)
-            } else {
-                out.spans.push(Span::new(a, body).color(p.soft.alpha(0.6)))
-            }
-            if rest.starts_with("[!")
-                && let Some(close) = rest.find(']')
-            {
-                let kind = rest[2..close].to_lowercase();
-                let c = callout_color(&kind, p);
+        if let Some(q) = blocks::quoted(line) {
+            // Its marks never show, so a line is as wide with the cursor in it as without.
+            body = a + q.body;
+            out.hidden.push(a..body);
+            if let Some((name, after)) = q.head {
+                let name = a + name.start..a + name.end;
+                let after = a + after;
+                let kind = blocks::find(&source[name.clone()]);
+                let c = blocks::tone(kind, p);
+                out.hidden.push(body..body + 2);
+                out.hidden.push(name.end..after);
+                // A titled block shows its title; an untitled one shows its kind.
+                let titled = !source[after..b].trim().is_empty();
+                let words = if titled {
+                    out.hidden.push(name.clone());
+                    after..b
+                } else {
+                    name.clone()
+                };
+                out.spans
+                    .push(Span::new(words.start, words.end).weight(560.).color(c));
+                out.blocks.push(blocks::Spot {
+                    from: a,
+                    words: words.start,
+                    kind,
+                });
                 callout = Some((c, a));
-                let label = body + 2..body + close;
-                let mut after = body + close + 1;
-                if source[after..b].starts_with(['-', '+']) {
-                    after += 1
-                }
-                if source[after..b].starts_with(' ') {
-                    after += 1
-                }
-                if show {
-                    out.spans
-                        .push(Span::new(body, body + 2).color(p.soft.alpha(0.6)));
-                    out.spans
-                        .push(Span::new(label.end, after).color(p.soft.alpha(0.6)));
-                } else {
-                    out.hidden.push(body..body + 2);
-                    out.hidden.push(label.end..after);
-                }
-                // A titled callout shows its title; an untitled one shows its kind.
-                if after < b && !source[after..b].trim().is_empty() {
-                    if show {
-                        out.spans
-                            .push(Span::new(label.start, label.end).color(c.alpha(0.7)))
-                    } else {
-                        out.hidden.push(label.clone())
-                    }
-                    out.spans.push(Span::new(after, b).weight(550.).color(c))
-                } else {
-                    out.spans
-                        .push(Span::new(label.start, label.end).weight(570.).color(c))
-                }
+                lay(&mut out, blocks::INSET, blocks::INSET);
                 out.fills.push(panel(a, b, c));
                 continue;
             }
             match callout {
-                // One panel behind the whole callout, grown line by line.
+                // One panel behind the whole block, grown line by line.
                 Some((c, open)) => {
                     out.fills.pop();
-                    out.fills.push(panel(open, b, c))
+                    out.fills.push(panel(open, b, c));
+                    lay(&mut out, blocks::INSET, blocks::INSET)
                 }
                 None => {
                     out.fills.push(
@@ -616,7 +623,12 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
             if !quoted && indent > 0 {
                 out.hidden.push(a..body)
             }
-            lay(&mut out, from, words);
+            let inset = if quoted && callout.is_some() {
+                blocks::INSET
+            } else {
+                0.
+            };
+            lay(&mut out, from + inset, words + inset);
             if !boxed && body + mark.end() + 1 < body + m.get(0).unwrap().end() {
                 out.hidden
                     .push(body + mark.end() + 1..body + m.get(0).unwrap().end())
@@ -629,9 +641,8 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
                 let done = matches!(state, "x" | "X");
                 let cancel = state == "-";
                 let tone = match state {
-                    " " => p.soft,
+                    " " | "-" => p.soft,
                     "x" | "X" | "/" => p.accent,
-                    "-" => p.soft,
                     _ => p.violet(),
                 };
                 if bullet {
@@ -850,7 +861,10 @@ pub fn lead(text: &str, i: usize) -> usize {
     }
     match LIST.captures(line) {
         Some(m) if !rule(line) && !fenced(text, a) => a + m.get(0).unwrap().end(),
-        _ => a,
+        _ => match blocks::quoted(line) {
+            Some(q) if !fenced(text, a) => a + q.head.map_or(q.body, |h| h.1),
+            _ => a,
+        },
     }
 }
 /// The marker the line after this one starts with, when this one is a list item or a quote.
@@ -1402,7 +1416,9 @@ pub fn excerpt(src: &str, (size, step): (f32, f32), width: f32, p: Palette) -> E
         .span_families(md.faces)
         .wrap_anywhere()
         .w_full();
-    washed(body, &md.washes, src, (size, width), None, p)
+    let mut hung = vec![];
+    washed(&mut hung, &md.washes, src, (size, width), None, p);
+    hang(body, hung)
 }
 /// Copies what is in a block of code.
 fn copy_code(at: usize, words: String, p: Palette) -> El {
@@ -1458,16 +1474,18 @@ const MARGIN: f32 = 32.;
 /// a mark where something can be folded. Each hangs on the first row of its line, so wrapped lines and
 /// pictures keep one.
 fn beside(
-    mut body: El,
+    out: &mut Vec<Hung>,
     s: &State,
     src: &str,
     (size, width, spare): (f32, f32, f32),
     at: usize,
     (tables, folded): (&[Range<usize>], &[folds::Fold]),
     p: Palette,
-) -> El {
+) {
     let wide = figures(src, size);
-    let can = folds::all(src);
+    let can: std::collections::HashMap<_, _> = folds::all(src).into_iter().collect();
+    // Lines and tables are both in order, so the next table is all there is to look at.
+    let mut ahead = tables.iter().peekable();
     let mut lines = vec![];
     let (mut start, mut here) = (0, 0);
     for (i, line) in src.split('\n').enumerate() {
@@ -1478,18 +1496,14 @@ fn beside(
             if (start..=end).contains(&at) {
                 here = lines.len()
             }
-            if !tables.iter().any(|t| t.contains(&start)) {
-                lines.push((i, start, line))
-            } else {
-                lines.push((i, start, ""))
-            }
+            while ahead.next_if(|t| t.end <= start).is_some() {}
+            let drawn = ahead.peek().is_some_and(|t| t.contains(&start));
+            lines.push((i, start, (!drawn).then_some(line)))
         }
         start = end + 1
     }
     for (n, (i, start, line)) in lines.into_iter().enumerate() {
-        if tables.iter().any(|t| t.contains(&start)) {
-            continue;
-        }
+        let Some(line) = line else { continue };
         let on = n == here;
         let head = level(line);
         let k = match head {
@@ -1518,7 +1532,7 @@ fn beside(
                     .child(code(number.to_string(), size * 0.7, ink)),
             )
         }
-        if let Some((_, under)) = can.iter().find(|f| f.0 == start) {
+        if let Some(under) = can.get(&start) {
             let closed = folded.iter().any(|f| f.0 == start);
             // Items keep theirs to themselves until the cursor is there.
             if closed || on || head.is_some() {
@@ -1554,11 +1568,13 @@ fn beside(
             }
         }
         if any {
-            body = body.line_widget(start, 0.01, e)
+            out.push(Hung::under(start, 0.01, e))
         }
     }
-    body
 }
+/// The air a picture has over it and under it.
+const OVER: f32 = 8.;
+const UNDER: f32 = 26.;
 /// The line above a note that says which file it is, and how high that is with the air under it.
 const NAME: f32 = 58.;
 /// The name of the file. It isn't part of the text, and is set apart from it: small, beside a page's sign,
@@ -1697,6 +1713,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         md.washes.retain(|w| !gone(w.from));
         md.embeds.retain(|r| !gone(r.start));
         md.codes.retain(|c| !gone(c.0.start));
+        md.blocks.retain(|b| !gone(b.from));
         md.tables.retain(|r| !gone(r.start));
         md.strikes.retain(|x| !gone(x.0))
     }
@@ -1800,14 +1817,14 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         drawn.push(r);
         tables.push((from, table, high))
     }
+    let mut hung = vec![];
     let mut body = if reading {
-        rich(src.to_owned(), md.spans).font(style).selectable(live)
+        rich(src.to_owned(), vec![]).font(style).selectable(live)
     } else if !live {
         // The same field without the keyboard: any other kind of text has lines of other heights.
         s.panes
             .idle(uid, src, |edit| text_input(edit, style))
             .key("idle")
-            .decorations(md.spans)
             .inert()
     } else {
         text_input(&s.edit, style)
@@ -1834,19 +1851,13 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 }
             })
             .on_drop_files(State::files)
-            .decorations(md.spans)
     };
     // A note being read ends with the theme's sign, the way a story in a magazine does.
     let ended = reading && !sheet;
     body = body
-        .conceal(md.hidden)
-        .line_fills(md.fills)
-        .strikes(md.strikes)
-        .span_families(md.faces)
         .color(p.body)
         .wrap_anywhere()
         .hanging_indent_leading_whitespace(0)
-        .line_layouts(md.lays)
         .w(width)
         // The text reaches the foot of the page, so a click anywhere under it lands in it.
         .min_h(if ended { 0. } else { (h - top - NAME).max(0.) })
@@ -1858,10 +1869,21 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             rune::TextHighlight::caret(src.floor_char_boundary(at), p.bg.alpha(0.)).key("cursor"),
         );
     }
-    body = washed(body, &md.washes, src, (size, width), active, p);
+    washed(&mut hung, &md.washes, src, (size, width), active, p);
+    for b in &md.blocks {
+        let tall = size * 1.6;
+        let dress = blocks::dress(b, (size, tall, width), live && !reading, p);
+        hung.push(if reading {
+            let at = el().absolute(-blocks::INSET, 1. - tall * REST).child(dress);
+            Hung::point(b.words, el().child(at))
+        } else {
+            let at = el().absolute(0., -tall).child(dress);
+            Hung::under(b.from, 0.01, el().child(at))
+        })
+    }
     if !reading {
-        body = beside(
-            body,
+        beside(
+            &mut hung,
             s,
             src,
             (size, width, spare),
@@ -1880,29 +1902,27 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 .items_center()
                 .child(code(name, size * 0.8, p.soft).grow(1.).min_w(0.))
                 .children(copy);
-            body = body.inline(
-                first.start,
-                rune::InlineBox::new(width, size * 1.5).align(rune::InlineAlign::TextTop),
-                line,
-            )
+            let slot = rune::InlineBox::new(width, size * 1.5).align(rune::InlineAlign::TextTop);
+            hung.push(Hung::among(first.start, slot, line))
         } else {
             // It hangs on the block's first line, over which it is drawn.
             let line = size * 1.6;
-            body = body.line_widget(
+            let copy = copy.map(|c| c.absolute(width - 26., 0.25 - line * 0.5 - 13.));
+            hung.push(Hung::under(
                 first.end,
                 0.5,
-                el().size(width, 0.5)
-                    .children(copy.map(|c| c.absolute(width - 26., 0.25 - line * 0.5 - 13.))),
-            )
+                el().size(width, 0.5).children(copy),
+            ))
         }
     }
     for (at, table, high) in tables {
-        body = if reading {
+        let table = row().w_full().child(table);
+        hung.push(if reading {
             let slot = rune::InlineBox::new(width, high).align(rune::InlineAlign::TextTop);
-            body.inline(at, slot, row().w_full().child(table))
+            Hung::among(at, slot, table)
         } else {
-            body.line_widget(at, high, row().w_full().child(table))
-        }
+            Hung::under(at, high, table)
+        })
     }
     let mut pictures: Vec<_> = pictures.into_iter().map(Some).collect();
     for run in runs {
@@ -1947,7 +1967,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             }
             let mut pic = match &look {
                 Look::Ready(px) => {
-                    let pic = crate::pictures::show(px, e.crop, e.pose, (x, y));
+                    let pic = crate::pictures::show(px, e.crop, s.pose_of(&e), (x, y));
                     if s.edge_of(&e) {
                         crate::pictures::ringed(pic, (x, y), p.ink.alpha(0.42))
                     } else {
@@ -1979,7 +1999,12 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                     }
                 }
             }
-            let cut = s.cropping.filter(|c| live && c.at == start).map(|mut c| {
+            // One that is large is cropped there.
+            let cut = s
+                .cropping
+                .filter(|c| live && c.at == start && s.viewing.is_none());
+            let cropped = cut.is_some();
+            let cut = cut.map(|mut c| {
                 // A pane can be narrower than the window was thought to be.
                 let k = (width / c.size.0).min(1.);
                 c.size = (c.size.0 * k, c.size.1 * k);
@@ -1989,7 +2014,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             let (pic, high, broad) = match (&look, cut) {
                 (Look::Ready(px), Some(c)) => {
                     let high = c.size.1 + crate::pictures::CROP_FOOT;
-                    (crate::pictures::cropper(c, px, p), high, c.size.0)
+                    (crate::pictures::cropper_here(c, px, p), high, c.size.0)
                 }
                 _ if ready && live => {
                     let side = alone.then_some(if bare { side } else { Side::Left });
@@ -2013,7 +2038,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
                 Side::Center => (free * 0.5, free * 0.5),
                 Side::Right => (free, 0.),
             };
-            let (pic, high) = if s.cropping.is_some_and(|c| live && c.at == start) {
+            let (pic, high) = if cropped {
                 (pic, high)
             } else {
                 let look = (size, live && !reading, p);
@@ -2035,17 +2060,39 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         if live {
             line = line.key(format!("line-of-{head}"))
         }
+        // Air over and under it. In a field the line it was written on is over it already.
+        let (over, under) = if reading {
+            (OVER + 8., UNDER)
+        } else {
+            (OVER, UNDER)
+        };
+        tall += over + under;
+        let line = col().w_full().pt(over).child(line);
         if reading {
             // A real element, not `inline_image`: those are dropped after a second and a half of slow
             // scrolling, since the framework keeps the text's drawing without keeping its pictures.
             let slot = rune::InlineBox::new(if bare { width } else { wide }, tall)
                 .align(rune::InlineAlign::TextTop);
-            body = body.inline(head, slot, line);
+            hung.push(Hung::among(head, slot, line));
             continue;
         }
         // A field can't hold pictures in its text, so they sit under their own, now empty, line.
-        body = body.line_widget(foot, tall + 10., line)
+        hung.push(Hung::under(foot, tall, line))
     }
+    // The marks that are hidden come last, since everything after them has to be told where it went.
+    let dressed = |body: El| {
+        body.line_fills(md.fills)
+            .strikes(md.strikes)
+            .span_families(md.faces)
+            .line_layouts(md.lays)
+            .decorations(md.spans)
+            .conceal(md.hidden)
+    };
+    body = if reading {
+        hang(dressed(body), hung)
+    } else {
+        dressed(hang(body, hung))
+    };
     // In a narrow page there is no middle to speak of: the room goes to the side that needs it.
     let mut page = if narrow && !sheet {
         col().w_full().pl(near).items_start()

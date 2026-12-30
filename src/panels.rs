@@ -80,8 +80,8 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Writing",
             vec![
-                "size", "indent", "lines", "relative", "borders", "tidy", "blink", "soften", "vim",
-                "counts",
+                "size", "indent", "lines", "relative", "borders", "dim-all", "tidy", "blink",
+                "soften", "vim", "counts",
             ],
         ),
         ("Colours", vec!["head-tone", "bold-tone", "italic-tone"]),
@@ -399,6 +399,18 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "a thin line, or b on one picture",
                 switch(set.borders, p),
             ),
+            "dim-all" => (
+                "Dim pictures",
+                "or D on one picture",
+                amount(
+                    match set.dim {
+                        0 => "Off".into(),
+                        n => format!("{n}%"),
+                    },
+                    ["dim-all:-1", "dim-all:1"],
+                    p,
+                ),
+            ),
             "relative" => (
                 "Relative numbers",
                 "counted from the cursor, :set rnu",
@@ -510,7 +522,7 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "drag, zoom or make it shorter",
                 el(),
             ),
-            "keys" => ("Keyboard shortcuts", "", key("⌘/")),
+            "keys" => ("Keyboard shortcuts", "", key("?")),
             "note-banner" => (
                 "Banner on this note",
                 if s.note_banner().is_some() {
@@ -707,7 +719,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             ),
             (&["⌘,"], "Settings"),
             (&["⇧⌘U"], "Update Hush"),
-            (&["⌘/"], "This sheet"),
+            (&["?", "⌘/"], "This sheet"),
             (&[&capture], "Quick capture"),
         ],
     );
@@ -804,6 +816,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
                 },
                 "Bold, italic",
             ),
+            (&["⇧⌘E"], "Insert a block, or change it"),
             (&["⌘L"], "Checkbox"),
             (&["⌘↵"], "Tick it"),
             (&["space t", "space x"], "The same in Normal"),
@@ -819,13 +832,14 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
     group(
         "On a picture",
         &[
-            (&["space", "⌘Y"], "Enlarge"),
+            (&["↵", "space", "⌘Y"], "Enlarge"),
             (&["+", "−", "="], "Size"),
             (&["c"], "Crop"),
             (&["r", "f"], "Rotate, flip"),
             (&["m"], "Mark up"),
-            (&["t", "↵"], "Caption"),
+            (&["t"], "Caption"),
             (&["b"], "Thin border"),
+            (&["D"], "Dimmer, and back"),
             (&["y", "⌘C"], "Copy as shown"),
             (&["J", "K"], "Join a row, leave it"),
             (&["h", "j", "k", "l"], "Along a row"),
@@ -1074,6 +1088,9 @@ pub fn overlay(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     }
     if kind == "banner" {
         return pictures::menu(s, root, p, w, h);
+    }
+    if kind == "blocks" {
+        return crate::blocks::panel(s, root, p, w, h);
     }
     if kind == "share" {
         return crate::share::panel(s, root, p, w, h);

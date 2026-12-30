@@ -71,6 +71,8 @@ const NAMES: &[(&str, &str)] = &[
     ("caption-picture", "caption"),
     ("border-picture", "border"),
     ("picture-borders", "borders"),
+    ("dim-picture", "dim"),
+    ("insert-block", "blocks"),
 ];
 /// The name of a command in the file.
 pub fn public(id: &str) -> &str {

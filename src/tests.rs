@@ -1173,7 +1173,8 @@ fn tabs_keep_their_text_and_cursor() {
     win.send(Key::Command('k'));
     win.type_keys("ferry\n");
     assert_eq!(win.0.state.tabs.len(), 2);
-    win.click("shut-0");
+    let other = win.0.state.tab_note(0).id.clone();
+    win.click(&format!("shut-{other}"));
     assert_eq!(win.0.state.tabs.len(), 1);
     win.send(Key::Command('w'));
     assert_eq!(win.0.state.model.page, "all");
@@ -2350,7 +2351,7 @@ fn the_top_bar_leads_everywhere() {
     win.click("all");
     assert_eq!(win.state().model.page, "all");
     win.act("open:b.md");
-    win.click("tab-0");
+    win.click("tab-a.md");
     assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
     win.click("bar-new");
     win.send(Key::Enter);
@@ -2987,12 +2988,7 @@ fn a_tab_dropped_on_the_page_splits_it_in_halves_then_quarters() {
             win.act(&format!("open:{id}.md"))
         }
         let (w, h) = win.state().size.get();
-        let tab = |win: &Window, id: &str| {
-            let i = (0..4)
-                .find(|i| win.state().tab_note(*i).id == format!("{id}.md"))
-                .unwrap();
-            win.0.find(&format!("tab-{i}")).unwrap()
-        };
+        let tab = |win: &Window, id: &str| win.0.find(&format!("tab-{id}.md")).unwrap();
         // A press is still a press, and a wobble too.
         let (x, y) = tab(&win, "b");
         win.drag((x, y), (x + 2., y + 1.), true);
@@ -3047,12 +3043,12 @@ fn the_open_tab_leaves_the_page_to_its_neighbour() {
     let mut win = three(d.path());
     win.act("open:b.md");
     let (w, h) = win.state().size.get();
-    let at = win.0.find("tab-1").unwrap();
+    let at = win.0.find("tab-b.md").unwrap();
     win.drag(at, (w * 0.8, h * 0.5), true);
     assert_eq!(win.layout(), [["a"], ["b"]]);
     // With only one note there is nothing else to show, so it is on both sides.
     let mut win = three(d.path());
-    let at = win.0.find("tab-0").unwrap();
+    let at = win.0.find("tab-a.md").unwrap();
     win.drag(at, (w * 0.5, h * 0.95), true);
     assert_eq!(win.layout(), [["a", "a"]]);
 }
@@ -3073,7 +3069,7 @@ fn a_full_page_takes_no_more_panes() {
     });
     win.step();
     let (w, h) = win.state().size.get();
-    let at = win.0.find("tab-1").unwrap();
+    let at = win.0.find("tab-d.md").unwrap();
     // Three across is the most, so an outer side gives half of that pane instead.
     win.drag(at, (w * 0.99, h * 0.3), true);
     assert_eq!(win.state().panes.cols.len(), 3);
@@ -3185,7 +3181,8 @@ fn small_dialogs_are_as_tall_as_what_is_in_them() {
 }
 #[test]
 fn a_crop_is_written_the_way_the_web_does() {
-    use crate::pictures::{embeds, trim, with_crop, with_width};
+    use crate::pictures::{Pose, embeds, trim, with_shape, with_width};
+    let with_crop = |md: &str, part| with_shape(md, part, Pose::default());
     let share = [0.1, 0.2, 0.5, 0.605];
     let part = Some(share);
     for (md, out) in [
@@ -3682,8 +3679,7 @@ fn captions_are_written_where_they_stand() {
     win.send(Key::Escape);
     assert!(words(&win).starts_with("![A|300](moon.jpg \"moon (x)\")"));
     // Anything else keeps it. One step undoes it.
-    win.send(Key::Enter);
-    win.type_keys("!");
+    win.type_keys("t!");
     win.act("reading");
     assert!(words(&win).starts_with("![A|300](moon.jpg \"moon (x)!\")"));
     win.act("reading");
@@ -5307,4 +5303,331 @@ fn a_pane_being_read_stands_still_too() {
         settle(&mut win);
         assert_eq!(before, places(&win), "went {side}");
     }
+}
+#[test]
+fn return_opens_a_picture_and_it_is_cropped_there() {
+    let mut win = album("![A|300](moon.jpg)\n\n![B|200](moon.jpg)");
+    let at = win.state().gallery()[0];
+    win.send(Key::Enter);
+    assert_eq!(win.state().viewing, Some(at));
+    // The frame comes up where the picture is, on the same frame, and the page behind has none.
+    win.type_keys("c");
+    assert_eq!(win.state().viewing, Some(at));
+    assert!(win.0.find("crop-frame").is_some() && win.0.find("viewer").is_some());
+    assert!(win.0.find("crop-foot").is_none());
+    // Escape ends the cropping first and the large picture after it.
+    win.send(Key::Escape);
+    assert!(win.state().cropping.is_none());
+    assert_eq!(win.state().viewing, Some(at));
+    win.type_keys("cL");
+    win.type_keys("LL");
+    win.0.key(KeyEvent {
+        key: Key::Text("H".into()),
+        mods: Mods {
+            shift: true,
+            ..Default::default()
+        },
+    });
+    win.step();
+    win.send(Key::Enter);
+    assert!(words(&win).starts_with("![A|"), "{}", words(&win));
+    assert!(
+        words(&win).contains("#xywh=percent:0,0,98,100"),
+        "{}",
+        words(&win)
+    );
+    assert_eq!(win.state().viewing, Some(at));
+    win.send(Key::Escape);
+    assert_eq!(win.state().viewing, None);
+    // On the page it is cropped on the page.
+    win.type_keys("c");
+    assert_eq!(win.state().viewing, None);
+    assert!(win.0.find("crop-foot").is_some())
+}
+#[test]
+fn a_picture_dims_to_a_limit() {
+    use crate::pictures::embeds;
+    let mut win = album("![A|300](moon.jpg)");
+    for dim in ["&dim=20", "&dim=40", "&dim=60", ""] {
+        win.type_keys("D");
+        let tag = if dim.is_empty() { "" } else { "#align=left" };
+        assert_eq!(words(&win), format!("![A|300](moon.jpg{tag}{dim})"))
+    }
+    // All of them, and one that doesn't follow.
+    for _ in 0..9 {
+        win.act("dim-all:1")
+    }
+    assert_eq!(win.state().settings.dim, crate::pictures::DARKEST);
+    win.type_keys("D");
+    assert_eq!(words(&win), "![A|300](moon.jpg#align=left&dim=0)");
+    let e = embeds("![](a.png#align=left&dim=99)").next().unwrap();
+    assert_eq!(e.pose.dim, Some(crate::pictures::DARKEST));
+    let e = embeds("![[a.png#align=left&dim=40|320]]").next().unwrap();
+    assert_eq!(
+        (e.file.as_str(), e.pose.dim, e.wide),
+        ("a.png", Some(40), Some(320.))
+    )
+}
+#[test]
+fn a_picture_is_never_tied_to_a_bullet() {
+    let put = |text: &str, at: usize| {
+        let mut ed = TextEdit::new(text);
+        ed.set_caret(at);
+        crate::editor::put_picture(&mut ed, "![](a.png)");
+        (ed.text.to_string(), ed.focus)
+    };
+    assert_eq!(put("- ", 2).0, "- \n![](a.png)");
+    assert_eq!(put("- one\n- two", 2).0, "- one\n![](a.png)\n- two");
+    assert_eq!(put("  1. one", 8).0, "  1. one\n![](a.png)");
+    assert_eq!(put("- [ ] a", 6).0, "- [ ] a\n![](a.png)");
+    assert_eq!(put("## Part", 3).0, "## Part\n![](a.png)");
+    // The cursor is after it, so a second one stands beside it.
+    assert_eq!(put("- one", 5).1, "- one\n![](a.png)".len());
+    assert_eq!(put("words", 5).0, "words![](a.png)");
+    assert_eq!(put("```\n- x\n```", 7).0, "```\n- x![](a.png)\n```")
+}
+#[test]
+fn a_question_mark_brings_up_the_shortcuts() {
+    let mut win = editing("one two", 0);
+    win.type_keys("?");
+    assert_eq!(win.state().panel, "keys");
+    win.type_keys("?");
+    assert_eq!(win.state().panel, "");
+    win.act("reading");
+    win.type_keys("?");
+    assert_eq!(win.state().panel, "keys");
+    win.send(Key::Escape);
+    win.act("reading");
+    // While typing it is a letter.
+    win.type_keys("i?");
+    assert_eq!(win.text(), "?one two")
+}
+#[test]
+fn closing_a_tab_leaves_the_others_where_they_are() {
+    let d = tempdir().unwrap();
+    for id in "abcdefgh".chars() {
+        fs::write(d.path().join(format!("{id}.md")), format!("# {id}")).unwrap()
+    }
+    let mut win = three(d.path());
+    for id in "bcdefgh".chars() {
+        win.act(&format!("open:{id}.md"))
+    }
+    let tabs = |win: &Window| -> Vec<(String, [i32; 4])> {
+        let mut out: Vec<_> = win
+            .0
+            .elements()
+            .iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| {
+                let id = e.key.as_ref()?.strip_prefix("tab-")?;
+                Some((id.to_string(), e.rect.map(|v| v.round() as i32)))
+            })
+            .collect();
+        out.sort_by_key(|t| t.1[0]);
+        out
+    };
+    win.act("open:a.md");
+    settle(&mut win);
+    // Going from one to the next moves none of those on show.
+    let all = tabs(&win);
+    let first = all[1].0.clone();
+    win.click(&format!("tab-{first}"));
+    settle(&mut win);
+    assert_eq!(tabs(&win), all);
+    // One that closes takes itself away. Those before it stay, in the order they were.
+    let gone = all[2].0.clone();
+    win.click(&format!("shut-{gone}"));
+    settle(&mut win);
+    let left = tabs(&win);
+    assert_eq!(left[0], all[0]);
+    assert_eq!(left[1], all[1]);
+    let order = |t: &[(String, [i32; 4])]| t.iter().map(|x| x.0.clone()).collect::<Vec<_>>();
+    let kept: Vec<_> = order(&all).into_iter().filter(|x| *x != gone).collect();
+    let now: Vec<_> = order(&left)
+        .into_iter()
+        .filter(|x| kept.contains(x))
+        .collect();
+    assert_eq!(now, kept)
+}
+#[test]
+fn blocks_are_written_changed_and_wrapped() {
+    let put = |text: &str, (a, b): (usize, usize), id: &str| {
+        let mut ed = TextEdit::new(text);
+        ed.set_selection(a, b);
+        crate::blocks::write(&mut ed, crate::blocks::find(id).unwrap());
+        let mut out = ed.text.to_string();
+        out.insert(ed.focus, '^');
+        out
+    };
+    assert_eq!(put("", (0, 0), "idea"), "> [!idea] Idea\n> ^");
+    assert_eq!(
+        put("one\ntwo", (1, 1), "tip"),
+        "one\n\n> [!tip] Tip\n> ^\n\ntwo"
+    );
+    assert_eq!(
+        put("one\n\n\n\ntwo", (5, 5), "tip"),
+        "one\n\n> [!tip] Tip\n> ^\n\ntwo"
+    );
+    assert_eq!(
+        put("a\nb\n\nc", (0, 3), "key"),
+        "> [!key] Key point\n> a\n> b^\n\nc"
+    );
+    // The kind changes, and the title only when it was the kind's name.
+    assert_eq!(
+        put("> [!tip] Tip\n> x", (16, 16), "goal"),
+        "> [!goal] Goal\n> x^"
+    );
+    assert_eq!(
+        put("> [!hint] Mine\n> x", (18, 18), "goal"),
+        "> [!goal] Mine\n> x^"
+    );
+    // From the page: the letters of a name, then Return, and the words go into it.
+    let mut win = editing("one\n", 0);
+    win.act("blocks");
+    win.step();
+    assert_eq!(win.focused().as_deref(), Some("pick-query"));
+    win.type_keys("recip\n");
+    win.type_keys("Rice");
+    assert_eq!(win.text(), "one\n\n> [!food] Recipe\n> Rice\n");
+    // The arrows go over the whole of them and come back.
+    win.type_keys("\x1b");
+    win.act("blocks");
+    win.step();
+    let was = win.state().pick;
+    for k in [Key::Right, Key::Down, Key::Up, Key::Left] {
+        win.send(k)
+    }
+    assert_eq!(win.state().pick, was);
+    for _ in 0..30 {
+        win.send(Key::Down)
+    }
+    win.send(Key::Enter);
+    assert!(win.state().panel.is_empty())
+}
+#[test]
+fn every_kind_of_block_can_be_told_apart() {
+    let mut seen = std::collections::HashSet::new();
+    for k in &crate::kinds::KINDS {
+        assert!(seen.insert(k.id.to_string()), "{}", k.id);
+        for o in k.other {
+            assert!(seen.insert(o.to_string()), "{o}")
+        }
+        assert_eq!(crate::blocks::find(&k.id.to_uppercase()).unwrap().id, k.id);
+        assert!(k.tone.is_empty() || hex(k.tone).is_some())
+    }
+}
+/// Walks the cursor down a page with everything on it, and looks for anything that moves.
+#[test]
+fn nothing_moves_when_the_cursor_goes_down_the_page() {
+    let (_d, mut win) = steady();
+    win.0.update(|s, _| {
+        let text = s
+            .edit
+            .text
+            .replace("> Quoted", "> [!tip] A title\n> Quoted");
+        s.edit = TextEdit::new(text);
+        s.settings.lines = true
+    });
+    win.type_keys("gg");
+    settle(&mut win);
+    let look = |win: &Window| -> std::collections::BTreeMap<String, i32> {
+        let all = places(win);
+        // Against the first of them, as the page itself scrolls along.
+        let top = all.iter().find(|p| p.0 == "picture right0").unwrap().1[1];
+        all.into_iter()
+            .filter(|p| p.0.starts_with("right line") || p.0.starts_with("picture right"))
+            .map(|p| (p.0, p.1[1] - top))
+            .collect()
+    };
+    let mut was = look(&win);
+    let mut odd = vec![];
+    for _ in 0..40 {
+        win.type_keys("j");
+        settle(&mut win);
+        let now = look(&win);
+        let line = crate::editor::line_at(win.text(), win.state().edit.focus);
+        let line = win.text()[line.0..line.1].to_owned();
+        let moved = now
+            .iter()
+            .find(|(k, y)| was.get(*k).is_some_and(|w| (w - **y).abs() > 1));
+        if let Some((k, y)) = moved {
+            odd.push(format!("{line:?}: {k} {} to {y}", was[k]))
+        }
+        was = now
+    }
+    assert!(odd.is_empty(), "{odd:#?}")
+}
+/// A long note with some of everything in it.
+fn everything(parts: usize) -> String {
+    let part = "## Part\n\nA line of words that is long enough to look like one, with **bold** and *slanted* ones and a [[link]].\n\n- one item\n  - under it\n- [ ] a box to tick\n- [x] one that is\n\n> [!tip] Tomorrow\n> Take the first train.\n\n```rust\nfn main() { let a = 1; }\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nAnother line of words, and then one more, so that it wraps once on the page as most of them do.\n\n";
+    format!("# Long\n\n{}", part.repeat(parts))
+}
+/// `cargo test --release speed -- --ignored --nocapture`
+#[test]
+#[ignore = "measures time; run by hand in release"]
+fn speed() {
+    let mid = |mut all: Vec<f64>| {
+        all.sort_by(f64::total_cmp);
+        (all[all.len() / 2], all[all.len() * 95 / 100])
+    };
+    let time = |name: &str, n: usize, f: &mut dyn FnMut(usize)| {
+        let all = (0..n)
+            .map(|i| {
+                let t = std::time::Instant::now();
+                f(i);
+                t.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        let (half, most) = mid(all);
+        println!("{name:<34} {half:8.3} ms   p95 {most:8.3} ms")
+    };
+    let press = |win: &mut Window, k: &str| {
+        win.0.key(KeyEvent {
+            mods: Mods::default(),
+            key: Key::Text(k.into()),
+        });
+        win.step()
+    };
+    for parts in [4, 40, 160] {
+        let text = everything(parts);
+        let lines = text.lines().count();
+        let mut win = editing(&text, 0);
+        time(&format!("{lines} lines: move down"), 60, &mut |_| {
+            press(&mut win, "j")
+        });
+        win.type_keys("i");
+        time(&format!("{lines} lines: type a letter"), 60, &mut |_| {
+            press(&mut win, "a")
+        });
+        time(&format!("{lines} lines: a still frame"), 60, &mut |_| {
+            win.step()
+        });
+        win.type_keys("\x1b");
+        time(&format!("{lines} lines: scroll"), 60, &mut |_| {
+            win.0.wheel(400., 300., 40.);
+            win.step()
+        });
+    }
+    let mut win = Window::new();
+    let one = win.0.state.library.notes[0].clone();
+    win.0.state.library.notes = (0..3000)
+        .map(|i| {
+            let mut n = one.clone();
+            n.id = format!("{i}.md");
+            n.title = format!("Note {i} about the river");
+            n.content = format!("{}\nneedle{i}\n", everything(1)).into();
+            n
+        })
+        .collect();
+    win.0.update(|s, _| s.refresh());
+    win.step();
+    time("3000 notes: home, move down", 40, &mut |_| {
+        press(&mut win, "j")
+    });
+    win.0.update(|s, _| s.act("deep"));
+    win.step();
+    win.step();
+    time("3000 notes: search the text", 20, &mut |i| {
+        press(&mut win, ["n", "e", "e", "d"][i % 4])
+    });
 }

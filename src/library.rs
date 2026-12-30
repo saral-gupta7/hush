@@ -406,7 +406,7 @@ fn footer(s: &State, p: Palette, w: f32, h: f32) -> El {
         )
         .child(space());
     if w > 560. {
-        bar = bar.child(press("keys", &BOARD, "Shortcuts", "⌘/"))
+        bar = bar.child(press("keys", &BOARD, "Shortcuts", "?"))
     }
     bar.child(press("more", &GEAR, "Settings", "⌘,"))
 }
