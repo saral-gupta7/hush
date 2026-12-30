@@ -147,9 +147,13 @@ impl Hung {
 /// Hang everything in a text. A field takes all of it before its colours and hidden marks: it sets the whole
 /// text again for each thing it is given, and does that quickly only while there is nothing else.
 fn hang(body: El, all: Vec<Hung>) -> El {
-    all.into_iter().fold(body, |body, h| match h.how {
-        Hold::Under(tall) => body.line_widget(h.at, tall, h.what),
-        Hold::Among(slot) => body.inline(h.at, slot, h.what),
+    all.into_iter().fold(body, |body, h| {
+        // The words around it are in their new place at once, so it has to be as well.
+        let what = h.what.instant_changes().transition(Transition::none());
+        match h.how {
+            Hold::Under(tall) => body.line_widget(h.at, tall, what),
+            Hold::Among(slot) => body.inline(h.at, slot, what),
+        }
     })
 }
 /// How far down its row a line of words stands.
@@ -2139,6 +2143,16 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
     if sheet {
         return column;
     }
+    // The page never ends above the foot of the window. When lines at its end are deleted, what is over
+    // them stays where it is until the page is scrolled.
+    let folds = folded.len();
+    if live && !reading {
+        let foot = s.foot.borrow();
+        if foot.0 == note.id && foot.1 == folds {
+            page = page.min_h(foot.2)
+        }
+    }
+    let id = note.id.clone();
     let view = col()
         .key("page")
         .w_full()
@@ -2147,6 +2161,10 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         .on_scroll_offset_state(move |s: &mut State, at: rune::ScrollPos, tx| {
             // Once the heading has gone up under the bar, the bar shows it.
             let gone = live && at.offset[1] > away;
+            if live {
+                let seen = at.offset[1].min(at.max[1]) + at.viewport[1];
+                *s.foot.borrow_mut() = (id.clone(), folds, seen)
+            }
             if live && s.passed != gone {
                 s.passed = gone
             } else {

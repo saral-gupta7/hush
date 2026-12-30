@@ -5631,3 +5631,98 @@ fn speed() {
         press(&mut win, ["n", "e", "e", "d"][i % 4])
     });
 }
+/// Lines that go, or come, take what is under them along in one frame. What is over them stays.
+#[test]
+fn deleted_lines_move_nothing_that_is_over_them() {
+    for (at, keys) in [
+        ("- Words 5", "dd"),
+        ("- Words 5", "jdd"),
+        ("- Words 5", "d8j"),
+        ("- Words 5", "dap"),
+        ("- Words 5", "ddu"),
+        ("- Words 5", "ddp"),
+        ("- Words 5", "o\x08"),
+        ("> Quote 5", "Vjjd"),
+        ("![5", "x"),
+        ("| x5 |", "dd"),
+        ("- Words 9", "dd"),
+        // At the end of the page there is less and less under it.
+        ("the end", "dddddddd"),
+        ("the end", "d3k"),
+        ("the end", "i\x08\x08"),
+    ] {
+        let mut text = String::from("# T\n\n");
+        for i in 0..10 {
+            text += &format!(
+                "- Words {i}\n\n![{i}|400](moon.jpg)\n\n> [!tip] Tip\n> Quote {i}\n\n\
+                 | A |\n| - |\n| x{i} |\n\n```\nlet {i}\n```\n\n"
+            );
+        }
+        text += "one\n\ntwo\n\nthree\n\nthe end";
+        let mut win = album(&text);
+        win.0.update(move |s, tx| {
+            s.settings.lines = true;
+            let i = s.edit.text.find(at).unwrap();
+            s.edit.set_caret(i);
+            tx.scroll_center("cursor")
+        });
+        settle(&mut win);
+        // Pictures by their names, and everything else that hangs in the text by its number.
+        let look = |win: &Window| -> std::collections::BTreeMap<String, f32> {
+            let all = win.0.elements();
+            let named = |e: &rune::ElementInfo| e.label.as_ref().is_some_and(|l| l.len() == 1);
+            assert!(!all.iter().any(|e| e.exiting && named(e)), "{at} {keys}");
+            all.iter()
+                .filter_map(|e| {
+                    let name = match (&e.label, &e.text) {
+                        (Some(l), _) if l.len() == 1 => format!("picture {l}"),
+                        (_, Some(t)) if e.rect[0] < 400. && t.parse::<u32>().is_ok() => {
+                            format!("line {t}")
+                        }
+                        _ => return None,
+                    };
+                    Some((name, e.rect[1]))
+                })
+                .collect()
+        };
+        let was = look(&win);
+        // The first line that can move.
+        let cut = win.text()[..win.state().edit.focus].matches('\n').count();
+        let cut = cut - if keys == "d3k" { 3 } else { 0 };
+        for k in keys.chars() {
+            win.type_keys(&k.to_string());
+            let now = look(&win);
+            // Something that glides is still on its way two frames later.
+            win.step();
+            win.step();
+            assert_eq!(look(&win), now, "{at} {keys}: it lands at once")
+        }
+        let now = look(&win);
+        let cut = cut - keys.matches("dd").count().saturating_sub(1).min(cut);
+        for n in 1..=cut {
+            let name = format!("line {n}");
+            if let (Some(a), Some(b)) = (was.get(&name), now.get(&name)) {
+                assert!(
+                    (a - b).abs() < 1.,
+                    "{at} {keys}: {name} went from {a} to {b}"
+                )
+            }
+        }
+    }
+}
+#[test]
+fn the_page_follows_the_cursor_when_most_of_a_note_goes() {
+    let mut win = album(&format!("start\n\n{}", everything(12)));
+    win.type_keys("G");
+    settle(&mut win);
+    win.type_keys("dgg");
+    settle(&mut win);
+    win.type_keys("iback");
+    settle(&mut win);
+    let at = win
+        .0
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("editor"));
+    assert!(at.unwrap().rect[1] > 0.)
+}

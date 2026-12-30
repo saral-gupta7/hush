@@ -370,6 +370,8 @@ pub struct State {
     carried: Option<panes::Carry>,
     /// The first tab on show, when there isn't room for all of them.
     strip: std::cell::Cell<usize>,
+    /// How far down the open page has been seen, which note that is, and how many of its parts are folded.
+    foot: std::cell::RefCell<(String, usize, f32)>,
     /// The blinking block of Normal mode is in its dark half, and what the cursor last did and when.
     dark: bool,
     stirred: (f64, usize, usize),
