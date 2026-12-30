@@ -499,7 +499,7 @@ pub fn table(lines: &[&str], i: usize) -> Option<usize> {
         .take_while(|l| l.contains('|') && !l.trim_start().starts_with('>'));
     Some(2 + more.count())
 }
-fn align(rows: &[&str]) -> Vec<String> {
+pub fn align(rows: &[&str]) -> Vec<String> {
     use pictures::Side;
     let mut sides = sides(rows[1]).unwrap_or_default();
     let marked: Vec<bool> = texts(rows[1]).iter().map(|c| c.starts_with(':')).collect();

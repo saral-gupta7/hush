@@ -151,6 +151,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                         | "sidebar"
                         | "compact"
                         | "soften"
+                        | "tables"
                         | "pick"
                         | "filter"
                         | "larger"
@@ -167,8 +168,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
         changed = true
     }
+    s.came_beside();
+    changed |= s.settle_cell(tx) | s.rest_in_cell(true);
     // A click on a list marker or an arrow key can leave the cursor inside it.
-    if s.model.page == "editor" && s.edit.anchor == s.edit.focus && !s.reading {
+    if s.cell.is_none() && s.model.page == "editor" && s.edit.anchor == s.edit.focus && !s.reading {
         let i = s.edit.focus;
         let mut to = i.max(crate::editor::lead(&s.edit.text, i));
         // In Normal mode it sits on a letter, not after the last one.
@@ -183,7 +186,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 to -= g.len()
             }
         }
-        to = s.off_picture(to);
+        to = s.off_bar(s.off_picture(to));
         if to != i {
             s.edit.set_caret(to);
             changed = true
@@ -201,9 +204,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.reset_title()
     }
     // Buttons and empty margins take the keyboard when clicked. Hand it back to the page.
+    let own = s.cell.as_ref().map(crate::grid::Cell::key);
     match s.wants_focus().filter(|_| s.framing.is_none()) {
-        Some("editor") if tx.focused() == Some("title") && s.named_by_file() => {}
-        Some(key) if tx.focused() != Some(key) => tx.focus_when_shown(key, false),
+        Some(key)
+            if (key == "editor" || Some(&*key) == own.as_deref())
+                && tx.focused() == Some("title")
+                && s.named_by_file() => {}
+        Some(key) if tx.focused() != Some(&*key) => tx.focus_when_shown(key, false),
         None if (s.panel.is_empty() || s.recording)
             && s.error.is_empty()
             && tx.focused().is_some() =>
@@ -403,6 +410,20 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("next-tab", "Next tab"),
     ("prev-tab", "Previous tab"),
     ("blocks", "Insert a block"),
+    ("progress", "Insert a progress bar"),
+    ("table", "Insert a table"),
+    ("tables", "Toggle tables as text while writing"),
+    ("row-under", "Table: row below"),
+    ("row-over", "Table: row above"),
+    ("row-up", "Table: move row up"),
+    ("row-down", "Table: move row down"),
+    ("row-delete", "Table: delete row"),
+    ("column-done", "Table: Done column"),
+    ("column-after", "Table: column to the right"),
+    ("column-left", "Table: move column left"),
+    ("column-right", "Table: move column right"),
+    ("column-align", "Table: align column"),
+    ("column-delete", "Table: delete column"),
     ("checkbox", "Turn line into a checkbox"),
     ("task", "Tick the checkbox"),
     ("save", "Save now"),
@@ -767,7 +788,12 @@ impl State {
     /// window needs drawing again.
     fn blink(&mut self, now: f64, tx: &mut Tx) -> bool {
         const HALF: f64 = 0.53;
-        let seen = (self.edit.focus, self.edit.text.len());
+        // In a table it is the cell's.
+        let at = self
+            .cell
+            .as_ref()
+            .map_or(0, |c| c.edit.focus + c.edit.anchor);
+        let seen = (self.edit.focus + at, self.edit.text.len());
         if (self.stirred.1, self.stirred.2) != seen {
             self.stirred = (now, seen.0, seen.1)
         }
@@ -1124,7 +1150,19 @@ impl State {
         Ok(new)
     }
     /// The field that takes typing on the page as it stands.
-    fn wants_focus(&self) -> Option<&'static str> {
+    fn wants_focus(&self) -> Option<std::borrow::Cow<'static, str>> {
+        let page = self.model.page == "editor" && self.panel.is_empty() && self.error.is_empty();
+        if page && self.viewing.is_none() && !self.captioning() {
+            if self.value.is_some() {
+                return Some("bar-value".into());
+            }
+            if let Some(c) = self.cell.as_ref().filter(|_| !self.reading) {
+                return Some(c.key().into());
+            }
+        }
+        self.wanted().map(Into::into)
+    }
+    fn wanted(&self) -> Option<&'static str> {
         if !self.error.is_empty() {
             return None;
         }
@@ -1414,6 +1452,7 @@ impl State {
     pub fn dispatch(&mut self, action: &str, tx: &mut Tx) -> std::io::Result<()> {
         let (cmd, id) = action.split_once(':').unwrap_or((action, ""));
         self.end_caption(true, tx);
+        self.end_bar(true, tx);
         if matches!(
             cmd,
             "all"
@@ -1480,6 +1519,30 @@ impl State {
             "today" => self.today(tx)?,
             "blocks" => self.open_blocks(tx),
             "block" => self.insert_block(id, tx),
+            "table" => self.insert_table(tx),
+            "progress" => self.insert_bar(tx),
+            "tables" => {
+                self.settings.tables = !self.settings.tables;
+                self.persist();
+                if self.model.page == "editor" && self.panel.is_empty() {
+                    self.notify(
+                        if self.settings.tables {
+                            "Tables keep their shape while you write"
+                        } else {
+                            "Tables show their text while you write"
+                        },
+                        tx,
+                    )
+                }
+            }
+            "row-under" | "row-over" | "row-end" | "row-delete" | "row-up" | "row-down"
+            | "column-after" | "column-end" | "column-done" | "column-delete" | "column-left"
+            | "column-right" | "column-align"
+                if self.model.page == "editor" && !self.reading =>
+            {
+                self.panel.clear();
+                self.table_do(cmd, tx)
+            }
             "outline" | "links" => self.open_list(cmd, tx),
             "goto" => {
                 self.panel.clear();
@@ -2350,14 +2413,29 @@ pub fn title_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     tx.focus("editor", false);
     true
 }
+/// What the whole page does with a key pressed in one of its smaller fields.
+pub fn note_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let busy = s.cropping.is_some() || s.viewing.is_some();
+    !busy && (fill_key(s, e) || pane_key(s, e)) || keys(s, e, tx)
+}
 /// Keys in the note: shortcuts, then Vim, then list keys while typing.
 pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.cell.is_some() {
+        return s.cell_key(e, tx);
+    }
+    let done = editor_keys(s, e, tx);
+    s.loose = !done && !matches!(e.key, Key::Text(_));
+    if s.settle_cell(tx) {
+        s.show_cell(tx)
+    }
+    done
+}
+fn editor_keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     if s.mapped(e, true, tx) {
         return true;
     }
     let e = &os::settle(s, e);
-    let busy = s.cropping.is_some() || s.viewing.is_some();
-    if !busy && (fill_key(s, e) || pane_key(s, e)) || keys(s, e, tx) || s.picture_key(e, tx) {
+    if note_keys(s, e, tx) || s.picture_key(e, tx) || s.bar_key(e, tx) {
         return true;
     }
     // Up from the very start of the text goes to the header.
@@ -2382,6 +2460,9 @@ pub fn editor_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         }
     }
     let typing = !s.settings.vim || s.vim.mode().typing();
+    if typing && s.near_table(e, tx) {
+        return true;
+    }
     if typing && crate::editor::typing_key(&mut s.edit, e) {
         s.changed(tx);
         return true;
@@ -2818,6 +2899,12 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         "format"
     } else if e.is_command('e') && shift && editor {
         "blocks"
+    } else if e.is_command('g') && shift && editor {
+        "progress"
+    } else if e.is_command('m') && shift && editor {
+        "table"
+    } else if e.is_command('j') && shift && editor {
+        "tables"
     } else if e.is_command('y') && editor {
         "view"
     } else if e.is_command('w') && editor {
@@ -2951,6 +3038,13 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
             tx.scroll_into_view(format!("{}-{i}", if finder { "match" } else { "entry" }))
         }
         return true;
+    }
+    // A cell has the keyboard, or it will in a moment.
+    if s.nested || s.value.is_some() {
+        return false;
+    }
+    if s.cell.is_some() && !s.reading {
+        return s.cell_key(e, tx);
     }
     // The note lost the keyboard for a moment: this key still belongs to it.
     if !matches!(tx.focused(), Some("editor" | "title")) && !s.reading && !held {

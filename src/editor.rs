@@ -108,8 +108,21 @@ struct Styles {
     blocks: Vec<blocks::Spot>,
     /// Tables, from their first line to the end of their last.
     tables: Vec<Range<usize>>,
+    /// Progress bars.
+    bars: Vec<Progress>,
     /// How far in each line stands, and the rows it wraps to.
     lays: Vec<rune::LineLayout>,
+}
+/// A bar at the end of a line: where the line, its words and what stands for the bar begin, the bar, and how
+/// far in and how large the words are.
+struct Progress {
+    from: usize,
+    words: usize,
+    at: Range<usize>,
+    bar: bars::Bar,
+    x: f32,
+    scale: f32,
+    weight: f32,
 }
 /// The colour behind a heading: where its line and its words begin, where they end, and how large they are.
 struct Wash {
@@ -216,14 +229,36 @@ fn washed(
 }
 /// A line through a range, in a colour of its own if it has one.
 pub type Strike = (usize, usize, Option<Color>);
-/// The words of a table's cell as they are read, with their looks.
+/// The words of a table's cell: as they are written, with what is hidden of them, and as they are read.
+pub struct Said {
+    pub words: String,
+    pub spans: Vec<Span>,
+    pub strikes: Vec<Strike>,
+    /// The same looks on the text as it is written.
+    pub own: (Vec<Span>, Vec<Strike>, Vec<Range<usize>>),
+    /// Where each byte of it went.
+    pub to: Vec<usize>,
+}
 pub fn cell(src: &str, p: Palette) -> (String, Vec<Span>, Vec<Strike>) {
-    let mut md = Styles::default();
     // A cell has no room for a picture, so its caption or its name stands for it.
     let src = &*crate::pictures::worded(src, |e| {
         e.file.rsplit('/').next().unwrap_or(&e.file).to_owned()
     });
-    inline(&mut md, src, 0, src.len(), None, p);
+    let said = said(src, None, p);
+    (said.words, said.spans, said.strikes)
+}
+/// What is hidden of a line while the cursor is somewhere else.
+pub fn hidden(src: &str, p: Palette) -> Vec<Range<usize>> {
+    said(src, None, p).own.2
+}
+/// Marks show while the cursor is among what they mark. Beside it, they don't.
+pub fn said(src: &str, cursor: Option<usize>, p: Palette) -> Said {
+    let mut md = Styles::default();
+    let cursor = cursor.filter(|c| {
+        let mut all = INLINE.find_iter(src);
+        all.any(|m| m.start() < *c && *c < m.end())
+    });
+    inline(&mut md, src, 0, src.len(), cursor, p);
     for (i, _) in src.match_indices("\\|") {
         md.hidden.push(i..i + 1)
     }
@@ -238,14 +273,20 @@ pub fn cell(src: &str, p: Palette) -> (String, Vec<Span>, Vec<Strike>) {
         }
     }
     to.push(words.len());
-    let mut spans = md.spans;
+    let mut spans = md.spans.clone();
     for s in &mut spans {
         s.start = to[s.start as usize] as u32;
         s.end = to[s.end as usize] as u32
     }
     spans.retain(|s| s.start < s.end);
-    let strikes = md.strikes.into_iter().map(|(a, b, c)| (to[a], to[b], c));
-    (words, spans, strikes.collect())
+    let strikes = md.strikes.iter().map(|(a, b, c)| (to[*a], to[*b], *c));
+    Said {
+        words,
+        spans,
+        strikes: strikes.collect(),
+        own: (md.spans, md.strikes, md.hidden),
+        to,
+    }
 }
 #[cfg(test)]
 pub fn styles_for_test(
@@ -459,6 +500,28 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
         if line.is_empty() {
             callout = None;
             continue;
+        }
+        if a >= table
+            && let Some((r, bar)) = bars::ends(line)
+        {
+            out.hidden.push(a + r.start..a + r.end);
+            let words = lead(source, a).max(a + indent).min(a + r.start);
+            let marks = level(&line[words - a..r.start]).map(|n| n + 1);
+            let first = a == 0 && line.starts_with("# ");
+            let head = level(&line[indent..]);
+            out.bars.push(Progress {
+                from: a,
+                words: words + marks.unwrap_or(0),
+                at: a + r.start..a + r.end,
+                bar,
+                x: at_row as f32,
+                scale: match head {
+                    _ if first => TITLE,
+                    Some(n) => heading_scale(n),
+                    None => 1.,
+                },
+                weight: if head.is_some() { 510. } else { 400. },
+            })
         }
         // Block quotes and callouts.
         let mut body = a + indent;
@@ -676,6 +739,11 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
                         .push(Span::new(i, j).mono().weight(560.).color(tone));
                 }
                 let rest = body + m.get(0).unwrap().end();
+                // The line through them ends where they do, before a bar.
+                let b = match out.bars.last() {
+                    Some(bar) if bar.from == a => a + source[a..bar.at.start].trim_end().len(),
+                    _ => b,
+                };
                 if (done || cancel) && rest < b {
                     out.spans.push(Span::new(rest, b).color(p.soft));
                     out.strikes.push((rest, b, Some(p.soft.alpha(0.7))));
@@ -693,6 +761,10 @@ fn styles(source: &str, size: f32, step: f32, p: Palette, active: Option<usize>)
             }
         }
         inline(&mut out, source, body, b, active, p);
+    }
+    // How far in they are is known once their lines have been laid.
+    for b in &mut out.bars {
+        b.x = out.lays.get(b.x as usize).map_or(0., |l| l.wrap_x)
     }
     out
 }
@@ -1143,6 +1215,9 @@ pub fn checkbox(s: &mut State, tx: &mut Tx) {
 }
 /// Check or uncheck the task at the cursor; any other line becomes one.
 pub fn task(s: &mut State, tx: &mut Tx) {
+    if s.tick_row(tx) {
+        return;
+    }
     let (from, to) = lines_at(&s.edit);
     if s.edit.text[from..to].contains('\n') {
         // Several at once: all ticked, unless they already are.
@@ -1206,7 +1281,7 @@ pub fn link_at(text: &str, i: usize) -> Option<String> {
         }
     })
 }
-fn mode_color(mode: vim::Mode, p: Palette) -> Color {
+pub fn mode_color(mode: vim::Mode, p: Palette) -> Color {
     match mode {
         vim::Mode::Normal => p.accent,
         vim::Mode::Insert | vim::Mode::Replace => p.match_color,
@@ -1215,7 +1290,7 @@ fn mode_color(mode: vim::Mode, p: Palette) -> Color {
     }
 }
 /// The grapheme under the cursor, which Normal mode draws as a block.
-fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
+pub fn block(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     use unicode_segmentation::UnicodeSegmentation;
     let g = text.get(at..)?.graphemes(true).next()?;
     (!g.starts_with(['\n', '\r'])).then(|| at..at + g.len())
@@ -1719,6 +1794,7 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         md.codes.retain(|c| !gone(c.0.start));
         md.blocks.retain(|b| !gone(b.from));
         md.tables.retain(|r| !gone(r.start));
+        md.bars.retain(|b| !gone(b.from));
         md.strikes.retain(|x| !gone(x.0))
     }
     if sheet && s.cuts.contains("pictures") {
@@ -1758,6 +1834,12 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         }
     }
     let on_picture = pictures.iter().any(|x| x.3);
+    let on_bar = if live && normal {
+        s.bar_at(s.edit.focus).map(|r| r.start)
+    } else {
+        None
+    };
+    let on_picture = on_picture || on_bar.is_some();
     let on_char = (live && normal && !on_picture && !s.dark)
         .then(|| block(src, s.edit.focus))
         .flatten();
@@ -1800,14 +1882,20 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         }
     }
     let codes = std::mem::take(&mut md.codes);
-    // A table is drawn as one, unless the cursor or the selection is in it.
+    // A table is drawn as one. With the setting off, it isn't while the cursor or the selection is in it.
     let (mut tables, mut drawn) = (vec![], vec![]);
     for r in std::mem::take(&mut md.tables) {
         let (lo, hi) = (focus.min(anchor), focus.max(anchor));
-        if !reading && lo <= r.end && hi >= r.start {
+        let within = !reading && lo <= r.end && hi >= r.start;
+        if within && !s.settings.tables {
             continue;
         }
-        let Some((table, high)) = crate::tables::draw(src, r.clone(), size, width, !reading, p)
+        let how = crate::tables::How {
+            live,
+            reading,
+            picked: (within && lo < hi).then_some(lo..hi),
+        };
+        let Some((table, high)) = crate::tables::draw(s, src, r.clone(), (size, width), how, p)
         else {
             continue;
         };
@@ -1840,9 +1928,16 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
             .caret_blink(s.settings.blink)
             .return_inserts_newline(true)
             .on_edit(|s: &mut State| &mut s.edit)
-            .on_input_change(|s: &mut State, tx| s.changed(tx))
+            .on_input_change(|s: &mut State, tx| {
+                s.changed(tx);
+                s.settle_cell(tx);
+            })
             .on_input_key(workspace::editor_key)
-            .on_input_press(|s: &mut State, hit, tx| hit.offset().is_some_and(|i| toggle(s, i, tx)))
+            .on_input_press(|s: &mut State, hit, tx| {
+                let y = hit.pointer().window_y;
+                hit.offset()
+                    .is_some_and(|i| s.beside_table(i, y, tx) || toggle(s, i, tx))
+            })
             .on_input_paste(|s: &mut State, c, tx| {
                 if let Some(img) = c.image() {
                     s.attach(img.png(), "png", tx);
@@ -1883,6 +1978,49 @@ fn leaf(s: &State, p: Palette, at: Leaf) -> El {
         } else {
             let at = el().absolute(0., -tall).child(dress);
             Hung::under(b.from, 0.01, el().child(at))
+        })
+    }
+    for b in &md.bars {
+        const GAP: f32 = 24.;
+        let tall = size * 1.6 * b.scale;
+        let room = width - b.x;
+        let label = src[b.words..b.at.start].trim_end();
+        let own = if label.is_empty() {
+            0.
+        } else {
+            let (words, mut spans, _) = cell(label, p);
+            let all = Span::new(0, words.len());
+            spans.insert(0, all.weight(b.weight).size(size * b.scale));
+            let how = rune::text::RichLayoutOptions::new();
+            rune::text::measure_with(&words, &spans, style, None, how).0
+        };
+        // Bars with words before them line up with each other on the right.
+        let wide = if label.is_empty() {
+            room
+        } else {
+            (width * 0.46).clamp(bars::LEAST, 320.)
+        };
+        let beside = own == 0. || own + GAP + wide <= room;
+        let look = (live, on_bar == Some(b.at.start));
+        let wide = if beside { wide } else { room };
+        let high = if beside { tall } else { size * 1.6 };
+        let bar = bars::draw(s, (b.at.start, b.bar), (wide, high), size, look, p);
+        hung.push(match (reading, beside) {
+            (true, true) if own > 0. => {
+                let at = el()
+                    .absolute(width - wide - b.x, 1. - tall * REST)
+                    .child(bar);
+                Hung::point(b.words, el().child(at))
+            }
+            (true, _) => {
+                let slot = rune::InlineBox::new(room, high).align(rune::InlineAlign::TextTop);
+                Hung::among(b.at.start, slot, bar)
+            }
+            (false, true) => {
+                let at = el().absolute(width - wide, -tall).child(bar);
+                Hung::under(b.from, 0.01, el().child(at))
+            }
+            (false, false) => Hung::under(b.at.end, high, row().pl(b.x).child(bar)),
         })
     }
     if !reading {

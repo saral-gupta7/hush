@@ -222,14 +222,7 @@ impl State {
     pub fn retext(&mut self, new: &str, caret: usize, tx: &mut Tx) {
         let old = &self.edit.text;
         if old != new {
-            let same = |a: &mut dyn Iterator<Item = (char, char)>| {
-                a.take_while(|(a, b)| a == b)
-                    .map(|c| c.0.len_utf8())
-                    .sum::<usize>()
-            };
-            let head = same(&mut old.chars().zip(new.chars()));
-            let tail = same(&mut old[head..].chars().rev().zip(new[head..].chars().rev()));
-            let (to, end) = (old.len() - tail, new.len() - tail);
+            let (head, to, end) = grid::differs(old, new);
             self.edit.set_selection(head, to);
             self.edit.insert(&new[head..end]);
             self.changed(tx)
