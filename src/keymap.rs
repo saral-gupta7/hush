@@ -73,6 +73,9 @@ const NAMES: &[(&str, &str)] = &[
     ("picture-borders", "borders"),
     ("dim-picture", "dim"),
     ("insert-block", "blocks"),
+    ("insert-progress-bar", "progress"),
+    ("insert-table", "table"),
+    ("tables-as-text", "tables"),
 ];
 /// The name of a command in the file.
 pub fn public(id: &str) -> &str {
@@ -1257,13 +1260,15 @@ impl State {
                 }
                 Step::Say(t) => self.notify(t, tx),
                 Step::Keys(k) if note => {
-                    if vim::press(self, &k) {
+                    if self.in_cell(|s| vim::press(s, &k)) {
                         self.changed(tx)
                     }
+                    self.sync_cell(tx)
                 }
                 Step::Text(t) if note => {
-                    self.edit.insert(&t);
-                    self.changed(tx)
+                    self.in_cell(|s| s.edit.insert(&t));
+                    self.changed(tx);
+                    self.sync_cell(tx)
                 }
                 _ => {}
             }

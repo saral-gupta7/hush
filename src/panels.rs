@@ -80,8 +80,8 @@ pub fn sections(s: &State) -> Vec<(&'static str, Vec<&'static str>)> {
         (
             "Writing",
             vec![
-                "size", "indent", "lines", "relative", "borders", "dim-all", "tidy", "blink",
-                "soften", "vim", "counts",
+                "size", "indent", "lines", "relative", "borders", "dim-all", "tables", "tidy",
+                "blink", "soften", "vim", "counts",
             ],
         ),
         ("Colours", vec!["head-tone", "bold-tone", "italic-tone"]),
@@ -465,6 +465,11 @@ fn settings(s: &State, p: Palette, width: f32) -> El {
                 "today’s, and when each note changed",
                 switch(set.dates, p),
             ),
+            "tables" => (
+                "Tables keep their shape",
+                "⇧⌘J shows their text while you write",
+                switch(set.tables, p),
+            ),
             "soften" => (
                 "Soft paragraphs",
                 "⌘. dims the ones you aren’t in",
@@ -829,6 +834,31 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
         ],
     );
 
+    group(
+        "In a table",
+        &[
+            (&["⇧⌘M"], "New table"),
+            (&["tab", "⇧tab"], "Next cell, the one before"),
+            (&["↵"], "Down, or a new row"),
+            (&["h", "j", "k", "l"], "Between cells in Normal"),
+            (&["o", "O"], "Row below, above"),
+            (&["dd", "yy", "p"], "Delete, copy, paste a row"),
+            (&["⌥↑", "⌥↓"], "Move the row"),
+            (&["⌘↵"], "Tick the row"),
+            (&["space", "x"], "Tick the box"),
+            (&["⇧⌘J"], "Show tables as text"),
+        ],
+    );
+    group(
+        "On a progress bar",
+        &[
+            (&["⇧⌘G"], "New bar, or type its number"),
+            (&["↵"], "Type its number"),
+            (&["+", "−"], "One more, one less"),
+            (&["↑", "↓"], "The same while typing, ⇧ by ten"),
+            (&["x"], "Remove"),
+        ],
+    );
     group(
         "On a picture",
         &[

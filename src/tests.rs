@@ -4292,7 +4292,8 @@ fn a_table_is_drawn_until_the_cursor_is_in_it() {
     let mut win = editing(text, 0);
     assert!(win.0.find("table-5").is_some());
     let cell = text.find("one").unwrap();
-    win.click(&format!("cell-{cell}-0"));
+    win.0.update(|s, _| s.settings.tables = false);
+    win.click("cell-at-1-0");
     assert_eq!(win.state().edit.focus, cell);
     assert!(win.0.find("table-5").is_none(), "its text, to be edited");
     win.type_keys("G");
@@ -5195,7 +5196,8 @@ fn places(win: &Window) -> Vec<(String, [i32; 4])> {
     let whole = |r: [f32; 4]| r.map(|v| (v * 2.).round() as i32);
     let mut out = vec![];
     for e in win.0.elements() {
-        if e.exiting || e.rect[0] < 0. {
+        // What is in a table is a field while the cursor is in it.
+        if e.exiting || e.rect[0] < 0. || e.path.contains("/table-") {
             continue;
         }
         let number = |t: &String| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
@@ -5595,10 +5597,20 @@ fn speed() {
         time(&format!("{lines} lines: move down"), 60, &mut |_| {
             press(&mut win, "j")
         });
-        win.type_keys("i");
-        time(&format!("{lines} lines: type a letter"), 60, &mut |_| {
-            press(&mut win, "a")
-        });
+        for (what, at) in [("a letter", "\n\nAnother"), ("in a table", "| 1 |")] {
+            let i = win.0.state.edit.text.find(at).unwrap_or(0) + 2;
+            win.0.update(|s, _| {
+                s.cell = None;
+                s.edit.set_caret(i)
+            });
+            win.step();
+            win.type_keys("i");
+            assert_eq!(win.0.state.cell.is_some(), what == "in a table", "{what}");
+            time(&format!("{lines} lines: type {what}"), 60, &mut |_| {
+                press(&mut win, "a")
+            });
+            win.type_keys("\x1b")
+        }
         time(&format!("{lines} lines: a still frame"), 60, &mut |_| {
             win.step()
         });
@@ -5725,4 +5737,549 @@ fn the_page_follows_the_cursor_when_most_of_a_note_goes() {
         .into_iter()
         .find(|e| e.key.as_deref() == Some("editor"));
     assert!(at.unwrap().rect[1] > 0.)
+}
+const SHEET: &str = "Before\n\n| Name | Notes  | Done |\n| ---- | ------ | :--: |\n| Tofu | silken |      |\n| Rice | brown  |      |\n\nAfter";
+/// The table of a note, as its cells.
+fn cells_of(win: &Window) -> Vec<Vec<String>> {
+    let text = win.text();
+    let r = crate::grid::at(text, text.find('|').expect("a table"))
+        .expect("a table")
+        .0;
+    crate::grid::Sheet::read(text, r).rows
+}
+/// Which cell is open, and what it says.
+fn open_cell(win: &Window) -> Option<(usize, usize, String)> {
+    let c = win.state().cell.as_ref()?;
+    Some((c.row, c.col, c.edit.text.clone()))
+}
+fn sheet(find: &str) -> Window {
+    let mut win = editing(SHEET, SHEET.find(find).unwrap());
+    win.step();
+    win
+}
+#[test]
+fn a_table_is_written_in_while_it_is_drawn() {
+    // Where the cursor is, the keys, the row and column it ends in, and what the table says then.
+    for (find, keys, (row, col), at, says) in [
+        ("Tofu", "x", (1, 0), (1, 0), "ofu"),
+        ("Tofu", "ea!", (1, 0), (1, 0), "Tofu!"),
+        ("Tofu", "ciwMiso", (1, 0), (1, 0), "Miso"),
+        ("Tofu", "D", (1, 0), (1, 0), ""),
+        ("Tofu", "ccx", (1, 0), (1, 0), "x"),
+        ("Tofu", "jx", (2, 0), (2, 0), "ice"),
+        ("Tofu", "wx", (1, 1), (1, 1), "ilken"),
+        ("silken", "hx", (1, 0), (1, 0), "Tof"),
+        ("Rice", "ox", (3, 0), (3, 0), "x"),
+        ("Rice", "Ox", (2, 0), (2, 0), "x"),
+        ("Tofu", "dd", (1, 0), (1, 0), "Rice"),
+        ("Tofu", "yyp", (2, 0), (2, 0), "Tofu"),
+        ("Tofu", "ddp", (2, 0), (2, 0), "Tofu"),
+        ("Tofu", "xu", (1, 0), (1, 0), "Tofu"),
+        ("Tofu", "A\x1b..", (1, 0), (1, 0), "Tofu"),
+        ("Tofu", "Aa|b", (1, 0), (1, 1), "Tofua"),
+        ("Tofu", "Aa\\|b", (1, 0), (1, 0), "Tofua\\|b"),
+        ("Tofu", "vly$p", (1, 0), (1, 0), "TofuTo"),
+        ("Name", "x", (0, 0), (0, 0), "ame"),
+    ] {
+        let mut win = sheet(find);
+        win.type_keys(keys);
+        assert_eq!(
+            cells_of(&win)[row][col],
+            says,
+            "{find} {keys:?}\n{}",
+            win.text()
+        );
+        let c = open_cell(&win).unwrap_or_else(|| panic!("{find} {keys:?}: no cell"));
+        assert_eq!((c.0, c.1), at, "{find} {keys:?}");
+        assert!(win.text().starts_with("Before\n\n|"), "{keys:?}");
+        assert!(win.text().ends_with("|\n\nAfter"), "{keys:?}");
+        let key = win.state().cell.as_ref().unwrap().key();
+        assert_eq!(win.focused(), Some(key), "{keys:?}: it has the keyboard");
+        // Its columns are straight in the file too.
+        let lines = win.text().lines().filter(|l| l.starts_with('|'));
+        let long: std::collections::BTreeSet<_> = lines.map(|l| l.chars().count()).collect();
+        assert_eq!(long.len(), 1, "{keys:?}\n{}", win.text())
+    }
+}
+#[test]
+fn a_table_is_gone_into_and_out_of() {
+    let mut win = editing(SHEET, 0);
+    win.type_keys("jj");
+    assert_eq!(open_cell(&win).unwrap().0, 0);
+    win.type_keys("jjj");
+    assert!(open_cell(&win).is_none());
+    assert_eq!(win.state().edit.focus, SHEET.find("\n\nAfter").unwrap() + 1);
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.type_keys("k");
+    assert_eq!(open_cell(&win).unwrap().0, 2);
+    win.type_keys("gg");
+    assert!(open_cell(&win).is_none());
+    win.type_keys("G");
+    assert_eq!(&win.text()[win.state().edit.focus..], "After");
+    win.type_keys("/ofu\n");
+    assert_eq!(open_cell(&win).unwrap().2, "Tofu");
+    assert_eq!(win.state().cell.as_ref().unwrap().edit.focus, 1);
+    // Without Vim, with the arrows alone.
+    win.0.update(|s, _| {
+        s.settings.vim = false;
+        s.edit.set_caret(6)
+    });
+    win.step();
+    win.send(Key::Down);
+    win.send(Key::Down);
+    assert_eq!(open_cell(&win).unwrap().0, 0);
+    for _ in 0..3 {
+        win.send(Key::Down)
+    }
+    assert!(open_cell(&win).is_none());
+    win.send(Key::Up);
+    assert_eq!(open_cell(&win).unwrap().0, 2);
+    win.send(Key::Escape);
+    assert!(open_cell(&win).is_none());
+    win.type_keys("x");
+    assert!(win.text().contains("|\nx\nAfter"), "{}", win.text());
+    // The empty line under it goes, and the cursor into the table.
+    win.send(Key::Backspace);
+    win.send(Key::Backspace);
+    assert!(open_cell(&win).is_some());
+    assert!(win.text().contains("|\nAfter"));
+}
+#[test]
+fn typing_goes_through_a_table_with_tab_and_return() {
+    let mut win = sheet("Rice");
+    win.type_keys("i");
+    win.send(Key::End);
+    win.type_keys(" cake");
+    assert_eq!(cells_of(&win)[2][0], "Rice cake");
+    win.send(Key::Tab);
+    win.type_keys("not ");
+    assert_eq!(cells_of(&win)[2][1], "not brown");
+    win.send(Key::Tab);
+    // On a box, space ticks it.
+    win.type_keys(" ");
+    assert_eq!(cells_of(&win)[2][2], "[x]");
+    win.send(Key::Tab);
+    assert_eq!(open_cell(&win), Some((3, 0, "".into())), "a new row");
+    win.type_keys("Uji");
+    win.send(Key::Enter);
+    assert_eq!(open_cell(&win), Some((4, 0, "".into())));
+    win.send(Key::Enter);
+    // From an empty last row, out of the table.
+    assert!(open_cell(&win).is_none());
+    assert_eq!(cells_of(&win).len(), 4);
+    win.type_keys("on");
+    assert!(win.text().contains("|\non\nAfter"), "{}", win.text());
+    // All that was typed in one visit is one step.
+    let mut win = sheet("Tofu");
+    win.type_keys("Aabc\x1bu");
+    assert_eq!(win.text(), SHEET);
+    win.ctrl(Key::Text("r".into()), false);
+    assert_eq!(cells_of(&win)[1][0], "Tofuabc");
+}
+#[test]
+fn a_table_begins_with_its_first_line() {
+    let mut win = editing("", 0);
+    win.type_keys("i| Day | Spent |");
+    assert!(open_cell(&win).is_none());
+    win.type_keys("\n");
+    assert_eq!(open_cell(&win), Some((1, 0, "".into())), "{}", win.text());
+    // Somebody who writes the second line anyway loses nothing by it.
+    win.type_keys("|---|---|\n");
+    assert_eq!(open_cell(&win), Some((1, 0, "".into())), "{}", win.text());
+    win.type_keys("Monday|300\n\n");
+    assert_eq!(
+        win.text(),
+        "| Day    | Spent |\n| ------ | ----- |\n| Monday | 300   |\n"
+    );
+    win.type_keys("done");
+    assert!(win.text().ends_with("|\ndone"));
+    // One from the menu, with its first name ready to be typed over.
+    let mut win = editing("Words\n\nMore", 0);
+    win.0.update(|s, _| s.act("table"));
+    win.step();
+    win.step();
+    win.type_keys("Stall");
+    assert_eq!(cells_of(&win)[0], ["Stall", "Notes", "Done"]);
+    assert!(
+        win.text().starts_with("Words\n\n| Stall |"),
+        "{}",
+        win.text()
+    );
+    assert!(win.text().ends_with("|\n\nMore"), "{}", win.text());
+}
+#[test]
+fn boxes_in_a_table_are_ticked_by_a_press_a_key_and_while_reading() {
+    let mut win = sheet("Before");
+    let find = |win: &Window, name: &str| {
+        let all = win.0.elements();
+        let e = all.iter().filter(|e| e.label.as_deref() == Some(name));
+        e.map(|e| [e.rect[0] + e.rect[2] * 0.5, e.rect[1] + e.rect[3] * 0.5])
+            .next()
+    };
+    let press = |win: &mut Window, at: [f32; 2]| {
+        win.0.pointer_down(at[0], at[1]);
+        win.0.pointer_up(at[0], at[1]);
+        win.step();
+        win.step()
+    };
+    let at = find(&win, "Not done").expect("a box in an empty Done column");
+    press(&mut win, at);
+    assert_eq!(cells_of(&win)[1][2], "[x]");
+    assert_eq!(win.state().edit.focus, 0, "the cursor stays");
+    press(&mut win, at);
+    assert_eq!(cells_of(&win)[1][2], "[ ]");
+    win.0.update(|s, _| s.act("reading"));
+    settle(&mut win);
+    let at = find(&win, "Not done").unwrap();
+    press(&mut win, at);
+    assert_eq!(cells_of(&win)[1][2], "[x]");
+    assert!(win.state().dirty.is_some(), "it is saved");
+    // From anywhere in the row.
+    let mut win = sheet("Rice");
+    win.press(Key::Enter, "cmd");
+    assert_eq!(cells_of(&win)[2][2], "[x]");
+    assert_eq!(open_cell(&win).unwrap().2, "Rice");
+    win.type_keys("llllllll");
+    win.type_keys("$ll");
+    // A column of its own for a table that has none.
+    let text = "| A | B |\n| - | - |\n| 1 | 2 |\n";
+    let mut win = editing(text, text.find('1').unwrap());
+    win.step();
+    win.0.update(|s, _| s.act("column-done"));
+    win.step();
+    win.step();
+    assert_eq!(cells_of(&win)[0], ["A", "B", "Done"]);
+    win.type_keys(" ");
+    win.type_keys("x");
+    win.type_keys("x");
+    assert_eq!(cells_of(&win)[1][2], "[x]");
+}
+#[test]
+fn rows_and_columns_move_and_go() {
+    let run = |find: &str, what: &str| {
+        let mut win = sheet(find);
+        let what = what.to_owned();
+        win.0.update(move |s, _| s.act(&what));
+        win.step();
+        win.step();
+        win
+    };
+    let names = |win: &Window, c: usize| -> Vec<String> {
+        cells_of(win).iter().map(|r| r[c].clone()).collect()
+    };
+    assert_eq!(names(&run("Tofu", "row-down"), 0), ["Name", "Rice", "Tofu"]);
+    assert_eq!(names(&run("Rice", "row-up"), 0), ["Name", "Rice", "Tofu"]);
+    assert_eq!(names(&run("Tofu", "row-delete"), 0), ["Name", "Rice"]);
+    assert_eq!(
+        names(&run("Name", "row-delete"), 0).len(),
+        3,
+        "the head stays"
+    );
+    assert_eq!(
+        names(&run("Tofu", "column-right"), 0),
+        ["Notes", "silken", "brown"]
+    );
+    assert_eq!(
+        names(&run("silken", "column-left"), 1),
+        ["Name", "Tofu", "Rice"]
+    );
+    assert_eq!(
+        names(&run("Tofu", "column-delete"), 0),
+        ["Notes", "silken", "brown"]
+    );
+    assert_eq!(names(&run("Tofu", "column-after"), 1), ["", "", ""]);
+    let win = run("Tofu", "column-align");
+    assert!(win.text().contains("| :--: |"), "{}", win.text());
+    // The buttons around it.
+    let mut win = sheet("Tofu");
+    let table = SHEET.find('|').unwrap();
+    // They are there while the pointer is.
+    let (x, y) = win.0.find("cell-at-1-0").unwrap();
+    win.0.pointer_move(x, y);
+    settle(&mut win);
+    win.click(&format!("more-rows-{table}"));
+    assert_eq!(cells_of(&win).len(), 4);
+    assert_eq!(open_cell(&win).unwrap().0, 3);
+    win.click(&format!("more-columns-{table}"));
+    assert_eq!(cells_of(&win)[0].len(), 4);
+    win.click("row-delete");
+    assert_eq!(
+        cells_of(&win).len(),
+        4,
+        "the head was where the cursor went"
+    );
+    // Cells of a spreadsheet.
+    let mut win = sheet("silken");
+    win.0
+        .update(|s, tx| assert!(s.paste_cells("a\tb\tc\nd\te|f\n", tx)));
+    win.step();
+    let all = cells_of(&win);
+    assert_eq!(all[1], ["Tofu", "a", "b", "c"]);
+    assert_eq!(all[2], ["Rice", "d", "e\\|f", ""]);
+}
+#[test]
+fn a_press_puts_the_cursor_on_the_letter_under_it() {
+    let text = "| A | Long |\n| - | - |\n| one | **bold** and [a link](https://example.com/that/is/long) after |\n\nEnd";
+    let mut win = editing(text, text.len());
+    win.step();
+    let place = win.0.elements();
+    let place = place
+        .iter()
+        .find(|e| e.key.as_deref() == Some("cell-at-1-1"))
+        .unwrap()
+        .rect;
+    win.0.pointer_down(place[0] + 1., place[1] + 18.);
+    win.0.pointer_up(place[0] + 1., place[1] + 18.);
+    win.step();
+    win.step();
+    let c = open_cell(&win).unwrap();
+    assert_eq!((c.0, c.1), (1, 1));
+    assert_eq!(
+        win.state().cell.as_ref().unwrap().edit.focus,
+        2,
+        "past its marks"
+    );
+    // Steps go over what is hidden, a letter at a time.
+    win.type_keys("0");
+    for want in "bold and a link after".chars().skip(1) {
+        win.type_keys("l");
+        let c = win.state().cell.as_ref().unwrap();
+        assert_eq!(c.edit.text[c.edit.focus..].chars().next(), Some(want))
+    }
+}
+#[test]
+fn a_table_can_show_its_text() {
+    let mut win = sheet("Tofu");
+    assert!(win.0.find("in-cell-8-1-0").is_some());
+    win.0.update(|s, _| s.act("tables"));
+    win.step();
+    win.step();
+    assert!(open_cell(&win).is_none());
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.type_keys("x");
+    assert!(win.text().contains("| ofu | silken |"), "{}", win.text());
+    win.0.update(|s, _| s.act("tables"));
+    win.step();
+    win.step();
+    assert!(open_cell(&win).is_some());
+    // Rows picked with V are cut like any lines.
+    win.type_keys("jVd");
+    assert_eq!(cells_of(&win).len(), 2);
+}
+/// Whatever is typed, the keyboard has somewhere to go, the rest of the note stays, and undo brings all back.
+#[test]
+fn any_keys_in_a_table_leave_the_note_whole() {
+    let keys: Vec<char> = "hjklwbe0$xXDrsoOiaAIpPuyydvV\x1b\x1b\x1b\n .|[]%5gGJ~cR\t:/n"
+        .chars()
+        .collect();
+    let text = "# T\n\nStart [30%]\n\n| # | Näme | Watched | Done |\n|:-:|---|---|:-:|\n| 1 | [a](https://b.c) `x` | [3/8] | [x] |\n| 2 | **ü** \\| 日本 | [40%] | |\n| 3 | | | |\n\nEnd [2/5]\n";
+    let mut seed = 7u64;
+    for round in 0..20 {
+        let from = text
+            .find(["Näme", "[a]", "[3/8]", "日本", "End"][round % 5])
+            .unwrap();
+        let mut win = editing(text, from);
+        // Every fourth one without Vim.
+        if round % 4 == 3 {
+            win.0.update(|s, _| s.settings.vim = false)
+        }
+        let mut typed = String::new();
+        for _ in 0..40 {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let k = keys[(seed >> 33) as usize % keys.len()];
+            typed.push(k);
+            win.send(match k {
+                '\t' => Key::Tab,
+                '\n' => Key::Enter,
+                '\x1b' => Key::Escape,
+                k => Key::Text(k.into()),
+            });
+            let s = win.state();
+            assert!(s.edit.focus <= s.edit.text.len());
+            if s.model.page != "editor" || !s.panel.is_empty() {
+                break;
+            }
+            let has = win.focused();
+            let want = match (&s.value, &s.cell) {
+                (Some(_), _) => "bar-value".to_owned(),
+                (_, Some(c)) => c.key(),
+                _ => "editor".to_owned(),
+            };
+            assert_eq!(
+                has.as_deref(),
+                Some(&*want),
+                "{round}: {typed:?}\n{}",
+                s.edit.text
+            )
+        }
+        win.0.update(|s, tx| {
+            s.end_bar(false, tx);
+            for _ in 0..200 {
+                s.edit.undo()
+            }
+        });
+        assert_eq!(win.text(), text, "{round}: {typed:?}")
+    }
+}
+#[test]
+fn bars_are_read_and_written() {
+    use crate::bars::{ends, read};
+    for (words, share) in [
+        ("[0%]", 0.),
+        ("[60%]", 0.6),
+        ("[250%]", 1.),
+        ("[3/12]", 0.25),
+        ("[12/3]", 1.),
+    ] {
+        assert_eq!(read(words).unwrap().share(), share, "{words}")
+    }
+    for words in [
+        "[60]", "[x]", "[%]", "[1/0]", "[-3%]", "[a/b]", "[1/2/3]", "60%",
+    ] {
+        assert!(read(words).is_none(), "{words}")
+    }
+    assert!(ends("Words [60%]  ").is_some());
+    for line in ["[60%](link)", "[[1/2]]", "a[60%]", "[60%] after", "\\[60%]"] {
+        assert!(ends(line).is_none(), "{line}")
+    }
+}
+#[test]
+fn bars_are_dragged_typed_and_stepped() {
+    let text =
+        "Reading [60%]\n\n[3/10]\n\n| Book | How far |\n| --- | --- |\n| One | [20%] |\n\nEnd";
+    let at = |s: &str| text.find(s).unwrap();
+    let drag = |win: &mut Window, i: usize, to: f32| {
+        let all = win.0.elements();
+        let key = format!("bar-{i}");
+        let r = all
+            .iter()
+            .find(|e| e.key.as_deref() == Some(&*key))
+            .unwrap();
+        let (x, y) = (r.rect[0], r.rect[1] + r.rect[3] * 0.5);
+        let wide = r.rect[2];
+        win.0.pointer_down(x + 2., y);
+        win.step();
+        win.0.pointer_move(x + wide * 0.4, y);
+        win.step();
+        win.0.pointer_move(x + wide * to, y);
+        win.step();
+        win.0.pointer_up(x + wide * to, y);
+        win.step();
+        win.step()
+    };
+    let mut win = editing(text, text.len());
+    win.step();
+    drag(&mut win, at("[60%]"), 0.25);
+    assert!(win.text().starts_with("Reading [25%]\n"), "{}", win.text());
+    drag(&mut win, at("[3/10]"), 0.81);
+    assert!(win.text().contains("\n[8/10]\n"));
+    let i = win.text().find("[20%]").unwrap();
+    drag(&mut win, i, 1.);
+    assert_eq!(cells_of(&win)[1][1], "[100%]");
+    assert!(win.text().ends_with("\n\nEnd"));
+    assert_eq!(
+        win.state().edit.focus,
+        win.text().len() - 1,
+        "the cursor stays"
+    );
+    // One drag is one step.
+    win.type_keys("uuu");
+    assert_eq!(win.text(), text);
+    // A press on the number, and then a number.
+    win.click(&format!("bar-number-{}", at("[60%]")));
+    assert_eq!(win.focused().as_deref(), Some("bar-value"));
+    win.type_keys("7x5\n");
+    assert!(win.text().starts_with("Reading [75%]\n"), "{}", win.text());
+    assert_eq!(win.focused().as_deref(), Some("editor"));
+    win.click(&format!("bar-number-{}", at("[60%]")));
+    win.type_keys("4/8");
+    win.send(Key::Up);
+    win.type_keys("\n");
+    assert!(win.text().starts_with("Reading [5/8]\n"), "{}", win.text());
+    // With the cursor on it: a step, a number, and away with it.
+    let mut win = editing(text, at("[3/10]"));
+    win.step();
+    win.type_keys("++-");
+    assert!(win.text().contains("\n[4/10]\n"));
+    win.type_keys("\n9\n");
+    assert!(win.text().contains("\n[9/10]\n"));
+    win.type_keys("x");
+    assert!(win.text().starts_with("Reading [60%]\n\n\n\n|"));
+    // The same in a cell.
+    let mut win = editing(text, at("[20%]"));
+    win.step();
+    win.type_keys("+\n42\n");
+    assert_eq!(cells_of(&win)[1][1], "[42%]");
+    assert_eq!(open_cell(&win).unwrap().2, "[42%]");
+    // A new one, after the words of the line.
+    let mut win = editing("Words\n\nMore", 0);
+    win.0.update(|s, _| s.act("progress"));
+    win.step();
+    win.step();
+    win.type_keys("30\n");
+    assert_eq!(win.text(), "Words [30%]\n\nMore");
+    // Backspace after one takes all of it.
+    win.type_keys("A");
+    win.send(Key::Backspace);
+    assert_eq!(win.text(), "Words \n\nMore");
+}
+
+#[test]
+fn presses_beside_a_table_stay_beside_it() {
+    let text = "Before\n\n| A | B |\n| - | - |\n| 1 | 2 |";
+    let mut win = editing(text, 0);
+    win.step();
+    let table = win.0.elements();
+    let table = table.iter().find(|e| e.key.as_deref() == Some("table-8"));
+    let [x, y, _, h] = table.unwrap().rect;
+    let press = |win: &mut Window, y: f32| {
+        win.0.pointer_down(x + 5., y);
+        win.0.pointer_up(x + 5., y);
+        settle(win)
+    };
+    press(&mut win, y - 10.);
+    assert_eq!((win.state().edit.focus, open_cell(&win)), (7, None));
+    assert_eq!(win.text(), text);
+    press(&mut win, y + h + 40.);
+    assert_eq!(win.text(), format!("{text}\n"));
+    assert_eq!(win.state().edit.focus, win.text().len());
+    assert_eq!(open_cell(&win), None);
+    win.type_keys("iMore");
+    assert!(win.text().ends_with("| 1 | 2 |\nMore"), "{}", win.text());
+}
+
+/// The cursor goes through a table, and nothing in it moves. Typing in a link shows its address, which may
+/// take more lines, but never a wider column.
+#[test]
+fn a_table_stands_still_while_the_cursor_goes_through_it() {
+    let text = "# T\n\n| # | Video | How far | Done |\n|:-:|---|---|:-:|\n| 1 | [Roadmap for the whole of the backend, from the first line to the last](https://example.com/a/long/address/to/it) | [20%] | [x] |\n| 2 | **Bold** and `code` | [3/8] | |\n| 3 | | | |\n\nUnder\n";
+    for vim in [true, false] {
+        let mut win = editing(text, 0);
+        win.0.update(move |s, _| s.settings.vim = vim);
+        settle(&mut win);
+        let look = |win: &Window| -> Vec<(String, [i32; 4])> {
+            let all = win.0.elements();
+            let cell = |e: &rune::ElementInfo| {
+                let key = e.key.as_ref().filter(|k| k.starts_with("cell-at-"))?;
+                let [x, y, w, h] = e.rect.map(|v| (v * 2.).round() as i32);
+                // What typing may change is left out.
+                let at = if vim { [x, y, w, h] } else { [x, 0, w, 0] };
+                Some((key.to_string(), at))
+            };
+            all.iter().filter(|e| !e.exiting).filter_map(cell).collect()
+        };
+        let was = look(&win);
+        assert_eq!(was.len(), 16);
+        for (row, col) in (0..4).flat_map(|r| (0..4).map(move |c| (r, c))) {
+            win.0.update(move |s, tx| {
+                let at = s.edit.text.find('|').unwrap();
+                s.open_cell(at, row, col, crate::grid::Edge::Start, tx)
+            });
+            win.step();
+            win.step();
+            assert_eq!(look(&win), was, "vim {vim}, row {row}, column {col}")
+        }
+    }
 }

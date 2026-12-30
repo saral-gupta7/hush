@@ -40,6 +40,8 @@ pub struct Settings {
     pub borders: bool,
     /// How much light is taken from every picture that doesn't say otherwise, in hundredths.
     pub dim: u8,
+    /// Tables keep their shape while the cursor is in them.
+    pub tables: bool,
     /// Colours by their names in `tones::TONES`: the band behind headings, and the words in bold and italics.
     pub head_tone: String,
     pub bold_tone: String,
@@ -114,6 +116,7 @@ impl Default for Settings {
             relative: false,
             borders: false,
             dim: 0,
+            tables: true,
             head_tone: "none".into(),
             bold_tone: "none".into(),
             italic_tone: "none".into(),

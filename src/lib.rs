@@ -1,10 +1,12 @@
 //! Hush. Shared by the desktop app and Rune's headless renderer.
 #![forbid(unsafe_code)]
+mod bars;
 mod binds;
 mod blocks;
 mod editor;
 mod finder;
 mod folds;
+mod grid;
 mod jot;
 mod keymap;
 mod kinds;
@@ -366,6 +368,14 @@ pub struct State {
     pen: studio::Pen,
     /// The picture whose caption is being written.
     naming: Option<usize>,
+    /// The table cell the cursor is in, and whether one of its keys is being tried on the whole app.
+    cell: Option<grid::Cell>,
+    nested: bool,
+    /// The last key was left to the note's field, which may have moved the cursor.
+    loose: bool,
+    /// The progress bar whose number is being typed, and the one the pointer holds.
+    value: Option<bars::Value>,
+    pull: Option<(usize, f32)>,
     /// A tab on its way from the bar to a place on the page.
     carried: Option<panes::Carry>,
     /// The first tab on show, when there isn't room for all of them.
@@ -1213,6 +1223,7 @@ fn heading(s: &State, p: Palette, (w, h, k): (f32, f32, f32), side: f32) -> Opti
     )
 }
 const TABLES: &str = "# Market list\n\nWhat it came to, on **Sunday**.\n\n| Stall | What we took | Price |\n|:--|:-:|--:|\n| Tofu | Two blocks, *silken* | 300 |\n| **Uji** | `sencha` \\| matcha | 1,850 |\n| ~~Kraft~~ | [paper](https://example.com) | |\n\nAnd the longer version.\n\n| Place | Notes |\n|---|---|\n| Nishiki | Go early. By eleven the lane is full, the good knives are gone and the tofu stall has shut its shutter for the day. |\n| Teramachi | Quiet until noon |\n\nThat is all.\n";
+const GRID: &str = "# Backend from first principles\n\n[62%]\n\n- The core series [84%]\n- Go, and what is built with it [3/11]\n- [ ] Cloud and platforms [0%]\n- [x] Systems and speed [100%]\n\nHow far along the longest one is, which has too many words before it for a bar beside them [45%]\n\n| # | Video | Length | Watched | Done |\n| :-: | --- | :-: | --- | :-: |\n| 1 | [Roadmap for backend](https://example.com/1) | `31:24` | [100%] | [x] |\n| 2 | [Walk the path of a true backend engineer](https://example.com/2) | `3:53` | [40%] |  |\n| 3 | What is a backend, **really**? | `19:01` | [2/6] |  |\n\n## Next month [5/8]\n\nThat is all.\n";
 /// Short-lived confirmation pill.
 fn toast(s: &State, p: Palette, w: f32, h: f32, lift: f32) -> Option<El> {
     let (msg, _) = s.toast.as_ref()?;
@@ -2091,6 +2102,34 @@ pub fn spec() -> AppSpec<State> {
                 s.demo_editor();
                 s.edit = TextEdit::new(TABLES);
                 s.edit.set_caret(TABLES.len() - 4)
+            }),
+            // The same with the cursor in a cell, boxes to tick and bars.
+            ("grid", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(GRID);
+                s.edit.set_caret(GRID.find("Walk").unwrap_or(0));
+            }),
+            ("grid-type", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(GRID);
+                s.edit.set_caret(GRID.find("Walk").unwrap_or(0) + 4);
+                s.vim.reset(false)
+            }),
+            ("grid-read", |s| {
+                *s = State::demo();
+                s.demo_editor();
+                s.edit = TextEdit::new(GRID);
+                s.reading = true
+            }),
+            ("grid-light", |s| {
+                *s = State::demo();
+                s.settings.theme = "hush-light".into();
+                s.apply_theme();
+                s.demo_editor();
+                s.edit = TextEdit::new(GRID);
+                s.edit.set_caret(GRID.find("[62%]").unwrap_or(0));
             }),
             ("tables-read", |s| {
                 *s = State::demo();

@@ -577,6 +577,21 @@ impl Vim {
             None => b,
         }
     }
+    /// The cursor went to another text. The mode stays.
+    pub fn part(&mut self) {
+        self.session = None;
+        self.visual = None;
+        self.goal = None
+    }
+    /// Keep whole lines, as `yy` and `dd` do.
+    pub fn keep_lines(&mut self, words: &str, yank: bool) {
+        self.store(None, words, true, yank)
+    }
+    /// What `p` would put in, when it is whole lines.
+    pub fn kept_lines(&mut self) -> Option<String> {
+        let reg = self.fetch(None);
+        reg.lines.then_some(reg.text)
+    }
     pub fn reset(&mut self, normal: bool) {
         self.insert = !normal;
         self.replace = false;

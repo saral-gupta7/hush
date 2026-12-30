@@ -262,3 +262,39 @@ pub static BLOCK: Icon = Icon {
     view: 24.,
     body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="3.500" y="5" width="17" height="14" rx="3"/><circle cx="8" cy="9.500" r="1"/><path d="M11.500 9.500H16M7.500 14.500H14"/></g>"#,
 };
+/// A row under another.
+pub static ROW_UNDER: Icon = Icon {
+    name: "hush-row-under",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="3.500" y="4" width="17" height="6.500" rx="2"/><path d="M12 14.500v6M9 17.500h6"/></g>"#,
+};
+/// A row taken away.
+pub static ROW_OUT: Icon = Icon {
+    name: "hush-row-out",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="3.500" y="4" width="17" height="6.500" rx="2"/><path d="m9.800 15.300 4.400 4.400M14.200 15.300l-4.400 4.400"/></g>"#,
+};
+/// A column beside another.
+pub static COLUMN_AFTER: Icon = Icon {
+    name: "hush-column-after",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="3.500" width="6.500" height="17" rx="2"/><path d="M14.500 12h6M17.500 9v6"/></g>"#,
+};
+/// A column taken away.
+pub static COLUMN_OUT: Icon = Icon {
+    name: "hush-column-out",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="3.500" width="6.500" height="17" rx="2"/><path d="m15.300 9.800 4.400 4.400M19.700 9.800l-4.400 4.400"/></g>"#,
+};
+/// A box with its tick.
+pub static TICK: Icon = Icon {
+    name: "hush-tick",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="4.500"/><path d="m8.300 12.300 2.600 2.600 4.900-5.300"/></g>"#,
+};
+/// Lines on the middle.
+pub static ALIGN: Icon = Icon {
+    name: "hush-align",
+    view: 24.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="M4 6h16M7.500 12h9M5.500 18h13"/></g>"#,
+};
