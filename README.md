@@ -136,7 +136,7 @@ On Windows and Linux, Ctrl takes the place of ⌘. In Vim’s Normal mode the Ct
 | ⇧⌘O | Open a folder |
 | ⇧⌘U | Look for a new version, or install it |
 
-On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` asks where a new note goes, `p` pins, `r` renames, `1`–`9` open folders, Escape goes up a folder, `s` shows the sidebar, `c` makes the page compact, `D` hides or shows the dates, `d` moves a note to the Trash (it asks first), `v` picks several, `f` lists folders and `t` opens themes.
+On the home page, bare keys work too: `j` `k` move, Return opens, `/` finds, `n` asks where a new note goes, `p` pins, `r` renames, `f` lists your folders, Tab goes to the next one, Escape goes up, ⌘⌫ deletes the open one (it asks first), `s` shows the sidebar, `c` makes the page compact, `D` hides or shows the dates, `d` moves a note to the Trash (it asks first), `v` picks several and `t` opens themes.
 
 ## Your own keys
 
@@ -158,7 +158,7 @@ The modes are `n` Normal, `v` Visual, `i` typing, `h` home and `*` anywhere. `<D
 
 ## Guide
 
-**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The tabs under the search field are your folders: press a folder’s number to open it, then a number again for what is inside, and Escape to go back up. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
+**Home** lists your notes under the theme’s painting. The lights in it are the notes you worked on today, from midnight at the left to midnight at the right; click one to open it. The line under the search field says which folder you are in. Press its name, or `f`, for all of them: type a few letters or use the arrows, and Return opens one. The folders it is in stand before it, a press away, and Escape goes up too. Turn off *Picture on home* and a meter of days takes its place: rest on a bar to read its date and count, and click it, or press ← and →, to see only that day’s notes.
 
 **Themes.** ⇧⌘T opens them, and moving through the list tries each one on. The story themes can be found by the show as well as by name.
 
@@ -244,6 +244,8 @@ With Vim off, ⌘Y opens the picture and the same letters work there, along with
 
 **Fonts.** ⇧⌘F lists nine sans-serif faces that come with Hush, then the ones on your computer. Moving through the list tries each one on. Code always keeps a fixed-width face, so its columns line up.
 
+**Deleting a folder.** Rest on one in the list or the sidebar and press the bin, or open it and press the bin at the end of its line. ⌘⌫ does the same from the keyboard. Hush says how many notes and other files are inside, asks, and moves it all to the Trash.
+
 **The sidebar** holds your folders, joined by pinned and recent notes while a note is open. It starts closed; ⌘\ or ⌃⌘S slides it in and out. It needs a window at least 820 points wide.
 
 **Searching.** ⌘0 opens a small list over whatever you are in, with notes and commands together. Return opens, and ⌘Return opens in this tab. ⌘K looks through names. ⇧⌘K looks for your words inside the notes, from anywhere, and switches a search that is already open. ⌥⌘K does the same in the folder of the note you are in and the folders inside it; press it again, or Backspace on an empty search, to look everywhere. With Vim on, a keymap of yours for Escape, such as `jk`, goes from the search to its results: `j` `k` move, `g` `G` jump, `l` or Return opens and `i` types again.
@@ -315,7 +317,7 @@ A build with the `scenes` feature can also draw any screen to a file without ope
 cargo run --locked --features scenes -- --scene library --size 1180x780 --scale 2 --settle --snap target/library.png
 ```
 
-Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `markup-ink`, `markup-width`, `captions`, `captions-read`, `captions-share`, `picture-list`, `cropping-large`, `blocks`, `blocks-read`, `blocks-light`, `block-picker`, `headings`, `folder-search`, `code`, `here`, `launch`, `tables`, `grid`, `grid-type`, `grid-read`, `grid-light`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
+Scenes include `library`, `compact-list`, `visual`, `rename`, `trash-many`, `editor`, `alone`, `reading`, `titled`, `deep`, `insert`, `tabs`, `finder`, `home-search`, `inside`, `themes`, `fonts`, `settings`, `keys`, `folders`, `folder-deep`, `welcome`, `welcome-theme`, `welcome-capture`, `welcome-keys`, `day`, `splits`, `six`, `carry`, `capture`, `outline`, `pictures`, `cropping`, `framing`, `photos`, `missing` and `error`. `row`, `large`, `markup`, `markup-ink`, `markup-width`, `captions`, `captions-read`, `captions-share`, `picture-list`, `cropping-large`, `blocks`, `blocks-read`, `blocks-light`, `block-picker`, `headings`, `folder-search`, `code`, `here`, `launch`, `tables`, `grid`, `grid-type`, `grid-read`, `grid-light`, `update`, `share`, `named`, `full`, `no-dates` and the `shot-` ones for the site are there too. `HUSH_SCENE_THEME` and `HUSH_SCENE_FONT` change how they look.
 
 <details>
 <summary><b>Where things are</b></summary>

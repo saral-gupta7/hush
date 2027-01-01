@@ -270,6 +270,10 @@ pub struct State {
     toast: Option<(String, f64)>,
     panel: String,
     previous: String,
+    /// Where the list of folders was when one was to be deleted from it, and the files in that one that
+    /// aren't notes.
+    sorting: Option<usize>,
+    others: usize,
     dirty: Option<f64>,
     /// The open note was changed since it was opened or formatted.
     touched: bool,
@@ -1957,6 +1961,17 @@ pub fn spec() -> AppSpec<State> {
                 *s = State::demo();
                 s.settings.glass = false;
                 s.model.page = "finder".into();
+            }),
+            // Home inside a folder that is inside others.
+            ("folder-deep", |s| {
+                *s = State::demo();
+                for f in ["Work/Clients", "Work/Clients/Old", "Work/Clients/Old/2019"] {
+                    s.library.folders.push(f.into())
+                }
+                s.library.folders.sort();
+                s.model.page = "all".into();
+                s.model.folder = "Work/Clients/Old".into();
+                s.refresh()
             }),
             ("folders", |s| {
                 *s = State::demo();

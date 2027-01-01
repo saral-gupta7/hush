@@ -392,6 +392,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("theme", "Change theme"),
     ("font", "Change font"),
     ("folder", "Folders"),
+    ("delete-folder", "Delete a folder"),
     ("banner-menu", "Banner on this page"),
     ("banner", "Change home’s banner"),
     ("no-banner", "Remove home’s banner"),
@@ -509,6 +510,21 @@ pub fn first(name: &str) -> String {
         "# \n\n".into()
     } else {
         String::new()
+    }
+}
+/// Move something to the system's Trash.
+#[cfg(not(test))]
+fn bin_it(path: &std::path::Path) -> std::io::Result<()> {
+    trash::delete(path).map_err(std::io::Error::other)
+}
+/// Tests leave the real one alone.
+#[cfg(test)]
+fn bin_it(path: &std::path::Path) -> std::io::Result<()> {
+    assert!(path.starts_with(std::env::temp_dir().canonicalize()?));
+    if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
     }
 }
 /// The folder a folder is in.
@@ -1348,8 +1364,13 @@ impl State {
             Some((true, id)) => {
                 let inside = |n: &&Note| std::path::Path::new(&n.id).starts_with(id);
                 let n = self.library.notes.iter().filter(inside).count();
-                let s = if n == 1 { "" } else { "s" };
-                vec![(&FOLDER, format!("{id}  ·  {n} note{s}"))]
+                let s = |n| if n == 1 { "" } else { "s" };
+                let mut what = vec![(&FOLDER, format!("{id}  ·  {n} note{}", s(n)))];
+                if self.others > 0 {
+                    let n = self.others;
+                    what.push((&PAGE, format!("and {n} other file{}", s(n))))
+                }
+                what
             }
             Some((false, id)) => vec![one(id)],
             None => self
@@ -1360,6 +1381,21 @@ impl State {
                 .map(|n| one(&n.id))
                 .collect(),
         }
+    }
+    /// Back to the list of folders, if a folder was to be deleted from there.
+    fn sort_on(&mut self, tx: &mut Tx) -> bool {
+        let Some(at) = self.sorting.take() else {
+            return false;
+        };
+        if !matches!(self.target, Some((true, _))) {
+            return false;
+        }
+        let easy = self.easy;
+        self.open_folders(tx);
+        self.easy = easy;
+        self.cursor = at.min(self.folder_rows().len().saturating_sub(1));
+        tx.scroll_into_view(format!("fd-{}", self.cursor));
+        true
     }
     /// Whether something can go to the Trash: it is inside the folder of notes, and a note is still
     /// what Hush last read.
@@ -1387,7 +1423,7 @@ impl State {
     /// Move a note, or a folder, to the Trash and forget it.
     fn trash(&mut self, folder: bool, id: &str) -> std::io::Result<()> {
         let root = self.settings.root.clone();
-        trash::delete(root.join(id)).map_err(std::io::Error::other)?;
+        bin_it(&root.join(id))?;
         let gone = |n: &str| {
             if folder {
                 std::path::Path::new(n).starts_with(id)
@@ -1404,7 +1440,7 @@ impl State {
                 .folders
                 .retain(|f| !std::path::Path::new(f).starts_with(id));
             if std::path::Path::new(&self.model.folder).starts_with(id) {
-                self.model.folder.clear()
+                self.model.folder = parent(id).to_owned()
             }
         }
         if self.current.as_ref().is_some_and(|n| gone(&n.id)) {
@@ -1942,10 +1978,30 @@ impl State {
                 }
             }
             "delete-folder" => {
-                if !id.is_empty() {
-                    self.target = Some((true, id.to_owned()));
-                    self.panel = "delete".into()
+                let home = self.base() == "all" && self.panel != "folder";
+                let id = match id {
+                    "" if home => self.model.folder.clone(),
+                    id => id.to_owned(),
+                };
+                if id.is_empty() {
+                    return self.dispatch("folder", tx);
                 }
+                if !self.flush() {
+                    return Ok(());
+                }
+                // What else is in there goes along, so it is said.
+                let inside = |n: &&Note| std::path::Path::new(&n.id).starts_with(&id);
+                let notes = self.library.notes.iter().filter(inside).count();
+                self.others = if self.demo {
+                    0
+                } else {
+                    let all = crate::lists::look_inside(&self.settings.root.join(&id)).total();
+                    all.saturating_sub(notes)
+                };
+                // From the list of folders it goes back there, for the next one.
+                self.sorting = (self.panel == "folder").then_some(self.cursor);
+                self.target = Some((true, id));
+                self.panel = "delete".into()
             }
             // Home searches in place. Over an open note the finder comes up.
             "find" if self.model.page == "all" && self.panel.is_empty() => {
@@ -2011,6 +2067,9 @@ impl State {
                     self.apply_theme()
                 }
                 if !self.panel.is_empty() {
+                    if self.panel == "delete" && self.sort_on(tx) {
+                        return Ok(());
+                    }
                     self.panel.clear();
                     if self.model.page == "editor" {
                         tx.focus("editor", false)
@@ -2197,13 +2256,6 @@ impl State {
                 self.model.folder = parent(&self.model.folder).to_owned();
                 self.refresh()
             }
-            "folder-at" => {
-                let n = id.parse::<usize>().unwrap_or(0);
-                if let Some(f) = self.rail().1.get(n.wrapping_sub(1)).map(|f| f.to_string()) {
-                    self.model.folder = f;
-                    self.refresh()
-                }
-            }
             "next-folder" | "prev-folder" => {
                 let (base, inner) = self.rail();
                 let mut all = vec![base.to_owned()];
@@ -2299,9 +2351,19 @@ impl State {
                         self.check_tabs();
                         self.last_write = Some(std::time::Instant::now());
                         self.persist();
-                        self.model.page = "all".into();
-                        self.goto("all", tx);
+                        // A folder can go from beside an open note, which stays.
+                        if folder && self.model.page == "editor" && self.current.is_some() {
+                            self.refresh();
+                            tx.focus("editor", false)
+                        } else {
+                            self.model.page = "all".into();
+                            self.goto("all", tx)
+                        }
                         failed?;
+                        if folder {
+                            self.target = Some((true, String::new()));
+                            self.sort_on(tx);
+                        }
                         self.notify(
                             match count {
                                 _ if folder => format!("Folder moved to {}", bin()),
@@ -3004,16 +3066,12 @@ pub fn keys(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
                     "next-folder"
                 }
             }
+            (Key::Backspace | Key::Delete, _) if held => "delete-folder",
             (Key::Escape, _) if s.only.is_some() => "day",
             (Key::Escape | Key::Backspace, _) | (_, Some("h" | "0"))
                 if !s.model.folder.is_empty() =>
             {
                 "folder-up"
-            }
-            // The folders in sight, by their numbers.
-            (_, Some(n)) if n.parse::<usize>().is_ok_and(|n| n > 0) => {
-                s.act(&format!("folder-at:{n}"));
-                return true;
             }
             _ => "",
         }

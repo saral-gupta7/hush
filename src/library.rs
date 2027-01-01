@@ -467,87 +467,88 @@ fn visual(bar: El, count: usize, p: Palette, w: f32) -> El {
     bar.child(press("delete-marked", "Trash", "d", p.body))
         .child(press("unvisual", "Leave", "esc", p.body))
 }
-/// The folders in sight, side by side on the hairline over the list. Each answers to its number, and
-/// the way back up stands before them.
+/// Where the list is: the folders around the open one, then its own name, which opens all of them. What
+/// can be done with folders stands at the other end.
 fn folders(s: &State, room: f32, p: Palette) -> El {
     let tight = s.settings.compact;
     let size = if tight { 12.5 } else { 13. };
-    let tall = if tight { 30. } else { 38. };
     let mut line = row()
-        .key("chips")
+        .key("path")
         .w_full()
-        .h(tall)
-        .gap(if tight { 16. } else { 20. })
-        .px(INSET)
+        .h(if tight { 30. } else { 38. })
+        .pl(INSET - 8.)
+        .pr(INSET - 6.)
+        .gap(2.)
+        .items_center()
         .child(
             el().pin(Some(0.), None, Some(0.), Some(0.))
                 .h(1.)
                 .fill(p.line),
         );
-    let (base, inner) = s.rail();
-    let mut left = room - INSET * 2.;
-    if !base.is_empty() {
-        let up = workspace::parent(base);
-        let name = match up {
-            "" => "All",
-            up => up.rsplit('/').next().unwrap_or(up),
-        };
-        left -= name.chars().count().min(18) as f32 * 7.4 + 40.;
-        let act = format!("filter:{up}");
-        line = line.child(
-            row()
-                .key("folder-up")
-                .role("button")
-                .label(format!("Back to {name}"))
-                .help(airy("Up a folder  esc"))
-                .h_full()
-                .gap(7.)
-                .items_center()
-                .on_press(move |s: &mut State| s.act(&act))
-                .child(icon(&BACK, 11.).color(p.soft))
-                .child(label(name, size, 440., p.soft).max_w(140.)),
-        )
-    }
-    for (i, f) in std::iter::once(base).chain(inner).enumerate() {
-        let name = match f {
-            "" => "All",
-            f => f.rsplit('/').next().unwrap_or(f),
-        };
-        let numbered = (1..10).contains(&i);
-        left -= name.chars().count().min(18) as f32 * 7.4 + if numbered { 34. } else { 20. };
-        if left < 0. {
-            break;
-        }
-        let on = s.model.folder == f;
-        let act = format!("filter:{f}");
-        let mut cell = row()
-            .key(act.clone())
-            .role("tab")
-            .label(format!("Show {name}"))
-            .h_full()
-            .gap(6.)
+    let cell = || {
+        row()
+            .role("button")
+            .h(24.)
+            .px(8.)
+            .gap(7.)
+            .radius(6.)
             .items_center()
-            .on_press(move |s: &mut State| s.act(&act));
-        if numbered {
-            cell = cell.child(code(i.to_string(), 11., p.soft.alpha(0.6)))
+            .hover_fill(p.hover)
+            .press_scale(0.97)
+            .motion(tok::motion::SNAPPY)
+    };
+    let name = |f: &str| match f {
+        "" => "All notes".to_owned(),
+        f => f.rsplit('/').next().unwrap_or(f).to_owned(),
+    };
+    let open = s.model.folder.as_str();
+    let mut around = vec![];
+    let mut f = open;
+    while !f.is_empty() {
+        f = workspace::parent(f);
+        around.push(f)
+    }
+    // Of a long way down, the first and the nearest are enough.
+    let near = if room > 520. { 2 } else { 1 };
+    let skips = around.len() > near + 1;
+    for (i, f) in around.iter().enumerate().rev() {
+        let first = i + 1 == around.len();
+        if !first && i > near {
+            continue;
         }
-        cell = cell.child(
-            label(
-                name,
-                size,
-                if on { 520. } else { 440. },
-                if on { p.ink } else { p.soft },
+        let shown = if skips && i == near {
+            "…".to_owned()
+        } else {
+            name(f)
+        };
+        let act = format!("filter:{f}");
+        line = line
+            .child(
+                cell()
+                    .key(format!("path-{f}"))
+                    .label(format!("Back to {}", name(f)))
+                    .on_press(move |s: &mut State| s.act(&act))
+                    .child(label(shown, size, 440., p.soft).max_w(130.)),
             )
-            .max_w(140.),
-        );
-        if on {
-            cell = cell.child(
-                el().pin(Some(0.), None, Some(0.), Some(0.))
-                    .h(1.5)
-                    .fill(p.ink),
-            )
-        }
-        line = line.child(cell)
+            .child(label("/", size, 400., p.soft.alpha(0.5)))
+    }
+    line = line
+        .child(
+            cell()
+                .key("path-here")
+                .label("Folders")
+                .help(airy("Folders  f"))
+                .min_w(0.)
+                .shrink()
+                .on_press(|s: &mut State| s.act("folder"))
+                .child(icon(if open.is_empty() { &NOTES } else { &FOLDER }, 13.).color(p.accent))
+                .child(label(name(open), size, 520., p.ink).min_w(0.).max_w(220.))
+                .child(icon(&DOWN, 10.).color(p.soft)),
+        )
+        .child(space())
+        .child(tool(&PLUS, "mkdir", "New folder  ⇧⌘N", p).h(24.));
+    if !open.is_empty() {
+        line = line.child(tool(&TRASH, "delete-folder", "Delete this folder  ⌘⌫", p).h(24.))
     }
     line
 }

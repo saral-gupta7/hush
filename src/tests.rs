@@ -2582,7 +2582,7 @@ fn jk_leaves_the_search_field_for_the_results() {
     assert_eq!(win.0.state.search.text, "jk");
 }
 #[test]
-fn folders_in_sight_answer_to_their_numbers() {
+fn folders_are_walked_by_the_path_over_the_list() {
     let d = tempdir().unwrap();
     for f in ["Art", "Work/Clients/Old", "Work/Ideas"] {
         fs::create_dir_all(d.path().join(f)).unwrap();
@@ -2591,23 +2591,22 @@ fn folders_in_sight_answer_to_their_numbers() {
     let mut win = three(d.path());
     win.act("all");
     let at = |win: &Window| win.state().model.folder.clone();
-    for (key, folder) in [
-        ("1", "Art"),
-        // Nothing inside, so its neighbours stay in sight.
-        ("2", "Work"),
-        ("1", "Work/Clients"),
-        ("1", "Work/Clients/Old"),
-        ("9", "Work/Clients/Old"),
-        ("h", "Work/Clients"),
-        ("0", "Work"),
-        ("2", "Work/Ideas"),
-        ("\x1b", "Work"),
-        ("\x1b", ""),
-    ] {
+    // Numbers do nothing here.
+    win.type_keys("1");
+    assert_eq!(at(&win), "");
+    // Its own name opens all of them, and one further back goes there.
+    win.click("path-here");
+    assert_eq!(win.state().panel, "folder");
+    win.type_keys("old");
+    win.send(Key::Enter);
+    assert_eq!(at(&win), "Work/Clients/Old");
+    win.click("path-Work");
+    assert_eq!(at(&win), "Work");
+    for (key, folder) in [("\x1b", ""), ("h", "")] {
         win.type_keys(key);
         assert_eq!(at(&win), folder, "after {key:?}");
     }
-    win.type_keys("2");
+    win.act("filter:Work");
     let tab = |win: &mut Window| {
         win.send(Key::Tab);
         win.state().model.folder.clone()
@@ -2621,6 +2620,88 @@ fn folders_in_sight_answer_to_their_numbers() {
     assert!(win.0.find("side-Work/Clients/Old").is_none());
     win.press(Key::Text("s".into()), "cmd ctrl");
     assert!(!win.state().settings.sidebar);
+}
+/// Every place that lists folders can delete one. Each asks first, and says what goes along.
+#[test]
+fn a_folder_is_deleted_from_wherever_it_is_listed() {
+    let d = tempdir().unwrap();
+    for f in ["Art", "Work/Ideas"] {
+        fs::create_dir_all(d.path().join(f)).unwrap();
+        fs::write(d.path().join(f).join("n.md"), "x").unwrap()
+    }
+    fs::write(d.path().join("Work/plan.pdf"), "x").unwrap();
+    let mut win = three(d.path());
+    let asks = |win: &Window, f: &str| {
+        assert_eq!(win.state().panel, "delete", "{f}");
+        assert_eq!(win.state().target, Some((true, f.to_owned())))
+    };
+    let rest = |win: &mut Window, key: &str| {
+        let (x, y) = win.0.find(key).unwrap();
+        win.0.pointer_move(x, y);
+        win.step()
+    };
+    // From the bar on home, with a press or a key.
+    win.act("all");
+    assert!(win.0.find("delete-folder").is_none(), "nothing to delete");
+    win.act("filter:Work");
+    win.click("delete-folder");
+    asks(&win, "Work");
+    let said: Vec<String> = win.state().doomed().into_iter().map(|d| d.1).collect();
+    assert_eq!(said, ["Work  ·  1 note", "and 1 other file"]);
+    win.send(Key::Escape);
+    assert!(win.state().panel.is_empty());
+    win.press(Key::Backspace, "cmd");
+    asks(&win, "Work");
+    win.send(Key::Escape);
+    assert_eq!(win.state().model.folder, "Work");
+    // From the list of folders, which comes back for the next one.
+    win.type_keys("f");
+    rest(&mut win, "trash-Art");
+    win.click("trash-Art");
+    asks(&win, "Art");
+    win.send(Key::Escape);
+    assert_eq!(win.state().panel, "folder");
+    win.send(Key::Escape);
+    assert!(win.state().panel.is_empty());
+    // A note is asked about as before, and no list comes up after it.
+    win.type_keys("d");
+    win.send(Key::Escape);
+    assert!(win.state().panel.is_empty());
+    // From the sidebar, over an open note that stays where it is.
+    win.act("open:a.md");
+    win.0.update(|s, _| s.settings.sidebar = true);
+    win.step();
+    win.step();
+    rest(&mut win, "side-trash-Art");
+    win.click("side-trash-Art");
+    asks(&win, "Art");
+    win.send(Key::Escape);
+    assert_eq!(win.state().model.page, "editor");
+    assert!(d.path().join("Art").exists() && d.path().join("Work").exists());
+    // And now for real. The note stays open.
+    win.0
+        .update(|s, tx| s.dispatch("delete-folder:Art", tx).unwrap());
+    win.step();
+    win.send(Key::Enter);
+    assert!(!d.path().join("Art").exists());
+    assert_eq!(win.state().model.page, "editor");
+    assert_eq!(win.state().current.as_ref().unwrap().id, "a.md");
+    assert!(win.state().error.is_empty());
+    // One that is open closes to the folder around it.
+    win.act("filter:Work/Ideas");
+    win.press(Key::Backspace, "cmd");
+    win.send(Key::Enter);
+    assert_eq!(win.state().model.folder, "Work");
+    assert!(d.path().join("Work/plan.pdf").exists());
+    // From the list, the list comes back without it.
+    win.type_keys("f");
+    assert_eq!(win.state().folder_rows().len(), 2);
+    win.press(Key::Backspace, "cmd");
+    win.send(Key::Enter);
+    assert_eq!(win.state().panel, "folder");
+    assert_eq!(win.state().folder_rows().len(), 1);
+    assert!(!d.path().join("Work").exists() && d.path().join("a.md").exists());
+    assert!(win.state().error.is_empty())
 }
 #[test]
 fn a_sidebar_without_room_says_so() {
@@ -4482,7 +4563,8 @@ fn folders_are_found_by_typing() {
     assert!(matches!(&win.state().target, Some((true, f)) if f == "Journal"));
     win.send(Key::Escape);
     // One that isn't there can be made on the spot.
-    win.type_keys("fGarden\n");
+    assert_eq!(win.state().panel, "folder");
+    win.type_keys("iGarden\n");
     assert_eq!(win.state().panel, "new-folder");
     win.send(Key::Enter);
     assert!(root.join("Garden").is_dir());
