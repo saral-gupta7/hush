@@ -55,8 +55,8 @@ fn heading(name: &str, p: Palette) -> El {
         .items_center()
         .child(eyebrow(name, p))
 }
-/// A folder, as far in as it is deep, with its number when home can go there by one.
-fn folder(s: &State, name: &str, count: usize, key: Option<usize>, p: Palette) -> El {
+/// A folder, as far in as it is deep.
+fn folder(s: &State, name: &str, count: usize, p: Palette) -> El {
     let on = s.base() == "all" && s.model.folder == name;
     let act = format!("filter:{name}");
     let shown = match name {
@@ -75,12 +75,10 @@ fn folder(s: &State, name: &str, count: usize, key: Option<usize>, p: Palette) -
         .gap(10.)
         .radius(6.)
         .items_center()
+        .hover_group()
         .hover_fill(p.hover)
         .motion(tok::motion::SNAPPY)
         .on_press(move |s: &mut State| s.act(&act));
-    if let Some(key) = key {
-        r = r.child(code(key.to_string(), 11., p.soft.alpha(0.6)).w(8.))
-    }
     let sign = if name.is_empty() { &NOTES } else { &FOLDER };
     r = r
         .child(icon(sign, 14.).color(if on { p.accent } else { p.soft.alpha(0.8) }))
@@ -89,8 +87,7 @@ fn folder(s: &State, name: &str, count: usize, key: Option<usize>, p: Palette) -
                 .grow(1.)
                 .min_w(0.),
         )
-        .child(code(count.to_string(), 12., p.soft.alpha(0.8)));
-
+        .child(place::tally("side-trash", name, count, p));
     if on {
         r = r.fill(p.ink.alpha(0.07))
     }
@@ -157,12 +154,10 @@ pub fn view(s: &State, p: Palette, h: f32, bar: f32) -> El {
             .px(8.)
             .pt(10.)
             .pb(16.)
-            .child(folder(s, "", s.library.notes.len(), None, p));
-    let near = if open { vec![] } else { s.rail().1 };
+            .child(folder(s, "", s.library.notes.len(), p));
     let at = if open { "" } else { s.model.folder.as_str() };
     for (name, count) in tree(s, at) {
-        let key = near.iter().position(|f| f == name).map(|i| i + 1);
-        list = list.child(folder(s, name, *count, key.filter(|k| *k < 10), p))
+        list = list.child(folder(s, name, *count, p))
     }
     for (kind, title, notes) in [
         ("pinned", "Pinned", &s.shelf),

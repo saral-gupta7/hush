@@ -793,7 +793,7 @@ pub fn built_in(s: &State) -> [Vec<(&'static str, Vec<Line>)>; 2] {
             (&["D"], "Dates"),
             (&["r"], "Rename"),
             (&["f"], "Folders"),
-            (&["1", "9"], "Go to a folder"),
+            (&["⌘⌫"], "Delete the folder"),
             (&["esc"], "Up a folder"),
             (&["tab"], "Next folder"),
             (&["s"], "Sidebar"),

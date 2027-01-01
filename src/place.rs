@@ -468,6 +468,35 @@ pub fn list(key: &'static str, rows: Vec<El>, high: f32) -> El {
         .scroll(ScrollSpec::default())
         .children(rows)
 }
+/// How many notes a folder holds. Under the pointer the way to the Trash takes its place.
+pub fn tally(at: &str, folder: &str, count: usize, p: Palette) -> El {
+    let count = code(count.to_string(), 12., p.soft.alpha(0.8));
+    if folder.is_empty() {
+        return count;
+    }
+    let act = format!("delete-folder:{folder}");
+    let trash = row()
+        .key(format!("{at}-{folder}"))
+        .role("button")
+        .label(format!("Delete {}", last(folder)))
+        .pin(None, Some(0.), Some(-5.), None)
+        .size(22., 22.)
+        .radius(5.)
+        .center()
+        .hover_fill(p.ink.alpha(0.1))
+        .press_scale(0.92)
+        .motion(tok::motion::SNAPPY)
+        .group_opacity(0., 1.)
+        .on_press(move |s: &mut State| s.act(&act))
+        .child(icon(&TRASH, 13.).color(p.body));
+    row()
+        .h(22.)
+        .min_w(14.)
+        .items_center()
+        .justify_end()
+        .child(count.group_opacity(1., 0.))
+        .child(trash)
+}
 /// ⌘N and ⇧⌘N.
 pub fn ask(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     let folder = s.panel == "new-folder";
@@ -652,6 +681,7 @@ pub fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                 };
                 let r = cell(format!("fd-{i}"), name, chosen, p)
                     .pl(10. + deep as f32 * 14.)
+                    .hover_group()
                     .on_press(move |s: &mut State| s.act(&act))
                     .child(icon(&FOLDER, 13.).color(if chosen { p.accent } else { p.soft }))
                     .child(
@@ -659,11 +689,16 @@ pub fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
                             .grow(1.)
                             .min_w(0.),
                     );
-                if *f == s.model.folder {
+                let r = if *f == s.model.folder {
                     r.child(icon(&CHECK, 13.).color(p.accent))
                 } else {
                     r
-                }
+                };
+                let n = match f.as_str() {
+                    "" => s.library.notes.len(),
+                    f => s.counts.iter().find(|c| c.0 == f).map_or(0, |c| c.1),
+                };
+                r.child(tally("trash", f, n, p))
             })
             .collect();
         list("folder-list", rows, high)
@@ -682,7 +717,7 @@ pub fn folders(s: &State, root: El, p: Palette, w: f32, h: f32) -> El {
     if w > 420. {
         keys = keys
             .child(press(new, "new", p))
-            .child(press(trash, "trash", p))
+            .child(press(trash, "delete", p))
     }
     let keys = keys.child(space()).child(press("esc", "close", p));
     card(root, "folder", p, (w, h), high + 80., [head, body, keys])

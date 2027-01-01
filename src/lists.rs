@@ -229,7 +229,7 @@ pub struct Contents {
     pub other: usize,
 }
 impl Contents {
-    fn total(&self) -> usize {
+    pub fn total(&self) -> usize {
         self.photos + self.papers + self.songs + self.films + self.code + self.other
     }
 }

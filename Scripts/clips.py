@@ -320,7 +320,8 @@ def here(c):
 
 
 def folders(c):
-    c.wait(0.8).key("\\", "cmd", show="⌘ \\", after=1.1).press("2", 1.1).press("1", 1.1).key("Escape", after=0.9).key("\\", "cmd", show="⌘ \\", after=1.2)
+    c.wait(0.8).press("f", 0.9).type("tra", 0.16).wait(0.5).key("Enter", after=1.1).key("Escape", after=0.8)
+    c.move("path-here", 0.7).click(0.8).move("trash-Reading", 0.8).wait(1.3).away().key("Escape", after=0.9)
 
 
 def split(c):
